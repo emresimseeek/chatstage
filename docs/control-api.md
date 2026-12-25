@@ -99,6 +99,50 @@ Stream events (`GET /_sim/events?stream=1`): `chat.message`, `chat.status`, `cha
 
 Call shape: `{ id, business, contact, direction: "in" | "out", state, sdp_offer, sdp_answer, started_at, answered_at, ended_at, end_reason, duration_s }`. `state` is `ringing`, `connecting`, `active`, or `ended`. Emits `call.changed`.
 
+## Messenger Calls: `messenger-calls`
+
+`{business}` is the Page ID; `{contact}` is the customer PSID. Browser WebRTC peers complete waiting Graph requests (`connect`, `accept`, `media_update`) by delivering an SDP answer for `pending.request_id` within `5000` ms. If no browser answers in time, the server synthesizes a formally valid SDP answer from the offer and marks `media: false`.
+
+| Call under `/_sim/messenger-calls` | Does |
+| --- | --- |
+| `POST /calls` | Customer places a call: `{ business, contact, video? }` |
+| `GET /calls`, `GET /calls/:id` | List or inspect calls (`?business=&contact=&state=&limit=&cursor=`) |
+| `POST /calls/:id/answer-sdp` | Browser delivers SDP answer for waiting Graph request: `{ request_id, sdp, sdp_renegotiation? }` |
+| `POST /calls/:id/accept` | Customer accepts an outgoing call: `{ sdp_renegotiation?, video? }` |
+| `POST /calls/:id/media` | Customer changes media state (mute/unmute/video): `{ sdp_renegotiation, video, muted }` |
+| `POST /calls/:id/decline` | Customer declines an outgoing call |
+| `POST /calls/:id/hangup` | Customer hangs up a ringing or active call |
+| `POST /calls/tick` | Advance/expire overdue ringing calls on the simulated clock |
+| `GET /state/:business/:contact` | `{ feature_enabled, icon_enabled, within_call_hours, can_call, reason, permission: { state, until } }` |
+| `POST /permissions/:business/:contact` | Set permission state: `{ state: "none" \| "temporary" \| "permanent" \| "declined", until?, message_id? }` |
+| `GET /settings/:business`, `POST /settings/:business` | Read or update simulator switches: `{ feature_enabled?, country?, ring_timeout_ms? }` |
+
+Public call shape:
+
+```json
+{
+  "id": "c_...",
+  "business": "page_id",
+  "contact": "psid",
+  "direction": "in",
+  "state": "ringing",
+  "video": false,
+  "media": false,
+  "version": 0,
+  "pending": { "request_id": "...", "kind": "connect", "sdp_offer": "v=0..." },
+  "started_at": 0,
+  "answered_at": null,
+  "ended_at": null,
+  "end_reason": null,
+  "duration_s": 0,
+  "ring_timeout_ms": 60000,
+  "webhook_accepted": true,
+  "webhook_status": 200
+}
+```
+
+`direction` is `in` (`user_initiated`) or `out` (`business_initiated`). `state` is `ringing`, `connecting`, `active`, or `ended`. `pending` is `null` unless a Graph HTTP request is waiting for an SDP answer (`kind`: `"connect" | "accept" | "media_update"`). Emits `messenger_call.changed` with the public call object. A finished or missed call appends a call line to the Messenger thread (`type: "call"` with `direction`, `video`, `duration`, `missed`).
+
 ## Ads, leads, conversions, business, and OAuth
 
 - **`/_sim/ads`**: `POST /review/{ad}` (`{ result: "approved" \| "rejected", reason? }`), `POST /advance` (`{ hours }`), `GET /settings`, `POST /settings`. Emits `ads.changed`.
