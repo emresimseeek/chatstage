@@ -356,9 +356,14 @@ export async function handleConnectControl(
     const requestedAccount = url.searchParams.get('account')?.trim() || undefined;
     const useHttps = sim.config.mode === 'server' || (sim.config.enableHttps && sim.config.httpsPort > 0);
     const graphUrl = useHttps ? sim.config.publicUrl : sim.config.httpPublicUrl;
-    const caUrl = sim.config.enableHttps && sim.config.httpsPort > 0 ? `${graphUrl}/ca.pem` : null;
+    const graphHttpUrl = sim.config.httpPort > 0 && sim.config.httpPublicUrl !== graphUrl
+      ? sim.config.httpPublicUrl
+      : null;
+    const caBase = sim.config.httpPort > 0 ? sim.config.httpPublicUrl : graphUrl;
+    const caUrl = sim.config.enableHttps && sim.config.httpsPort > 0 ? `${caBase}/ca.pem` : null;
     sendJson(res, 200, {
       graph_url: graphUrl,
+      graph_http_url: graphHttpUrl,
       ca_url: caUrl,
       channels: CHANNELS.map((ch) => buildChannelView(sim, app, ch, requestedAccount)),
     });
