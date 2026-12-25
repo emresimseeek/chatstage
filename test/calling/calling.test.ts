@@ -409,4 +409,20 @@ describe('Calling API lifecycle and state machine', () => {
       await h.close();
     }
   });
+
+  it('exposes ring timeout and webhook acceptance state on control calls', async () => {
+    const h = await createTestHarness();
+    try {
+      await h.enableCalling();
+      const started = await h.req('POST', '/_sim/calling/calls', {
+        business: SEED_IDS.phoneId, contact: '15550100091', sdp: makeSdp('actpass'),
+      });
+      assert.equal(started.status, 201);
+      assert.equal(typeof started.json.ring_timeout_ms, 'number');
+      assert.equal(started.json.webhook_accepted, false);
+      assert.equal(started.json.webhook_status, 'skipped');
+    } finally {
+      await h.close();
+    }
+  });
 });

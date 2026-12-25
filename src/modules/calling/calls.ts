@@ -231,11 +231,9 @@ async function handleConnectAction(ctx: RequestContext, phone: GraphObject, loca
   saveCall(ctx, call);
   emitCallChanged(ctx, call);
   const deliveries = await sendCallStatusWebhook(ctx, phone, call, 'RINGING');
-  if (deliveries.length > 0) {
-    call.webhook_accepted = deliveries.every((d) => d.status === 'delivered');
-    call.webhook_status = deliveries[0]?.status;
-    saveCall(ctx, call);
-  }
+  call.webhook_accepted = deliveries.length > 0 && deliveries.every((d) => d.status === 'delivered');
+  call.webhook_status = deliveries.length > 0 ? deliveries[0]?.status : 'skipped';
+  saveCall(ctx, call);
   return { status: 200, body: { messaging_product: 'whatsapp', calls: [{ id: call.id }] } };
 }
 
@@ -409,11 +407,9 @@ export async function createInboundUserCall(
   emitCallChanged(ctx, call);
   await grantAutomaticCallbackPermission(ctx, phone, contact, call.id);
   const deliveries = await sendCallConnectWebhook(ctx, phone, call);
-  if (deliveries.length > 0) {
-    call.webhook_accepted = deliveries.every((d) => d.status === 'delivered');
-    call.webhook_status = deliveries[0]?.status;
-    saveCall(ctx, call);
-  }
+  call.webhook_accepted = deliveries.length > 0 && deliveries.every((d) => d.status === 'delivered');
+  call.webhook_status = deliveries.length > 0 ? deliveries[0]?.status : 'skipped';
+  saveCall(ctx, call);
   return call;
 }
 

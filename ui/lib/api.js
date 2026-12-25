@@ -101,6 +101,7 @@ export const api = {
   answerCall: (id, sdp) => request('POST', `/_sim/calling/calls/${enc(id)}/answer`, { sdp }),
   declineCall: (id) => request('POST', `/_sim/calling/calls/${enc(id)}/decline`, {}),
   hangupCall: (id) => request('POST', `/_sim/calling/calls/${enc(id)}/hangup`, {}),
+  tickCalls: () => request('POST', '/_sim/calling/calls/tick', {}),
   getCallPermission: (business, contact) =>
     request('GET', `/_sim/calling/permissions/${enc(business)}/${enc(contact)}`),
   setCallPermission: (business, contact, state, until, contextId) => {

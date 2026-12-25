@@ -1,4 +1,5 @@
 // WebRTC peer helper for WhatsApp calls: complete ICE gathering (no trickle), Opus audio.
+// Falls back to a silent WebAudio track when no microphone or permission is available.
 // docs: business-messaging/whatsapp/calling/reference
 
 export function waitForIceComplete(pc, timeoutMs = 4000) {
@@ -22,28 +23,73 @@ export function waitForIceComplete(pc, timeoutMs = 4000) {
   });
 }
 
+function createSilentAudioStream() {
+  const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (typeof AudioCtx !== 'function') return null;
+  const ctx = new AudioCtx();
+  const dest = ctx.createMediaStreamDestination();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  osc.connect(gain);
+  gain.connect(dest);
+  osc.start();
+  if (typeof ctx.resume === 'function' && ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+  return {
+    stream: dest.stream,
+    cleanup: () => {
+      try { osc.stop(); } catch { /* ignore */ }
+      try { osc.disconnect(); gain.disconnect(); dest.disconnect(); } catch { /* ignore */ }
+      try { ctx.close?.(); } catch { /* ignore */ }
+    },
+  };
+}
+
 export class CallPeer {
   constructor(audioEl, onStateChange) {
     this.audioEl = audioEl;
     this.onStateChange = onStateChange;
     this.pc = null;
     this.localStream = null;
+    this.silentCleanup = null;
+    this.usingSilentAudio = false;
     this.muted = false;
+  }
+
+  async #acquireLocalAudio() {
+    if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+      try {
+        this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        this.usingSilentAudio = false;
+        return;
+      } catch {
+        // Fall through to silent WebAudio track when mic is missing or blocked.
+      }
+    }
+    const silent = createSilentAudioStream();
+    if (silent) {
+      this.localStream = silent.stream;
+      this.silentCleanup = silent.cleanup;
+    }
+    this.usingSilentAudio = true;
   }
 
   async #preparePeer() {
     if (typeof RTCPeerConnection !== 'function') {
       throw Object.assign(new Error('WebRTC unavailable'), { code: 'rtc_unsupported' });
     }
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-      throw Object.assign(new Error('Microphone unavailable'), { name: 'NotFoundError' });
-    }
-    this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    await this.#acquireLocalAudio();
     const iceServers = Array.isArray(globalThis.__CHATSTAGE_ICE_SERVERS) ? globalThis.__CHATSTAGE_ICE_SERVERS : [];
     const pc = new RTCPeerConnection({ iceServers });
     this.pc = pc;
-    for (const track of this.localStream.getTracks()) {
-      pc.addTrack(track, this.localStream);
+    if (this.localStream) {
+      for (const track of this.localStream.getTracks()) {
+        pc.addTrack(track, this.localStream);
+      }
+    } else if (typeof pc.addTransceiver === 'function') {
+      pc.addTransceiver('audio', { direction: 'sendrecv' });
     }
     pc.ontrack = (ev) => {
       const stream = ev.streams?.[0] || new MediaStream([ev.track]);
@@ -95,6 +141,10 @@ export class CallPeer {
       for (const track of this.localStream.getTracks()) track.stop();
       this.localStream = null;
     }
+    if (this.silentCleanup) {
+      this.silentCleanup();
+      this.silentCleanup = null;
+    }
     if (this.pc) {
       this.pc.close();
       this.pc = null;
@@ -103,5 +153,6 @@ export class CallPeer {
       this.audioEl.srcObject = null;
     }
     this.muted = false;
+    this.usingSilentAudio = false;
   }
 }

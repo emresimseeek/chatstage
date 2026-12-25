@@ -91,10 +91,16 @@ export async function sendCallConnectWebhook(
   const sdp = call.direction === 'in' ? call.sdp_offer : (call.sdp_answer ?? '');
   const sdpType = call.direction === 'in' ? 'offer' : 'answer';
   const contact = buildContactEntry(ctx, call.contact);
+  const parentUserId = typeof contact.parent_user_id === 'string' ? contact.parent_user_id : undefined;
+  const userId = typeof contact.user_id === 'string' ? contact.user_id : undefined;
   const callObj: Record<string, unknown> = {
     id: call.id,
-    from,
     to,
+    ...(call.direction === 'out' && userId ? { to_user_id: userId } : {}),
+    ...(call.direction === 'out' && parentUserId ? { to_parent_user_id: parentUserId } : {}),
+    from,
+    ...(call.direction === 'in' && userId ? { from_user_id: userId } : {}),
+    ...(call.direction === 'in' && parentUserId ? { from_parent_user_id: parentUserId } : {}),
     event: 'connect',
     timestamp: String(ctx.clock.nowSeconds()),
     direction,
@@ -103,8 +109,6 @@ export async function sendCallConnectWebhook(
     ...(call.biz_opaque_callback_data ? { biz_opaque_callback_data: call.biz_opaque_callback_data } : {}),
     ...(call.deeplink_payload ? { deeplink_payload: call.deeplink_payload } : {}),
     ...(call.cta_payload ? { cta_payload: call.cta_payload } : {}),
-    ...(call.direction === 'in' && typeof contact.user_id === 'string' ? { from_user_id: contact.user_id } : {}),
-    ...(call.direction === 'out' && typeof contact.user_id === 'string' ? { to_user_id: contact.user_id } : {}),
   };
   const value: Record<string, unknown> = {
     messaging_product: 'whatsapp',
@@ -126,17 +130,19 @@ export async function sendCallStatusWebhook(
   const businessDigits = phoneDisplayDigits(phone);
   const contactDigits = normalizeDigits(call.contact) || call.contact;
   const contact = buildContactEntry(ctx, call.contact);
+  const parentUserId = typeof contact.parent_user_id === 'string' ? contact.parent_user_id : undefined;
   const value: Record<string, unknown> = {
     messaging_product: 'whatsapp',
     metadata: { display_phone_number: businessDigits, phone_number_id: phone.id },
     statuses: [
       {
         id: call.id,
+        timestamp: String(ctx.clock.nowSeconds()),
         type: 'call',
         status,
-        timestamp: String(ctx.clock.nowSeconds()),
         recipient_id: contactDigits,
         ...(typeof contact.user_id === 'string' ? { recipient_user_id: contact.user_id } : {}),
+        ...(parentUserId ? { recipient_parent_user_id: parentUserId } : {}),
         ...(call.biz_opaque_callback_data ? { biz_opaque_callback_data: call.biz_opaque_callback_data } : {}),
       },
     ],
@@ -155,19 +161,23 @@ export async function sendCallTerminateWebhook(
   const businessDigits = phoneDisplayDigits(phone);
   const { from, to, direction } = callEndpoints(call, businessDigits);
   const contact = buildContactEntry(ctx, call.contact);
+  const userId = typeof contact.user_id === 'string' ? contact.user_id : undefined;
+  const parentUserId = typeof contact.parent_user_id === 'string' ? contact.parent_user_id : undefined;
   const callObj: Record<string, unknown> = {
     id: call.id,
-    from,
     to,
+    ...(call.direction === 'out' && userId ? { to_user_id: userId } : {}),
+    ...(call.direction === 'out' && parentUserId ? { to_parent_user_id: parentUserId } : {}),
+    from,
+    ...(call.direction === 'in' && userId ? { from_user_id: userId } : {}),
+    ...(call.direction === 'in' && parentUserId ? { from_parent_user_id: parentUserId } : {}),
     event: 'terminate',
     direction,
+    ...(call.biz_opaque_callback_data ? { biz_opaque_callback_data: call.biz_opaque_callback_data } : {}),
     timestamp: String(ctx.clock.nowSeconds()),
     status,
-    ...(call.biz_opaque_callback_data ? { biz_opaque_callback_data: call.biz_opaque_callback_data } : {}),
     ...(call.deeplink_payload ? { deeplink_payload: call.deeplink_payload } : {}),
     ...(call.cta_payload ? { cta_payload: call.cta_payload } : {}),
-    ...(call.direction === 'in' && typeof contact.user_id === 'string' ? { from_user_id: contact.user_id } : {}),
-    ...(call.direction === 'out' && typeof contact.user_id === 'string' ? { to_user_id: contact.user_id } : {}),
   };
   if (call.answered_at !== null && call.ended_at !== null) {
     const startSec = Math.floor(call.answered_at / 1000);
@@ -210,19 +220,19 @@ export async function sendCallPermissionReplyWebhook(
   const businessDigits = phoneDisplayDigits(phone);
   const contactDigits = normalizeDigits(input.contact) || input.contact;
   const contact = buildContactEntry(ctx, input.contact);
+  const parentUserId = typeof contact.parent_user_id === 'string' ? contact.parent_user_id : undefined;
   const reply: Record<string, unknown> = {
     response: input.response,
+    ...(input.response === 'accept' ? { is_permanent: Boolean(input.isPermanent) } : {}),
+    ...(input.response === 'accept' && !input.isPermanent && input.expirationTimestampSec !== undefined
+      ? { expiration_timestamp: String(input.expirationTimestampSec) }
+      : {}),
     response_source: input.responseSource,
   };
-  if (input.response === 'accept') {
-    reply.is_permanent = Boolean(input.isPermanent);
-    if (!input.isPermanent && input.expirationTimestampSec !== undefined) {
-      reply.expiration_timestamp = String(input.expirationTimestampSec);
-    }
-  }
   const message: Record<string, unknown> = {
     from: contactDigits,
     ...(typeof contact.user_id === 'string' ? { from_user_id: contact.user_id } : {}),
+    ...(parentUserId ? { from_parent_user_id: parentUserId } : {}),
     id: `wamid.${ctx.ids.nextOpaque('perm')}`,
     timestamp: String(ctx.clock.nowSeconds()),
     ...(input.contextId ? { context: { from: contactDigits, id: input.contextId } } : {}),

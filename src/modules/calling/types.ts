@@ -164,6 +164,9 @@ export interface PublicCall {
   ended_at: number | null;
   end_reason: string | null;
   duration_s: number | null;
+  ring_timeout_ms?: number;
+  webhook_accepted?: boolean;
+  webhook_status?: string;
 }
 
 export interface StoredPermission {
@@ -194,6 +197,9 @@ export function toPublicCall(call: StoredCall): PublicCall {
     ended_at: call.ended_at,
     end_reason: call.end_reason,
     duration_s: call.duration_s,
+    ring_timeout_ms: call.ring_timeout_ms,
+    ...(call.webhook_accepted !== undefined ? { webhook_accepted: call.webhook_accepted } : {}),
+    ...(call.webhook_status !== undefined ? { webhook_status: call.webhook_status } : {}),
   };
 }
 

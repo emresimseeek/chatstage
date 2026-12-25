@@ -32,7 +32,8 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
   root.append(listPane, detailPane);
 
   let adding = false;
-  let activeTab = 'overview';
+  const initialTab = new URLSearchParams((String(location.hash || '').split('?')[1] || '')).get('tab');
+  let activeTab = NUM_TABS.includes(initialTab) ? initialTab : 'overview';
   let curId = selectedId || phones[0]?.id || '';
   let liveState = null;
   let editingStep = ''; // '' | 'verify' | 'pin'
