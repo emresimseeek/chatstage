@@ -167,7 +167,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       onSelect: (msg) => { state.selectedMsgId = msg.id; renderStream(false); if (!state.inspectorOpen) toggleInspector(true); else renderInspector(); },
       onReply: (msg) => composer.setReply(msg), onEdit: (msg) => composer.setEdit(msg),
       onUnsend: handleUnsend, onReact: handleReact,
-      onTemplateButton: (msg, btn, label) => void sendCustomerPayload({ type: 'button_reply', reply_to: msg.id, interactive: { type: 'button_reply', button_reply: { id: btn.payload || btn.id || label, title: label } } }),
+      onTemplateButton: (msg, btn, label) => void sendCustomerPayload({ type: 'button', reply_to: msg.id, button: { payload: btn.payload || btn.id || label, text: label } }),
       onButtonReply: (msg, reply) => void sendCustomerPayload({ type: 'button_reply', reply_to: msg.id, interactive: { type: 'button_reply', button_reply: { id: reply.id, title: reply.title } } }),
       onOpenList: (msg, action) => {
         closeOverlays();

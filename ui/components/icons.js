@@ -130,4 +130,17 @@ export const icon = {
     { tag: 'rect', x: 4, y: 8.5, width: 12.5, height: 7, rx: 1.2, fill: 'currentColor', stroke: 'none' },
     { d: 'M21.5 10v4' },
   ], 18, 1.5),
+  link: (size = 13) => svgIcon([
+    { d: 'M14 4h6v6' },
+    { d: 'M10 14L20 4' },
+    { d: 'M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5' },
+  ], size),
+  copy: (size = 13) => svgIcon([
+    { tag: 'rect', x: 9, y: 9, width: 11, height: 11, rx: 2 },
+    { d: 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1' },
+  ], size),
+  flow: (size = 13) => svgIcon([
+    { tag: 'rect', x: 4, y: 3.5, width: 16, height: 17, rx: 2 },
+    { d: 'M8 8.5h8M8 12.5h8M8 16.5h5' },
+  ], size),
 };

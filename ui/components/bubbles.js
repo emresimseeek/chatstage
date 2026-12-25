@@ -104,19 +104,26 @@ function buildBodyContent(msg, handlers) {
     if (Array.isArray(tpl.buttons) && tpl.buttons.length > 0) {
       const btns = el('div', { class: 'tpl-buttons' });
       for (const b of tpl.buttons) {
+        const bType = String(b.type || '').toUpperCase();
         const label = b.text || b.title || b.type || 'Button';
+        const sign = bType === 'URL' ? icon.link(13)
+          : (bType === 'PHONE_NUMBER' || bType === 'VOICE_CALL') ? icon.call(13)
+            : (bType === 'COPY_CODE' || bType === 'OTP') ? icon.copy(13)
+              : bType === 'FLOW' ? icon.flow(13)
+                : bType === 'QUICK_REPLY' ? icon.reply(13)
+                  : null;
         btns.appendChild(el('button', {
           type: 'button',
           class: 'tpl-btn',
           onClick: (ev) => {
             ev.stopPropagation();
-            if (b.type === 'URL' && b.url) {
+            if (bType === 'URL' && b.url) {
               handlers.onInfo?.(b.url);
             } else {
               handlers.onTemplateButton?.(msg, b, label);
             }
           },
-        }, label));
+        }, sign, label));
       }
       nodes.push(btns);
     }
