@@ -5,8 +5,9 @@ import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
 import { handleCallsPost } from './calls.ts';
 import { callingControlRoutes } from './control.ts';
-import { handleGetCallPermissions } from './permissions.ts';
+import { handleGetCallPermissions, recordPermissionRequest, resolveContactKey } from './permissions.ts';
 import { handleGetSettings, handleUpdateSettings } from './settings.ts';
+import { getPhoneObject } from './store.ts';
 
 const callingModule: SimModule = {
   name: 'calling',
@@ -39,6 +40,17 @@ const callingModule: SimModule = {
     },
   ],
   control: callingControlRoutes,
+  init(ctx): void {
+    ctx.events.subscribe((event) => {
+      if (event.type !== 'whatsapp.call_permission_request') return;
+      const business = typeof event.data.business === 'string' ? event.data.business : '';
+      const contact = typeof event.data.contact === 'string' ? event.data.contact : '';
+      if (!business || !contact) return;
+      const phone = getPhoneObject(ctx, business);
+      if (!phone) return;
+      recordPermissionRequest(ctx, phone, resolveContactKey(ctx, contact));
+    });
+  },
 };
 
 export default callingModule;

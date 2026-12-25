@@ -44,6 +44,11 @@ export interface AppRecord {
 
 export type TokenType = 'app' | 'user' | 'page' | 'system_user' | 'instagram_user';
 
+export interface GranularScope {
+  scope: string;
+  target_ids?: string[];
+}
+
 export interface TokenRecord {
   token: string;
   appId: string;
@@ -51,6 +56,9 @@ export interface TokenRecord {
   userId?: string;
   pageId?: string;
   scopes: string[];
+  granularScopes?: GranularScope[];
+  dataAccessExpiresAt?: number | null;
+  metadata?: Record<string, unknown>;
   expiresAt: number | null;
   isValid: boolean;
   issuedAt: number;
@@ -216,6 +224,8 @@ export interface SimModule {
   hooks?: Record<string, NodeHooks>;
   /** Control calls under /_sim/<name>/... for the screen. */
   control?: Route[];
+  /** One-time startup hook for event subscriptions (runs before seed, not re-run on reset). */
+  init?(ctx: SimContext): void;
   /** Objects this module puts into a new world. */
   seed?(ctx: SimContext): void;
 }

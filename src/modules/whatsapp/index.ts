@@ -9,6 +9,7 @@ import {
   buildMediaInfoPayload,
   handleDeleteMediaById,
   handleDownloadMedia,
+  handleGetMediaById,
   handleResumableUploadTransfer,
   handleStartResumableUpload,
   handleUploadMedia,
@@ -57,7 +58,11 @@ const whatsappModule: SimModule = {
     { method: 'GET', pattern: '/whatsapp_media/download', handler: handleDownloadMedia },
     { method: 'GET', pattern: '/whatsapp_business/attachments', handler: handleDownloadMedia },
     { method: 'POST', pattern: '/:appId/uploads', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', handler: handleStartResumableUpload },
-    // Resumable upload transfer routes (GET/POST /upload:<session>) require Route.match in engine to avoid shadowing /:id.
+    { method: 'GET', pattern: '/:session', match: (_ctx, p) => (p.session ?? '').startsWith('upload:'), handler: handleResumableUploadTransfer },
+    { method: 'POST', pattern: '/:session', match: (_ctx, p) => (p.session ?? '').startsWith('upload:'), handler: handleResumableUploadTransfer },
+    { method: 'GET', pattern: '/:id', match: (ctx, p) => nodeType(ctx, p.id ?? '') === TYPE_MEDIA && !ctx.req.query.has('fields') && typeof ctx.req.params.fields !== 'string', handler: (ctx, p) => handleGetMediaById(ctx, p.id ?? '') },
+    { method: 'DELETE', pattern: '/:id', match: (ctx, p) => nodeType(ctx, p.id ?? '') === TYPE_MEDIA, handler: (ctx, p) => handleDeleteMediaById(ctx, p.id ?? '') },
+    { method: 'POST', pattern: '/:id', match: (ctx, p) => nodeType(ctx, p.id ?? '') === TYPE_TEMPLATE, handler: (ctx, p) => handleEditTemplate(ctx, p.id ?? '') },
     // Templates
     { method: 'GET', pattern: '/message_template_library', handler: handleGetTemplateLibrary },
     { method: 'GET', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleListTemplates },

@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type {
   AppRecord,
+  GranularScope,
   GraphObject,
   MediaRecord,
   SubscribedAppRecord,
@@ -58,6 +59,22 @@ function parseStringArray(raw: string): string[] {
   return parsed.map((item) => String(item));
 }
 
+function parseGranularScopes(raw: string | undefined): GranularScope[] | undefined {
+  if (!raw) return undefined;
+  const parsed = JSON.parse(raw) as unknown;
+  if (!Array.isArray(parsed)) return undefined;
+  return parsed.filter((item): item is GranularScope => item !== null && typeof item === 'object' && typeof (item as Record<string, unknown>).scope === 'string');
+}
+
+function parseOptionalRecord(raw: string | undefined): Record<string, unknown> | undefined {
+  if (!raw) return undefined;
+  const parsed = JSON.parse(raw) as unknown;
+  if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    return parsed as Record<string, unknown>;
+  }
+  return undefined;
+}
+
 function toTokenType(raw: string): TokenType {
   if (raw === 'app' || raw === 'user' || raw === 'page' || raw === 'system_user' || raw === 'instagram_user') {
     return raw;
@@ -94,13 +111,28 @@ export class SimStore {
       'CREATE TABLE IF NOT EXISTS connections (from_id TEXT NOT NULL, edge TEXT NOT NULL, to_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (from_id, edge, to_id));',
       'CREATE INDEX IF NOT EXISTS idx_connections_edge ON connections(from_id, edge, position);',
       'CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, name TEXT NOT NULL, secret TEXT NOT NULL, created INTEGER NOT NULL);',
-      'CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, app_id TEXT NOT NULL, type TEXT NOT NULL, user_id TEXT, page_id TEXT, scopes TEXT NOT NULL, expires_at INTEGER, is_valid INTEGER NOT NULL DEFAULT 1, issued_at INTEGER NOT NULL);',
+      'CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, app_id TEXT NOT NULL, type TEXT NOT NULL, user_id TEXT, page_id TEXT, scopes TEXT NOT NULL, granular_scopes TEXT, data_access_expires_at INTEGER, metadata TEXT, expires_at INTEGER, is_valid INTEGER NOT NULL DEFAULT 1, issued_at INTEGER NOT NULL);',
       'CREATE TABLE IF NOT EXISTS subscriptions (app_id TEXT NOT NULL, object TEXT NOT NULL, callback_url TEXT NOT NULL, verify_token TEXT NOT NULL, fields TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL, PRIMARY KEY (app_id, object));',
       'CREATE TABLE IF NOT EXISTS subscribed_apps (object_id TEXT NOT NULL, app_id TEXT NOT NULL, subscribed_fields TEXT NOT NULL, override_callback_uri TEXT, verify_token TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (object_id, app_id));',
       'CREATE TABLE IF NOT EXISTS webhook_deliveries (id TEXT PRIMARY KEY, app_id TEXT NOT NULL, object TEXT NOT NULL, object_id TEXT NOT NULL, field TEXT NOT NULL, callback_url TEXT NOT NULL, payload TEXT NOT NULL, signature TEXT NOT NULL, attempt INTEGER NOT NULL, status TEXT NOT NULL, http_status INTEGER, error TEXT, next_retry_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);',
       'CREATE INDEX IF NOT EXISTS idx_deliveries_created ON webhook_deliveries(created_at DESC);',
       'CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, mime_type TEXT NOT NULL, sha256 TEXT NOT NULL, file_size INTEGER NOT NULL, data BLOB NOT NULL, created_at INTEGER NOT NULL);',
     ].join('\n'));
+    this.#migrateTokensColumns();
+  }
+
+  #migrateTokensColumns(): void {
+    const rows = this.#db.prepare('PRAGMA table_info(tokens)').all() as SqlRow[];
+    const cols = new Set(rows.map((r) => asString(r, 'name')));
+    if (!cols.has('granular_scopes')) {
+      this.#db.exec('ALTER TABLE tokens ADD COLUMN granular_scopes TEXT;');
+    }
+    if (!cols.has('data_access_expires_at')) {
+      this.#db.exec('ALTER TABLE tokens ADD COLUMN data_access_expires_at INTEGER;');
+    }
+    if (!cols.has('metadata')) {
+      this.#db.exec('ALTER TABLE tokens ADD COLUMN metadata TEXT;');
+    }
   }
 
   reset(): void {
@@ -224,10 +256,13 @@ export class SimStore {
 
   putToken(token: TokenRecord): void {
     this.#db.prepare(`
-      INSERT INTO tokens (token, app_id, type, user_id, page_id, scopes, expires_at, is_valid, issued_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tokens (token, app_id, type, user_id, page_id, scopes, granular_scopes, data_access_expires_at, metadata, expires_at, is_valid, issued_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(token) DO UPDATE SET
         scopes = excluded.scopes,
+        granular_scopes = excluded.granular_scopes,
+        data_access_expires_at = excluded.data_access_expires_at,
+        metadata = excluded.metadata,
         expires_at = excluded.expires_at,
         is_valid = excluded.is_valid
     `).run(
@@ -237,6 +272,9 @@ export class SimStore {
       token.userId ?? null,
       token.pageId ?? null,
       JSON.stringify(token.scopes),
+      token.granularScopes ? JSON.stringify(token.granularScopes) : null,
+      token.dataAccessExpiresAt ?? null,
+      token.metadata ? JSON.stringify(token.metadata) : null,
       token.expiresAt,
       token.isValid ? 1 : 0,
       token.issuedAt,
@@ -245,7 +283,7 @@ export class SimStore {
 
   getToken(token: string): TokenRecord | null {
     const row = this.#db.prepare(
-      'SELECT token, app_id, type, user_id, page_id, scopes, expires_at, is_valid, issued_at FROM tokens WHERE token = ?',
+      'SELECT token, app_id, type, user_id, page_id, scopes, granular_scopes, data_access_expires_at, metadata, expires_at, is_valid, issued_at FROM tokens WHERE token = ?',
     ).get(token) as SqlRow | undefined;
     if (!row) return null;
     return this.#rowToToken(row);
@@ -253,7 +291,7 @@ export class SimStore {
 
   listTokens(): TokenRecord[] {
     const rows = this.#db.prepare(
-      'SELECT token, app_id, type, user_id, page_id, scopes, expires_at, is_valid, issued_at FROM tokens ORDER BY issued_at ASC',
+      'SELECT token, app_id, type, user_id, page_id, scopes, granular_scopes, data_access_expires_at, metadata, expires_at, is_valid, issued_at FROM tokens ORDER BY issued_at ASC',
     ).all() as SqlRow[];
     return rows.map((r) => this.#rowToToken(r));
   }
@@ -261,6 +299,10 @@ export class SimStore {
   #rowToToken(row: SqlRow): TokenRecord {
     const userId = asOptionalString(row, 'user_id');
     const pageId = asOptionalString(row, 'page_id');
+    const granularScopes = parseGranularScopes(asOptionalString(row, 'granular_scopes'));
+    const dataAccessRaw = row.data_access_expires_at;
+    const dataAccessExpiresAt = dataAccessRaw === null || dataAccessRaw === undefined ? undefined : Number(dataAccessRaw);
+    const metadata = parseOptionalRecord(asOptionalString(row, 'metadata'));
     return {
       token: asString(row, 'token'),
       appId: asString(row, 'app_id'),
@@ -268,6 +310,9 @@ export class SimStore {
       ...(userId ? { userId } : {}),
       ...(pageId ? { pageId } : {}),
       scopes: parseStringArray(asString(row, 'scopes')),
+      ...(granularScopes ? { granularScopes } : {}),
+      ...(dataAccessExpiresAt !== undefined ? { dataAccessExpiresAt } : {}),
+      ...(metadata ? { metadata } : {}),
       expiresAt: asNullableNumber(row, 'expires_at'),
       isValid: asNumber(row, 'is_valid') !== 0,
       issuedAt: asNumber(row, 'issued_at'),

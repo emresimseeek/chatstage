@@ -138,6 +138,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   simContext.resetWorld = (): void => {
     store.reset(); faults.clear(); events.clear(); usage.reset(); ids.reset(); runSeed();
   };
+  for (const mod of modules) mod.init?.(simContext);
   runSeed();
 
   const router = new GraphRouter(simContext, modules);

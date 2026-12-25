@@ -197,6 +197,15 @@ function validateInteractive(raw: Record<string, unknown>): void {
     if (!params || typeof params.country !== 'string' || !params.country) throw waParamError('address_message requires action.parameters.country.');
     return;
   }
+  if (itype === 'call_permission_request') {
+    if (action?.name !== 'call_permission_request') {
+      throw waParamError("call_permission_request action.name must be 'call_permission_request'.");
+    }
+    if (body?.text !== undefined && (typeof body.text !== 'string' || body.text.length > 1024)) {
+      throw waParamError('call_permission_request body.text must be a string (max 1024).');
+    }
+    return;
+  }
   if (['flow', 'request_contact_info', 'product', 'product_list', 'voice_call'].includes(itype)) return;
   throw waGraphError(131009, `Unsupported interactive message type '${itype}'.`);
 }
@@ -206,7 +215,7 @@ function validateAndExtractContent(
   wabaId: string,
   msgType: string,
   sentToBsuid: boolean,
-): { recordPatch: Partial<WaMessageRecord>; category: string; templateId?: string } {
+): { recordPatch: Partial<WaMessageRecord>; category: string; templateId?: string; isCallPermissionRequest?: boolean } {
   const params = ctx.req.params;
   if (msgType === 'text') {
     const textObj = asRecord(params.text);
@@ -266,16 +275,24 @@ function validateAndExtractContent(
     if (!raw) throw waParamError('Missing interactive payload.');
     validateInteractive(raw);
     const bodyText = typeof asRecord(raw.body)?.text === 'string' ? String(asRecord(raw.body)?.text) : undefined;
-    return { recordPatch: { interactive: raw, ...(bodyText ? { text: bodyText } : {}) }, category: 'service' };
+    return {
+      recordPatch: { interactive: raw, ...(bodyText ? { text: bodyText } : {}) },
+      category: 'service',
+      ...(raw.type === 'call_permission_request' ? { isCallPermissionRequest: true } : {}),
+    };
   }
   if (msgType === 'template') {
     const tplReq = asRecord(params.template);
     if (!tplReq) throw waParamError('Missing template payload.');
     const { template, rendered } = resolveAndRenderTemplate(ctx, wabaId, tplReq, sentToBsuid);
+    const isCallPermissionRequest = template.components.some(
+      (c) => String(c.type ?? '').toUpperCase() === 'CALL_PERMISSION_REQUEST',
+    );
     return {
       recordPatch: { template: rendered, text: rendered.body },
       category: template.category.toLowerCase(),
       templateId: template.id,
+      ...(isCallPermissionRequest ? { isCallPermissionRequest: true } : {}),
     };
   }
   throw waGraphError(131051, `Unsupported message type '${msgType}'.`);
@@ -387,11 +404,18 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
 
   const msgType = typeof ctx.req.params.type === 'string' ? ctx.req.params.type : 'text';
   const waba = findWabaForPhone(ctx, phoneId);
-  const { recordPatch, category, templateId } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
+  const { recordPatch, category, templateId, isCallPermissionRequest } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
   const bizOpaque = typeof ctx.req.params.biz_opaque_callback_data === 'string' ? ctx.req.params.biz_opaque_callback_data : undefined;
   if (bizOpaque && bizOpaque.length > 512) throw waParamError('biz_opaque_callback_data exceeds 512 characters.');
   const ctxReply = asRecord(ctx.req.params.context);
   const replyTo = typeof ctxReply?.message_id === 'string' ? ctxReply.message_id : recordPatch.reply_to;
+  if (isCallPermissionRequest) {
+    // Dispatched synchronously so calling module can enforce limits and throw documented GraphErrors.
+    ctx.events.emit('whatsapp.call_permission_request', {
+      business: phoneId,
+      contact: contact.wa_id || recipientInput,
+    });
+  }
   const wamid = makeWamid(ctx, contact.wa_id);
 
   let msg: WaMessageRecord = {

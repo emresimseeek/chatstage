@@ -3,7 +3,7 @@
 // docs: business-messaging/whatsapp/reference/media/media-api.md
 // docs: business-messaging/whatsapp/reference/media/media-download-api.md
 import { createHash } from 'node:crypto';
-import { invalidToken, missingParameter, unknownObject } from '../../core/errors.ts';
+import { missingParameter, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waGraphError, waParamError } from './errors.ts';
 import {
@@ -227,19 +227,6 @@ export function handleDownloadMedia(ctx: RequestContext): OutgoingResponse {
   };
 }
 
-function validateOAuthOrBearer(ctx: RequestContext): string {
-  const auth = ctx.req.headers.authorization ?? '';
-  const match = /^(?:Bearer|OAuth)\s+(.+)$/i.exec(auth.trim());
-  const raw = match?.[1]?.trim() ?? ctx.req.query.get('access_token') ?? '';
-  if (!raw) throw invalidToken('An active access token is required.', 467);
-  const token = ctx.store.getToken(raw);
-  if (!token || !token.isValid) throw invalidToken('Invalid OAuth access token.', 467);
-  if (token.expiresAt !== null && token.expiresAt <= ctx.clock.nowSeconds()) {
-    throw invalidToken('Error validating access token: Session has expired.', 463);
-  }
-  return token.appId;
-}
-
 export function handleStartResumableUpload(
   ctx: RequestContext,
   pathParams: Record<string, string>,
@@ -276,7 +263,6 @@ export function handleResumableUploadTransfer(
   if (!rawSession.startsWith('upload:')) {
     throw unknownObject(rawSession);
   }
-  validateOAuthOrBearer(ctx);
   const session = getUploadSession(ctx, rawSession);
   if (!session) throw unknownObject(rawSession);
   if (ctx.req.method === 'GET') {

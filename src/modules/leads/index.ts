@@ -325,6 +325,9 @@ const leadsModule: SimModule = {
       },
     },
     Lead: {
+      beforeRead(ctx: RequestContext): void {
+        assertLeadsRetrieval(ctx);
+      },
       read: {
         field_data: (ctx, obj) => {
           assertLeadsRetrieval(ctx);
