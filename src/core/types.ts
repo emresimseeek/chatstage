@@ -212,6 +212,8 @@ export interface NodeHooks {
   beforeUpdate?(ctx: RequestContext, object: GraphObject, params: Params): Params;
   afterUpdate?(ctx: RequestContext, object: GraphObject): void;
   beforeDelete?(ctx: RequestContext, object: GraphObject): void;
+  /** Default fields returned when the caller omits `?fields=`. */
+  defaultFields?: readonly string[];
   /** Computed fields, asked only when the caller names them. */
   read?: Record<string, (ctx: RequestContext, object: GraphObject) => unknown>;
 }

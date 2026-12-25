@@ -347,6 +347,15 @@ export class GraphRouter {
 
   serializeObject(ctx: RequestContext, obj: GraphObject, selections: readonly FieldSelection[]): Record<string, unknown> {
     if (selections.length === 0) {
+      const nodeHooks = this.#getHooks(obj.type);
+      const defaultHook = nodeHooks.find((h) => h.defaultFields && h.defaultFields.length > 0);
+      if (defaultHook?.defaultFields) {
+        return this.serializeObject(
+          ctx,
+          obj,
+          defaultHook.defaultFields.map((name) => ({ name, modifiers: [] })),
+        );
+      }
       const defaults: Record<string, unknown> = { id: obj.id };
       if (typeof obj.fields.name === 'string') {
         defaults.name = obj.fields.name;
