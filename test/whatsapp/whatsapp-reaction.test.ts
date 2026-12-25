@@ -68,7 +68,7 @@ describe('whatsapp reactions', () => {
       const targetId = String(inbound.id);
 
       const chatEvents: Array<Record<string, unknown>> = [];
-      server.events.subscribe((ev) => {
+      server.context.events.subscribe((ev) => {
         if (ev.type === 'chat.message') chatEvents.push(ev.data as Record<string, unknown>);
       });
 
