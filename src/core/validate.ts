@@ -117,7 +117,8 @@ export function validateParams(api: SpecApi, rawParams: Params, spec: SpecRegist
     }
     const def = paramMap.get(key);
     if (!def) {
-      throw invalidParameter(`Invalid parameter: ${key} is not valid for ${api.method} ${api.endpoint || '(node)'}`, key);
+      // Observed on real API (GET and POST): unknown top-level parameters are ignored.
+      continue;
     }
     if (value === undefined || value === null) {
       continue;
@@ -128,11 +129,31 @@ export function validateParams(api: SpecApi, rawParams: Params, spec: SpecRegist
       if (!Array.isArray(parsed)) {
         throw invalidParameter(`Parameter ${key} must be a JSON array`, key);
       }
-      normalized[key] = parsed.map((item) => validateScalar(key, item, inner, spec));
+      normalized[key] = parsed.map((item, idx) => validateScalar(`${key}[${idx}]`, item, inner, spec));
     } else {
       normalized[key] = validateScalar(key, value, inner, spec);
     }
   }
 
   return normalized;
+}
+
+export function isValidateOnly(params: Params): boolean {
+  const raw = params.execution_options;
+  if (Array.isArray(raw)) {
+    return raw.includes('validate_only');
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        return Array.isArray(parsed) && parsed.includes('validate_only');
+      } catch {
+        return false;
+      }
+    }
+    return trimmed === 'validate_only';
+  }
+  return false;
 }

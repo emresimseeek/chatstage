@@ -1,10 +1,11 @@
 // Login, token, /me, /me/accounts, app subscriptions and node subscribed_apps module.
 // docs: business-messaging/whatsapp/access-tokens.md
 // docs: business-messaging/whatsapp/webhooks/create-webhook-endpoint.md
-import { invalidParameter, missingParameter, missingPermission, unknownObject } from '../../core/errors.ts';
+import { invalidParameter, missingParameter, missingPermission, pageTokenRequired, unknownField, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
-import type { RequestContext, SimModule } from '../../core/types.ts';
+import { assertPageReadPermission } from '../../core/permissions.ts';
+import type { RequestContext, SimContext, SimModule } from '../../core/types.ts';
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
@@ -90,7 +91,7 @@ function serializeMeFields(ctx: RequestContext, obj: { id: string; type: string;
     } else if (sel.name === 'id') {
       out.id = obj.id;
     } else {
-      throw invalidParameter(`Tried accessing nonexisting field (${sel.name}) on node type (${obj.type})`, 'fields');
+      throw unknownField(sel.name, obj.type);
     }
   }
   return out;
@@ -100,6 +101,9 @@ function handleMe(ctx: RequestContext): { status: number; body: Record<string, u
   const obj = resolveMeObject(ctx);
   if (!obj) {
     throw unknownObject('me');
+  }
+  if (obj.type === 'Page') {
+    assertPageReadPermission(ctx, obj);
   }
   return { status: 200, body: serializeMeFields(ctx, obj) };
 }
@@ -207,7 +211,10 @@ function handleSubscribedApps(
   const objectId = pathParams.id ?? '';
   const obj = ctx.store.getObject(objectId);
   if (!obj) {
-    throw unknownObject(objectId);
+    throw unknownObject(objectId, ctx.req.method);
+  }
+  if (obj.type === 'Page' && ctx.token?.type !== 'page' && ctx.token?.type !== 'app' && !ctx.token?.scopes.includes('*')) {
+    throw pageTokenRequired(2069032);
   }
   const appId = ctx.app?.id ?? ctx.token?.appId;
 
@@ -216,11 +223,13 @@ function handleSubscribedApps(
     const data = rows.map((row) => {
       const app = ctx.store.getApp(row.appId);
       if (obj.type === 'WhatsAppBusinessAccount') {
+        const appObj = ctx.store.getObject(row.appId);
+        const link = typeof appObj?.fields.link === 'string' ? appObj.fields.link : 'https://example.invalid/app';
         return {
           whatsapp_business_api_data: {
             id: row.appId,
+            link,
             name: app?.name ?? row.appId,
-            link: 'https://example.invalid/app',
           },
           ...(row.overrideCallbackUri ? { override_callback_uri: row.overrideCallbackUri } : {}),
         };
@@ -314,6 +323,25 @@ const loginModule: SimModule = {
       handler: handleSubscribedApps,
     },
   ],
+  hooks: {
+    Application: {
+      // Observed on real API: default Application fields include link.
+      defaultFields: ['id', 'link', 'name'],
+    },
+  },
+  seed(ctx: SimContext): void {
+    // Observed on real API: the owning app is subscribed to the seeded WABA by default.
+    const app = ctx.store.listApps()[0];
+    const waba = ctx.store.listObjects('WhatsAppBusinessAccount', 1)[0];
+    if (app && waba && ctx.store.getSubscribedApps(waba.id).length === 0) {
+      ctx.store.putSubscribedApp({
+        objectId: waba.id,
+        appId: app.id,
+        subscribedFields: [],
+        updatedAt: ctx.clock.nowMs(),
+      });
+    }
+  },
 };
 
 export default loginModule;

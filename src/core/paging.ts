@@ -1,6 +1,4 @@
 // Cursor-based pagination (before, after, limit, next/previous URLs, summary).
-import { invalidParameter } from './errors.ts';
-
 export const DEFAULT_PAGE_LIMIT = 25;
 export const MAX_PAGE_LIMIT = 1000;
 
@@ -30,11 +28,11 @@ export function encodeCursor(index: number): string {
   return Buffer.from(`idx:${index}`, 'utf8').toString('base64url');
 }
 
-export function decodeCursor(cursor: string): number {
+export function decodeCursor(cursor: string): number | null {
   const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
   const m = /^idx:(\d+)$/.exec(decoded);
   if (!m?.[1]) {
-    throw invalidParameter(`Invalid paging cursor: ${cursor}`, 'after');
+    return null;
   }
   return Number.parseInt(m[1], 10);
 }
@@ -44,8 +42,9 @@ export function parseLimit(raw: unknown, fallback = DEFAULT_PAGE_LIMIT): number 
     return fallback;
   }
   const parsed = typeof raw === 'number' ? raw : Number.parseInt(String(raw), 10);
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    throw invalidParameter('limit must be a positive integer', 'limit');
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    // Real Graph API treats non-numeric/negative limit values leniently (returns empty page, no 400).
+    return 0;
   }
   return Math.min(parsed, MAX_PAGE_LIMIT);
 }
@@ -84,12 +83,17 @@ export function paginate<T>(
   let end = items.length;
 
   if (input.after) {
-    start = Math.min(items.length, decodeCursor(input.after) + 1);
+    const idx = decodeCursor(input.after);
+    start = idx === null ? 0 : Math.min(items.length, idx + 1);
     end = Math.min(items.length, start + limit);
   } else if (input.before) {
     const beforeIdx = decodeCursor(input.before);
-    end = Math.max(0, Math.min(items.length, beforeIdx));
-    start = Math.max(0, end - limit);
+    if (beforeIdx === null) {
+      end = Math.min(items.length, limit);
+    } else {
+      end = Math.max(0, Math.min(items.length, beforeIdx));
+      start = Math.max(0, end - limit);
+    }
   } else {
     end = Math.min(items.length, limit);
   }

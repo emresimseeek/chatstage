@@ -3,7 +3,13 @@
 // docs: facebook-login/access-tokens/security.md
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Clock } from './clock.ts';
-import { incorrectSignature, invalidToken, missingPermission } from './errors.ts';
+import {
+  incorrectSignature,
+  invalidToken,
+  missingAccessToken,
+  missingPermission,
+  unparsableToken,
+} from './errors.ts';
 import type { SimStore } from './store.ts';
 import type { AppRecord, IncomingRequest, TokenRecord } from './types.ts';
 
@@ -60,14 +66,17 @@ export function resolveAuth(
   const rawToken = extractAccessToken(req);
   if (!rawToken) {
     if (requireToken) {
-      throw invalidToken('An active access token must be used to query information about the current user.', 467);
+      throw missingAccessToken();
     }
     return { token: null, app: null };
   }
 
   // Meta accepts `{app_id}|{app_secret}` directly as an app access token.
   const record = store.getToken(rawToken) ?? resolveCompositeAppToken(rawToken, store, clock);
-  if (!record || !record.isValid) {
+  if (!record) {
+    throw unparsableToken();
+  }
+  if (!record.isValid) {
     throw invalidToken('Invalid OAuth access token.', 467);
   }
   if (record.expiresAt !== null && record.expiresAt <= clock.nowSeconds()) {
@@ -78,7 +87,7 @@ export function resolveAuth(
   const proof = extractAppSecretProof(req);
   if (proof !== null) {
     if (!app) {
-      throw incorrectSignature('(#104) Cannot verify appsecret_proof without an associated app');
+      throw incorrectSignature('Cannot verify appsecret_proof without an associated app');
     }
     const expected = computeAppSecretProof(rawToken, app.secret);
     if (!safeHexEqual(proof, expected)) {
@@ -132,11 +141,12 @@ export function buildDebugTokenData(
   const record = store.getToken(inputToken) ?? resolveCompositeAppToken(inputToken, store, clock);
   if (!record) {
     return {
-      is_valid: false,
       error: {
         code: 190,
-        message: 'Invalid OAuth access token.',
+        message: 'Invalid OAuth access token - Cannot parse access token',
       },
+      is_valid: false,
+      scopes: [],
     };
   }
   const app = store.getApp(record.appId);

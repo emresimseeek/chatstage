@@ -12,8 +12,10 @@ import {
   GraphError,
   incorrectSignature,
   invalidParameter,
+  localizedErrorText,
   missingParameter,
   missingPermission,
+  resolveLocale,
   unknownObject,
 } from '../../core/errors.ts';
 import { nodeType } from '../../core/route-match.ts';
@@ -164,6 +166,14 @@ function handleCodeExchange(ctx: RequestContext): OutgoingResponse {
   if (!code) throw missingParameter('code');
   const app = ctx.store.getApp(clientId);
   if (!app) throw invalidParameter('Invalid client_id');
+  if (redirectUri && !isRedirectUriAllowed(ctx.store, app.id, redirectUri)) {
+    throw new GraphError({
+      status: 400,
+      code: 191,
+      type: 'OAuthException',
+      message: localizedErrorText('oauth_domain_mismatch', resolveLocale(ctx.req)) ?? 'Can\'t Load URL: The domain of this URL isn\'t included in the app\'s domains.',
+    });
+  }
   const record = getOAuthCode(ctx.store, code);
   if (!record) {
     throw invalidParameter('Invalid verification code format.', 'code');
@@ -207,6 +217,9 @@ function handleCodeExchange(ctx: RequestContext): OutgoingResponse {
 }
 
 function handleOauthAccessToken(ctx: RequestContext): OutgoingResponse {
+  if (!asString(ctx.req.params.client_id)) {
+    throw new GraphError({ status: 400, code: 101, type: 'OAuthException', message: 'Missing client_id parameter.' });
+  }
   const grantType = asString(ctx.req.params.grant_type);
   if (grantType === 'client_credentials') return handleClientCredentials(ctx);
   if (grantType === 'fb_exchange_token') return handleExchangeToken(ctx);
@@ -245,7 +258,7 @@ function handleClientCode(ctx: RequestContext): OutgoingResponse {
 
 function handleDebugToken(ctx: RequestContext): OutgoingResponse {
   const inputToken = asString(ctx.req.query.get('input_token') ?? ctx.req.params.input_token);
-  if (!inputToken) throw missingParameter('input_token');
+  if (!inputToken) throw missingParameter('input_token', { field: 'debug_token' });
   const base = buildDebugTokenData(inputToken, ctx.store, ctx.clock);
   const meta = getTokenMeta(ctx.store, inputToken);
   const tok = ctx.store.getToken(inputToken);
@@ -263,7 +276,7 @@ function handleDebugToken(ctx: RequestContext): OutgoingResponse {
     if (meta.metadata) base.metadata = meta.metadata;
     if (meta.business_id) base.profile_id = base.profile_id ?? meta.business_id;
   } else if (tok && !base.granular_scopes) {
-    base.granular_scopes = tok.scopes.map((scope) => ({ scope }));
+    base.granular_scopes = tok.granularScopes ?? tok.scopes.map((scope) => ({ scope }));
   }
   return { status: 200, body: { data: base } };
 }

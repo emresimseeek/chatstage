@@ -189,8 +189,9 @@ describe('generic engine, validation and errors', () => {
         }),
       );
       assert.equal(badEnum.status, 400);
-      assert.equal((badEnum.body as { error: { code: number } }).error.code, 100);
-      assert.ok((badEnum.body as { error: { error_data?: { blame_field_specs?: string[][] } } }).error.error_data?.blame_field_specs);
+      assert.equal((badEnum.body as { error: { code: number; message: string; error_data?: unknown } }).error.code, 100);
+      assert.match((badEnum.body as { error: { message: string } }).error.message, /^\(#100\) Param status must be one of \{.*\} - got "NOT_A_STATUS"\.$/);
+      assert.equal((badEnum.body as { error: { error_data?: unknown } }).error.error_data, undefined);
     } finally {
       h.close();
     }
@@ -226,7 +227,12 @@ describe('auth, appsecret_proof, debug_token and login module', () => {
         }),
       );
       assert.equal(badProof.status, 400);
-      assert.equal((badProof.body as { error: { code: number } }).error.code, 104);
+      assert.equal((badProof.body as { error: { code: number; type: string; message: string } }).error.code, 100);
+      assert.equal((badProof.body as { error: { type: string } }).error.type, 'GraphMethodException');
+      assert.equal(
+        (badProof.body as { error: { message: string } }).error.message,
+        'Invalid appsecret_proof provided in the API argument',
+      );
 
       const debug = buildDebugTokenData(SEED_SECRETS.userToken, h.sim.store, h.clock);
       assert.equal(debug.is_valid, true);
@@ -272,6 +278,8 @@ describe('batch and ids lookup', () => {
       const idsRes = await h.router.handle(
         makeReq({
           path: '/',
+          version: 'v25.0',
+          explicitVersion: true,
           token: SEED_SECRETS.systemToken,
           query: { ids: `${SEED_IDS.pageId},${SEED_IDS.igUserId}`, fields: 'id,name' },
         }),
@@ -279,6 +287,19 @@ describe('batch and ids lookup', () => {
       assert.equal(idsRes.status, 200);
       assert.ok((idsRes.body as Record<string, unknown>)[SEED_IDS.pageId]);
       assert.ok((idsRes.body as Record<string, unknown>)[SEED_IDS.igUserId]);
+
+      const idsDeprecated = await h.router.handle(
+        makeReq({
+          path: '/',
+          version: 'v26.0',
+          explicitVersion: true,
+          token: SEED_SECRETS.systemToken,
+          query: { ids: `${SEED_IDS.pageId}`, fields: 'id' },
+        }),
+      );
+      assert.equal(idsDeprecated.status, 400);
+      assert.equal((idsDeprecated.body as { error: { code: number; type: string } }).error.code, 100);
+      assert.equal((idsDeprecated.body as { error: { type: string } }).error.type, 'FacebookApiException');
     } finally {
       h.close();
     }

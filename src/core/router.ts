@@ -3,14 +3,16 @@ import { assertScopes, resolveAuth } from './auth.ts';
 import { handleBatchRequest, handleIdsLookup } from './batch.ts';
 import {
   GraphError,
-  invalidParameter,
   toErrorBody,
   unknownField,
   unknownObject,
+  unknownPath,
   unsupportedRequest,
 } from './errors.ts';
 import { getNumericModifier, parseFields, type FieldSelection } from './fields.ts';
+import { applyErrorHeaders, buildBaseGraphHeaders } from './headers.ts';
 import { paginate, parsePagingParams } from './paging.ts';
+import { assertNodeEdgePermission } from './permissions.ts';
 import {
   collectSimulatedEdges,
   compareRouteSpecificity,
@@ -30,29 +32,9 @@ import type {
   SimContext,
   SimModule,
 } from './types.ts';
-import { validateParams } from './validate.ts';
+import { isValidateOnly, validateParams } from './validate.ts';
 
 export { collectSimulatedEdges, isEdgeSimulated, matchPattern, nodeType, type CompiledRoute };
-
-function isValidateOnly(params: Params): boolean {
-  const raw = params.execution_options;
-  if (Array.isArray(raw)) {
-    return raw.includes('validate_only');
-  }
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed) as unknown;
-        return Array.isArray(parsed) && parsed.includes('validate_only');
-      } catch {
-        return false;
-      }
-    }
-    return trimmed === 'validate_only';
-  }
-  return false;
-}
 
 export class GraphRouter {
   readonly #sim: SimContext;
@@ -85,12 +67,12 @@ export class GraphRouter {
 
   async handle(req: IncomingRequest): Promise<OutgoingResponse> {
     const traceId = this.#sim.ids.nextTraceId();
-    const responseHeaders: Record<string, string> = {};
+    const responseHeaders: Record<string, string> = buildBaseGraphHeaders(req, traceId);
+    let appIdForUsage: string | undefined;
     try {
-      if (req.explicitVersion && !this.#sim.spec.isSupportedVersion(req.version)) {
-        throw invalidParameter(
-          `Unsupported Graph API version '${req.version}'. Supported range: ${this.#sim.spec.minVersion} to ${this.#sim.spec.latestVersion}`,
-        );
+      if (req.explicitVersion && this.#sim.spec.isFutureVersion(req.version)) {
+        const suffix = req.segments.length > 0 ? `/${req.segments.join('/')}` : `/${req.version}`;
+        throw unknownPath(suffix);
       }
 
       const ctx: RequestContext = {
@@ -137,9 +119,11 @@ export class GraphRouter {
       const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, true);
       ctx.token = auth.token;
       ctx.app = auth.app;
+      appIdForUsage = auth.app?.id;
       const nodeId = req.segments[0] ?? '';
       const edgeName = req.segments[1];
-      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, nodeId));
+      const targetObj = this.#sim.store.getObject(nodeId);
+      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, nodeId, undefined, targetObj?.type));
 
       if (this.#sim.faults.isAccountRestricted(nodeId)) {
         throw new GraphError({
@@ -156,9 +140,15 @@ export class GraphRouter {
       if (req.segments.length === 2 && edgeName) {
         return this.#finalize(await this.#handleEdge(ctx, nodeId, edgeName), responseHeaders);
       }
-      throw unsupportedRequest(req.method, req.path);
+      throw unknownPath(`/${req.segments.slice(1).join('/')}`);
     } catch (err) {
       if (err instanceof GraphError) {
+        applyErrorHeaders(responseHeaders, err);
+        if (!responseHeaders['X-App-Usage'] && err.code !== 104 && err.code !== 190 && err.code < 130000) {
+          Object.assign(responseHeaders, this.#sim.usage.headers(appIdForUsage));
+        } else if (!responseHeaders['X-App-Usage'] && err.code === 190 && err.message.includes('Page Access Token')) {
+          Object.assign(responseHeaders, this.#sim.usage.headers(appIdForUsage));
+        }
         return this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders);
       }
       const message = err instanceof Error ? err.message : 'Unexpected simulator error';
@@ -195,7 +185,12 @@ export class GraphRouter {
       ctx.token = auth.token;
       ctx.app = auth.app;
       assertScopes(auth.token, entry.route.scopes);
-      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, req.segments[0]));
+      const targetId = req.segments[0];
+      const targetObj = targetId ? this.#sim.store.getObject(targetId) : undefined;
+      if (!entry.route.public && ctx.token && targetObj) {
+        assertNodeEdgePermission(ctx, targetObj, req.segments[1], req.method);
+      }
+      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, targetId, undefined, targetObj?.type));
       return this.#finalize(await entry.route.handler(ctx, matched), responseHeaders);
     }
     return null;
@@ -208,18 +203,19 @@ export class GraphRouter {
     };
   }
 
-  #requireNode(id: string): GraphObject {
+  #requireNode(id: string, method = 'GET'): GraphObject {
     const obj = this.#sim.store.getObject(id);
     if (!obj) {
-      throw unknownObject(id);
+      throw unknownObject(id, method);
     }
     return obj;
   }
 
   #handleNode(ctx: RequestContext, nodeId: string): OutgoingResponse {
-    const obj = this.#requireNode(nodeId);
     const method = ctx.req.method;
+    const obj = this.#requireNode(nodeId, method);
     if (method === 'GET') {
+      assertNodeEdgePermission(ctx, obj, undefined, method);
       const api = this.#sim.spec.getNodeApi(obj.type, 'GET');
       if (api) {
         validateParams(api, ctx.req.params, this.#sim.spec);
@@ -271,10 +267,15 @@ export class GraphRouter {
   }
 
   #handleEdge(ctx: RequestContext, nodeId: string, edge: string): OutgoingResponse {
-    const parent = this.#requireNode(nodeId);
     const method = ctx.req.method;
+    const parent = this.#requireNode(nodeId, method);
+    assertNodeEdgePermission(ctx, parent, edge, method);
     const edgeSpec = this.#sim.spec.getEdge(parent.type, edge, method);
     if (!edgeSpec) {
+      const hasAnyEdge = this.#sim.spec.getObject(parent.type)?.apis.some((a) => a.endpoint === edge) ?? false;
+      if (!hasAnyEdge) {
+        throw unknownPath(`/${edge}`);
+      }
       throw unsupportedRequest(method, `${nodeId}/${edge}`);
     }
     const validated = validateParams(edgeSpec, ctx.req.params, this.#sim.spec);

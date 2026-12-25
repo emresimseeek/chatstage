@@ -25,7 +25,12 @@ export class UsageTracker {
     };
   }
 
-  headers(appId: string | undefined, accountId?: string, useCaseType?: string): Record<string, string> {
+  headers(
+    appId: string | undefined,
+    accountId?: string,
+    useCaseType?: string,
+    nodeType?: string,
+  ): Record<string, string> {
     const appUsage = this.record(appId, accountId);
     const out: Record<string, string> = {
       'X-App-Usage': JSON.stringify(appUsage),
@@ -33,8 +38,9 @@ export class UsageTracker {
     if (accountId) {
       const acctCalls = this.#accountCounts.get(accountId) ?? 0;
       const pct = Math.min(100, Math.floor((acctCalls / 60) * 100));
-      const isAdAccount = accountId.startsWith('act_');
-      const bucType = useCaseType ?? (isAdAccount ? 'ads_management' : 'pages');
+      const isAdAccount = accountId.startsWith('act_') || nodeType === 'AdAccount';
+      const isWa = nodeType === 'WhatsAppBusinessAccount' || nodeType === 'WhatsAppBusinessPhoneNumber';
+      const bucType = useCaseType ?? (isAdAccount ? 'ads_management' : isWa ? 'whatsapp_business_management' : 'pages');
       out['X-Business-Use-Case-Usage'] = JSON.stringify({
         [accountId]: [
           {

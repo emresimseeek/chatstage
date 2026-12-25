@@ -1,5 +1,5 @@
 // Graph API batch requests, multi-object `ids=` lookup and `method=` override support.
-import { invalidParameter, toErrorBody, GraphError } from './errors.ts';
+import { GraphError, idsDeprecatedError, invalidParameter, toErrorBody } from './errors.ts';
 import type { IncomingRequest, OutgoingResponse, Params, RequestContext } from './types.ts';
 
 interface BatchItemInput {
@@ -185,6 +185,12 @@ export async function handleBatchRequest(ctx: RequestContext): Promise<OutgoingR
 }
 
 export async function handleIdsLookup(ctx: RequestContext): Promise<OutgoingResponse> {
+  const verMatch = /^v(\d+)\.(\d+)$/.exec(ctx.req.version);
+  const major = verMatch?.[1] ? Number.parseInt(verMatch[1], 10) : 0;
+  // Observed on real API: ids= is deprecated in v26.0+.
+  if (major >= 26) {
+    throw idsDeprecatedError();
+  }
   if (!ctx.dispatchGraph) {
     throw invalidParameter('ids lookup dispatch is unavailable');
   }

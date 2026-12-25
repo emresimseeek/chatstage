@@ -68,26 +68,45 @@ function seedConnections(ctx: SimContext): void {
   ctx.store.connect(SEED_IDS.pageId, 'instagram_accounts', SEED_IDS.igUserId);
 }
 
+function seedGranularScopes(scopes: readonly string[]): Array<{ scope: string; target_ids?: string[] }> {
+  const out: Array<{ scope: string; target_ids?: string[] }> = [];
+  for (const scope of scopes) {
+    if (scope.startsWith('pages_')) out.push({ scope, target_ids: [SEED_IDS.pageId] });
+    else if (scope.startsWith('ads_')) out.push({ scope, target_ids: [SEED_IDS.adAccountId] });
+    else if (scope.startsWith('whatsapp_business_')) out.push({ scope, target_ids: [SEED_IDS.wabaId] });
+    else if (scope.startsWith('instagram_')) out.push({ scope, target_ids: [SEED_IDS.igUserId] });
+    else if (scope === 'business_management') out.push({ scope, target_ids: [SEED_IDS.businessId] });
+  }
+  return out;
+}
+
 function seedTokens(ctx: SimContext, nowSec: number): void {
   const allScopes = [
     'public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata',
     'pages_manage_ads', 'page_events', 'leads_retrieval', 'catalog_management',
-    'instagram_basic', 'instagram_manage_messages', 'whatsapp_business_management',
-    'whatsapp_business_messaging', 'whatsapp_business_manage_events',
+    'instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments', 'instagram_content_publish',
+    'whatsapp_business_management', 'whatsapp_business_messaging', 'whatsapp_business_manage_events',
     'business_management', 'ads_management', 'ads_read',
+  ];
+  const pageScopes = [
+    'pages_show_list', 'pages_messaging', 'pages_manage_metadata',
+    'instagram_basic', 'instagram_manage_messages',
   ];
   ctx.store.putToken({
     token: SEED_SECRETS.userToken, appId: SEED_IDS.appId, type: 'user', userId: SEED_IDS.userId,
-    scopes: allScopes, expiresAt: nowSec + 30 * 24 * 60 * 60, isValid: true, issuedAt: nowSec,
+    scopes: allScopes, granularScopes: seedGranularScopes(allScopes),
+    expiresAt: nowSec + 30 * 24 * 60 * 60, isValid: true, issuedAt: nowSec,
   });
   ctx.store.putToken({
     token: SEED_SECRETS.pageToken, appId: SEED_IDS.appId, type: 'page', userId: SEED_IDS.userId, pageId: SEED_IDS.pageId,
-    scopes: ['pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages'],
+    // Intentionally omits pages_read_engagement and pages_manage_ads to match restricted Page tokens in tests.
+    scopes: pageScopes, granularScopes: seedGranularScopes(pageScopes),
     expiresAt: null, isValid: true, issuedAt: nowSec,
   });
   ctx.store.putToken({
     token: SEED_SECRETS.systemToken, appId: SEED_IDS.appId, type: 'system_user', userId: SEED_IDS.userId,
-    scopes: allScopes, expiresAt: null, isValid: true, issuedAt: nowSec,
+    scopes: allScopes, granularScopes: seedGranularScopes(allScopes),
+    expiresAt: null, isValid: true, issuedAt: nowSec,
   });
 }
 

@@ -1,6 +1,6 @@
 // Parser for Graph API field expansion expressions:
 // e.g. `id,name,adsets.limit(5).after(cursor){id,name,ads.limit(2){id}}`.
-import { invalidParameter } from './errors.ts';
+import { fieldSyntaxError, invalidParameter } from './errors.ts';
 
 export interface FieldModifier {
   name: string;
@@ -53,14 +53,14 @@ class FieldParser {
       }
       if (ch === undefined) {
         if (stopAtBrace) {
-          throw invalidParameter('Unclosed brace in fields parameter', 'fields');
+          throw fieldSyntaxError('"}"', 'end of string', this.#pos, this.#input);
         }
         return items;
       }
-      throw invalidParameter(`Unexpected character '${ch}' in fields parameter`, 'fields');
+      throw fieldSyntaxError('","', `"${ch}"`, this.#pos, this.#input);
     }
     if (stopAtBrace) {
-      throw invalidParameter('Unclosed brace in fields parameter', 'fields');
+      throw fieldSyntaxError('"}"', 'end of string', this.#pos, this.#input);
     }
     return items;
   }
@@ -68,14 +68,16 @@ class FieldParser {
   #parseItem(depth: number): FieldSelection {
     const name = this.#readIdent();
     if (name.length === 0) {
-      throw invalidParameter('Expected field name in fields parameter', 'fields');
+      const ch = this.#peek();
+      throw fieldSyntaxError('field name', ch ? `"${ch}"` : 'end of string', this.#pos, this.#input);
     }
     const modifiers: FieldModifier[] = [];
     while (this.#peek() === '.') {
       this.#pos += 1;
       const modName = this.#readIdent();
       if (modName.length === 0) {
-        throw invalidParameter(`Expected modifier name after '.' on field '${name}'`, 'fields');
+        const ch = this.#peek();
+        throw fieldSyntaxError('modifier name', ch ? `"${ch}"` : 'end of string', this.#pos, this.#input);
       }
       const args: string[] = [];
       if (this.#peek() === '(') {
@@ -90,7 +92,8 @@ class FieldParser {
       this.#pos += 1;
       subfields = this.parseList(depth + 1, true);
       if (this.#peek() !== '}') {
-        throw invalidParameter(`Expected '}' after nested fields for '${name}'`, 'fields');
+        const ch = this.#peek();
+        throw fieldSyntaxError('"}"', ch ? `"${ch}"` : 'end of string', this.#pos, this.#input);
       }
       this.#pos += 1;
     }
@@ -107,7 +110,7 @@ class FieldParser {
       this.#pos += 1;
     }
     if (depth !== 0) {
-      throw invalidParameter('Unclosed parenthesis in fields modifier', 'fields');
+      throw fieldSyntaxError('")"', 'end of string', this.#pos, this.#input);
     }
     const raw = this.#input.slice(start, this.#pos - 1).trim();
     if (raw.length === 0) {

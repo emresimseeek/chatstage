@@ -159,12 +159,15 @@ function handleAssignedUsers(ctx: RequestContext, pp: Record<string, string>): O
   if (!asset) throw unknownObject(assetId);
   if (ctx.req.method === 'GET') {
     const bizFilter = asString(ctx.req.query.get('business'));
+    if (!bizFilter) {
+      throw missingParameter('business');
+    }
     const data = ctx.store.listConnected(asset.id, 'assigned_users')
       .map((u) => {
         const meta = getAssignment(ctx.store, asset.id, u.id);
         return { id: u.id, name: u.fields.name ?? u.id, tasks: meta?.tasks ?? ['MANAGE'], business_id: meta?.business_id };
       })
-      .filter((row) => !bizFilter || !row.business_id || row.business_id === bizFilter)
+      .filter((row) => !row.business_id || row.business_id === bizFilter)
       .map(({ id, name, tasks }) => ({ id, name, tasks }));
     return { status: 200, body: { data } };
   }
@@ -240,7 +243,7 @@ function seedBusiness(ctx: SimContext): void {
     ctx.store.connect(biz.id, 'owned_instagram_accounts', ig.id);
   }
   if (biz && user && ctx.store.listConnected(biz.id, 'business_users').length === 0) {
-    const buId = '100000000301';
+    const buId = '100000000701';
     ctx.store.putObject({
       id: buId, type: 'BusinessUser',
       fields: { id: buId, name: String(user.fields.name ?? 'Admin User'), user_id: user.id, role: 'ADMIN', business: biz.id, two_fac_status: 'ENABLED' },
@@ -249,7 +252,7 @@ function seedBusiness(ctx: SimContext): void {
     ctx.store.connect(biz.id, 'business_users', buId);
   }
   if (biz && ctx.store.listConnected(biz.id, 'system_users').length === 0) {
-    const suId = '100000000302';
+    const suId = '100000000702';
     ctx.store.putObject({
       id: suId, type: 'SystemUser',
       fields: { id: suId, name: 'Example Integration System User', role: 'ADMIN' },

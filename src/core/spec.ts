@@ -89,6 +89,16 @@ export class SpecRegistry {
     return true;
   }
 
+  /** Returns true when the requested version is newer than the compiled specification (e.g. v99.0). */
+  isFutureVersion(version: string): boolean {
+    const parsed = parseVersionString(version);
+    if (!parsed) {
+      return true;
+    }
+    const max = this.#latestParsed;
+    return parsed.major > max.major || (parsed.major === max.major && parsed.minor > max.minor);
+  }
+
   getObject(typeName: string): SpecObject | undefined {
     return Object.hasOwn(this.objects, typeName) ? this.objects[typeName] : undefined;
   }
