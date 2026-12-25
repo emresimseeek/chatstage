@@ -273,11 +273,11 @@ function buildBodyContent(msg, handlers, channel) {
     nodes.push(el('div', { class: 'card-sub' }, `[${msg.share.kind || 'share'}]`));
     if (msg.share.url) nodes.push(el('div', { class: 'bubble-text' }, msg.share.url));
   } else if (msg.type === 'unsupported') {
-    nodes.push(el('span', { class: 'muted' }, t('chat.unsupported')));
+    nodes.push(el('span', { class: 'bubble-text', style: { opacity: '0.9', fontStyle: 'italic' } }, t('chat.unsupported')));
   } else {
     const fallbackText = msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';
     if (fallbackText) nodes.push(renderMessageText(fallbackText, 'bubble-text', channel));
-    else nodes.push(el('span', { class: 'muted' }, messagePreview(msg, t)));
+    else nodes.push(el('span', { class: 'bubble-text', style: { opacity: '0.9', fontStyle: 'italic' } }, messagePreview(msg, t)));
   }
   return nodes;
 }
