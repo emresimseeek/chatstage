@@ -47,6 +47,6 @@ Open `http://127.0.0.1:4700/` for the screen. Point your application at `http://
 - [Conformance](docs/conformance.md) — SDK and documented-example check results
 - [Call peer example](examples/call-peer/README.md) — dependency-free WebRTC calling peer
 
-## Contributing
+## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md). Third-party specification notices are in [NOTICE](NOTICE).
+`pnpm install`, then `npm run check`, `npm test` and `npm run conformance`. Third-party specification notices are in [NOTICE](NOTICE).
