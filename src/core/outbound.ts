@@ -186,7 +186,8 @@ function sendPinnedRequest(input: {
         res.on('data', (chunk: Buffer) => {
           total += chunk.length;
           if (total > input.maxBytes) {
-            req.destroy(new Error(`Outbound response exceeds ${input.maxBytes} bytes limit`));
+            finish({ status: null, headers: {}, body: Buffer.alloc(0), error: `Outbound response exceeds ${input.maxBytes} bytes limit` });
+            req.destroy();
             return;
           }
           chunks.push(chunk);

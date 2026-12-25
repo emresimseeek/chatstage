@@ -456,13 +456,10 @@ export class GraphRouter {
       const { inner } = unwrapListType(fieldType);
       if (typeof raw === 'string') {
         const linked = this.#sim.store.getObject(raw);
-        if (linked && (inner === linked.type || this.#sim.spec.getObject(linked.type))) {
-          return this.serializeObject(ctx, linked, sel.subfields, true);
-        }
+        if (linked && (inner === linked.type || this.#sim.spec.getObject(linked.type))) return this.serializeObject(ctx, linked, sel.subfields, true);
       }
-      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-        return this.#expandObjectRef(ctx, raw as Record<string, unknown>, sel.subfields, isNested);
-      }
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) return this.#expandObjectRef(ctx, raw as Record<string, unknown>, sel.subfields, isNested);
+      if (!isNested && sel.subfields[0]) throw unknownField(sel.subfields[0].name);
     }
     if (raw !== undefined) return raw;
     if (sel.name === 'created_time') return new Date(obj.created).toISOString().replace(/\.\d{3}Z$/, '+0000');
