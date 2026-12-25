@@ -185,7 +185,10 @@ export function handleListTemplates(
   }
   const serialized = items.map((t) => serializeTemplate(t, fieldsParam, true));
   const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
-  return { status: 200, body: paginate(serialized, paging, baseUrl, ctx.req.query) };
+  return {
+    status: 200,
+    body: paginate(serialized, paging, baseUrl, ctx.req.query, { message_template_count: items.length }),
+  };
 }
 
 export async function handleCreateTemplate(

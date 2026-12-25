@@ -37,6 +37,14 @@ export function asRecord(val: unknown): Record<string, unknown> | null {
     : null;
 }
 
+/** Treats arrays (e.g. JSON `[]`) as empty objects so schema checks report missing required keys, matching Graph API. */
+export function asSchemaObject(val: unknown): Record<string, unknown> | null {
+  if (val !== null && typeof val === 'object') {
+    return Array.isArray(val) ? {} : (val as Record<string, unknown>);
+  }
+  return null;
+}
+
 export function schemaViolationError(message: string): GraphError {
   return new GraphError({ status: 400, code: 100, type: 'OAuthException', message });
 }
@@ -190,7 +198,9 @@ function validateRuleValue(rule: FieldRule, val: unknown, fieldPath: string, isJ
     return;
   }
   if (rule.type === 'enum' && rule.enumValues) {
-    if (typeof val !== 'string' && !(val === null && rule.enumValues.includes(null))) {
+    const isScalar =
+      typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val)) || typeof val === 'boolean' || val === null;
+    if (!isScalar) {
       throwTypeErr(rule, fieldPath);
     }
     if (!rule.enumValues.includes(val as string | null)) {

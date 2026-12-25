@@ -3,9 +3,10 @@
 // docs: business-messaging/whatsapp/messages/send-messages.md
 import type { ErrorLocale } from '../../core/errors.ts';
 import type { SimContext } from '../../core/types.ts';
-import { waNullParamError, waParamError } from './errors.ts';
+import { waExactError, waNullParamError, waParamError } from './errors.ts';
 import {
   asRecord,
+  asSchemaObject,
   checkObjectAllowedKeys,
   checkRequiredKeys,
   formatSchemaEnum,
@@ -88,9 +89,16 @@ function checkUnexpectedKeys(params: Record<string, unknown>): void {
 }
 
 function readRecipientValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value.length > 0 ? readRecipientValue(value[0]) : '';
+  }
   if (typeof value === 'string') return value.trim();
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return '';
+}
+
+function isScalar(value: unknown): boolean {
+  return value === null || typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean';
 }
 
 /** Validates root fields, unexpected nested keys, and read-mode envelope for POST /{phone}/messages. */
@@ -103,7 +111,7 @@ export function validateMessageEnvelope(params: Record<string, unknown>): 'read'
     throw schemaViolationError(formatSchemaEnum('messaging_product', '[whatsapp]', params.messaging_product));
   }
   if (params.type !== undefined) {
-    if (params.type !== null && typeof params.type !== 'string') {
+    if (!isScalar(params.type)) {
       throw schemaViolationError(formatSchemaType('type', 'string'));
     }
     if (!WA_MESSAGE_TYPES.includes(params.type as string | null)) {
@@ -111,7 +119,7 @@ export function validateMessageEnvelope(params: Record<string, unknown>): 'read'
     }
   }
   if (params.recipient_type !== undefined) {
-    if (params.recipient_type !== null && typeof params.recipient_type !== 'string') {
+    if (!isScalar(params.recipient_type)) {
       throw schemaViolationError(formatSchemaType('recipient_type', 'string'));
     }
     if (!RECIPIENT_TYPE_VALUES.includes(params.recipient_type as string | null)) {
@@ -119,7 +127,7 @@ export function validateMessageEnvelope(params: Record<string, unknown>): 'read'
     }
   }
   if (params.status !== undefined) {
-    if (params.status !== null && typeof params.status !== 'string') {
+    if (!isScalar(params.status)) {
       throw schemaViolationError(formatSchemaType('status', 'string'));
     }
     if (!STATUS_VALUES.includes(params.status as string | null)) {
@@ -167,13 +175,18 @@ export function validateMessagePayloadSchema(
   ctx?: SimContext,
 ): void {
   if (params.context !== undefined && params.context !== null) {
-    const ctxObj = asRecord(params.context);
+    const ctxObj = asSchemaObject(params.context);
     if (!ctxObj) {
       throw schemaViolationError(formatSchemaType('context', '[object, null]'));
     }
     checkRequiredKeys(ctxObj, 'context', ['message_id']);
-    if (typeof ctxObj.message_id !== 'string') {
+    if (!isScalar(ctxObj.message_id) || ctxObj.message_id === null) {
       throw schemaViolationError(formatSchemaType('context.message_id', 'string'));
+    }
+  }
+  if (params.biz_opaque_callback_data !== undefined && params.biz_opaque_callback_data !== null) {
+    if (isScalar(params.biz_opaque_callback_data) && String(params.biz_opaque_callback_data).length > 512) {
+      throw waExactError('Param biz_opaque_callback_data must be at most 512 characters long.');
     }
   }
   if (msgType === 'text') {
@@ -202,9 +215,9 @@ export function validateMessagePayloadSchema(
   if (raw === undefined || raw === null) {
     throw waNullParamError(msgType, locale);
   }
-  const obj = asRecord(raw);
+  const obj = asSchemaObject(raw);
   if (!obj) {
-    throw schemaViolationError(formatSchemaType(msgType, 'object'));
+    throw schemaViolationError(formatSchemaType(msgType, '[object, null]'));
   }
   checkRequiredKeys(obj, msgType, required);
 }

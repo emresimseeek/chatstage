@@ -6,6 +6,7 @@ import type { SimContext } from '../../core/types.ts';
 import { waExactError, waGraphError, waInvalidParamDetails, waNullParamError, waParamError } from './errors.ts';
 import {
   asRecord,
+  asSchemaObject,
   checkObjectAllowedKeys,
   checkRequiredKeys,
   formatSchemaEnum,
@@ -31,6 +32,7 @@ import { getMediaMeta } from './state.ts';
 
 export {
   asRecord,
+  asSchemaObject,
   checkObjectAllowedKeys,
   checkRequiredKeys,
   formatSchemaEnum,
@@ -75,12 +77,6 @@ const CONTACT_EMAIL_ALLOWED_KEYS = new Set(['email', 'type']);
 const CONTACT_PHONE_ALLOWED_KEYS = new Set(['phone', 'type', 'wa_id']);
 const CONTACT_URL_ALLOWED_KEYS = new Set(['type', 'url']);
 
-function checkOptionalString(obj: Record<string, unknown>, field: string, key: string, expected = '[string, null]'): void {
-  if (obj[key] !== undefined && obj[key] !== null && typeof obj[key] !== 'string') {
-    throw schemaViolationError(formatSchemaType(`${field}.${key}`, expected));
-  }
-}
-
 function checkOptionalScalarString(obj: Record<string, unknown>, field: string, key: string): void {
   const val = obj[key];
   if (val === undefined || val === null || typeof val === 'string') return;
@@ -91,7 +87,7 @@ function checkOptionalScalarString(obj: Record<string, unknown>, field: string, 
 
 export function validateTextSchema(raw: unknown, locale: ErrorLocale = 'en'): void {
   if (raw === undefined || raw === null) throw waNullParamError('text', locale);
-  const obj = asRecord(raw);
+  const obj = asSchemaObject(raw);
   if (!obj) throw schemaViolationError(formatSchemaType('text', '[object, null]'));
   validateByRules(obj, 'text', [
     { key: 'body', type: 'string', required: true, minLen: 1, maxLen: 4096 },
@@ -107,7 +103,7 @@ export function validateMediaObjectSchema(
   ctx?: SimContext,
 ): void {
   if (raw === undefined || raw === null) throw waNullParamError(fieldPrefix, locale);
-  const obj = asRecord(raw);
+  const obj = asSchemaObject(raw);
   if (!obj) throw schemaViolationError(formatSchemaType(fieldPrefix, '[object, null]'));
   // Validate link URI and field types before checking media id existence (observed December 2026).
   const hasLink = Object.hasOwn(obj, 'link') && obj.link !== undefined && obj.link !== null;
@@ -115,8 +111,8 @@ export function validateMediaObjectSchema(
     throw waExactError(`(#100) Param ${fieldPrefix}.link is not a valid URI.`);
   }
   validateByRules(obj, fieldPrefix, [
-    { key: 'caption', type: 'string', nullable: true },
-    { key: 'filename', type: 'string', nullable: true },
+    { key: 'caption', type: 'coerce_string', nullable: true },
+    { key: 'filename', type: 'coerce_string', nullable: true },
     { key: 'voice', type: 'boolean', nullable: true },
   ]);
   const hasId = Object.hasOwn(obj, 'id') && obj.id !== undefined && obj.id !== null;
@@ -166,11 +162,11 @@ export function validateContactsSchema(raw: unknown, locale: ErrorLocale): void 
   if (raw.length > 257) throw waParamError('contacts must be an array of 1 to 257 contacts.');
   for (let i = 0; i < raw.length; i += 1) {
     const field = `contacts.${i}`;
-    const contact = asRecord(raw[i]);
+    const contact = asSchemaObject(raw[i]);
     if (!contact) throw schemaViolationError(formatSchemaType(field, 'object'));
     checkObjectAllowedKeys(contact, field, CONTACT_ALLOWED_KEYS);
     checkRequiredKeys(contact, field, ['name']);
-    const nameObj = asRecord(contact.name);
+    const nameObj = asSchemaObject(contact.name);
     if (!nameObj) throw schemaViolationError(formatSchemaType(`${field}.name`, 'object'));
     checkObjectAllowedKeys(nameObj, `${field}.name`, CONTACT_NAME_ALLOWED_KEYS);
     checkRequiredKeys(nameObj, `${field}.name`, ['formatted_name']);
@@ -178,7 +174,7 @@ export function validateContactsSchema(raw: unknown, locale: ErrorLocale): void 
       checkOptionalScalarString(nameObj, `${field}.name`, k);
     }
     if (contact.org !== undefined && contact.org !== null) {
-      const orgObj = asRecord(contact.org);
+      const orgObj = asSchemaObject(contact.org);
       if (!orgObj) throw schemaViolationError(formatSchemaType(`${field}.org`, '[object, null]'));
       checkObjectAllowedKeys(orgObj, `${field}.org`, CONTACT_ORG_ALLOWED_KEYS);
       for (const k of ['company', 'department', 'title']) checkOptionalScalarString(orgObj, `${field}.org`, k);
@@ -193,15 +189,15 @@ export function validateContactsSchema(raw: unknown, locale: ErrorLocale): void 
 
 function validateInteractiveHeader(raw: unknown, prefix: string, locale: ErrorLocale, ctx?: SimContext): void {
   if (raw === undefined || raw === null) return;
-  const header = asRecord(raw);
+  const header = asSchemaObject(raw);
   if (!header) throw schemaViolationError(formatSchemaType(prefix, '[object, null]'));
   validateByRules(
     header,
     prefix,
     [
       { key: 'type', type: 'enum', required: true, enumValues: INTERACTIVE_HEADER_TYPES, bareEnum: true },
-      { key: 'text', type: 'string', nullable: true },
-      { key: 'sub_text', type: 'string', nullable: true },
+      { key: 'text', type: 'coerce_string', nullable: true },
+      { key: 'sub_text', type: 'coerce_string', nullable: true },
     ],
     { allowedKeys: INTERACTIVE_HEADER_ALLOWED_KEYS },
   );
@@ -241,15 +237,15 @@ function validateInteractiveAction(action: Record<string, unknown>, prefix: stri
       const sec = asRecord(action.sections[i]);
       if (!sec) throw schemaViolationError(formatSchemaType(secField, 'object'));
       checkObjectAllowedKeys(sec, secField, INTERACTIVE_SECTION_ALLOWED_KEYS);
-      checkOptionalString(sec, secField, 'title');
+      checkOptionalScalarString(sec, secField, 'title');
       if (Array.isArray(sec.rows)) {
         for (let j = 0; j < sec.rows.length; j += 1) {
           const rowField = `${secField}.rows.${j}`;
-          const row = asRecord(sec.rows[j]);
+          const row = asSchemaObject(sec.rows[j]);
           if (!row) throw schemaViolationError(formatSchemaType(rowField, 'object'));
           checkObjectAllowedKeys(row, rowField, INTERACTIVE_ROW_ALLOWED_KEYS);
           checkRequiredKeys(row, rowField, ['id', 'title']);
-          checkOptionalString(row, rowField, 'description');
+          checkOptionalScalarString(row, rowField, 'description');
         }
       }
       if (Array.isArray(sec.product_items)) {
@@ -267,7 +263,7 @@ function validateInteractiveAction(action: Record<string, unknown>, prefix: stri
 
 export function validateInteractiveSchema(raw: unknown, locale: ErrorLocale, ctx?: SimContext): void {
   if (raw === undefined || raw === null) throw waNullParamError('interactive', locale);
-  const obj = asRecord(raw);
+  const obj = asSchemaObject(raw);
   if (!obj) throw schemaViolationError(formatSchemaType('interactive', 'object'));
   validateByRules(obj, 'interactive', [
     { key: 'type', type: 'enum', required: true, enumValues: INTERACTIVE_TYPES, bareEnum: true },
@@ -275,20 +271,20 @@ export function validateInteractiveSchema(raw: unknown, locale: ErrorLocale, ctx
   const itype = String(obj.type);
   validateInteractiveHeader(obj.header, 'interactive.header', locale, ctx);
   if (obj.body !== undefined && obj.body !== null) {
-    const body = asRecord(obj.body);
+    const body = asSchemaObject(obj.body);
     if (!body) throw schemaViolationError(formatSchemaType('interactive.body', '[object, null]'));
     validateByRules(
       body,
       'interactive.body',
-      [{ key: 'text', type: 'string', required: true }],
+      [{ key: 'text', type: 'coerce_string', required: true }],
       { allowedKeys: INTERACTIVE_BODY_FOOTER_ALLOWED_KEYS },
     );
   }
   if (obj.footer !== undefined && obj.footer !== null) {
-    const footer = asRecord(obj.footer);
+    const footer = asSchemaObject(obj.footer);
     if (!footer) throw schemaViolationError(formatSchemaType('interactive.footer', '[object, null]'));
     checkObjectAllowedKeys(footer, 'interactive.footer', INTERACTIVE_BODY_FOOTER_ALLOWED_KEYS);
-    checkOptionalString(footer, 'interactive.footer', 'text');
+    checkOptionalScalarString(footer, 'interactive.footer', 'text');
   }
   if (!Object.hasOwn(obj, 'action') || obj.action === undefined || obj.action === null) {
     throw schemaViolationError("The parameter interactive['action'] is required.");
@@ -352,15 +348,15 @@ function validateTemplateComponentParams(
 
 export function validateTemplateSchema(raw: unknown, locale: ErrorLocale, ctx?: SimContext): void {
   if (raw === undefined || raw === null) throw waNullParamError('template', locale);
-  const obj = asRecord(raw);
+  const obj = asSchemaObject(raw);
   if (!obj) throw schemaViolationError(formatSchemaType('template', 'object'));
   validateByRules(obj, 'template', [
     { key: 'name', type: 'coerce_string', required: true },
     { key: 'language', type: 'object', required: true },
   ]);
-  const langObj = asRecord(obj.language)!;
+  const langObj = asSchemaObject(obj.language)!;
   validateByRules(langObj, 'template.language', [
-    { key: 'code', type: 'string', required: true },
+    { key: 'code', type: 'coerce_string', required: true },
     { key: 'policy', type: 'enum', nullable: true, enumValues: TEMPLATE_LANGUAGE_POLICIES },
   ]);
   // Real API accepts non-array components at the schema stage (reaches 131030 on test numbers).

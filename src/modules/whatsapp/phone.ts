@@ -134,6 +134,11 @@ export function handleListPhoneNumbers(ctx: RequestContext, pathParams: Record<s
     for (const name of requested) {
       if (name === 'health_status') out.health_status = computeHealthStatus(ctx, p, 'PHONE_NUMBER');
       else if (name === 'throughput') out.throughput = computePhoneThroughput(p);
+      else if (name === 'quality_score') {
+        out.quality_score = p.fields.quality_score && typeof p.fields.quality_score === 'object' && !Array.isArray(p.fields.quality_score)
+          ? p.fields.quality_score
+          : { score: typeof p.fields.quality_rating === 'string' ? p.fields.quality_rating : 'UNKNOWN' };
+      }
       else if (name === 'webhook_configuration') out.webhook_configuration = computePhoneWebhookConfig(ctx, p);
       else if (Object.hasOwn(p.fields, name)) out[name] = p.fields[name];
     }

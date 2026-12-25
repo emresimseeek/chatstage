@@ -139,6 +139,13 @@ const whatsappModule: SimModule = {
       read: {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'PHONE_NUMBER'),
         throughput: (_ctx, obj) => computePhoneThroughput(obj),
+        quality_score: (_ctx, obj) => {
+          if (obj.fields.quality_score && typeof obj.fields.quality_score === 'object' && !Array.isArray(obj.fields.quality_score)) {
+            return obj.fields.quality_score;
+          }
+          const score = typeof obj.fields.quality_rating === 'string' ? obj.fields.quality_rating : 'UNKNOWN';
+          return { score };
+        },
         webhook_configuration: (ctx, obj) => computePhoneWebhookConfig(ctx, obj),
         is_pin_enabled: (_ctx, obj) => Boolean(obj.fields.is_pin_enabled),
         new_name_status: (_ctx, obj) => (typeof obj.fields.new_name_status === 'string' ? obj.fields.new_name_status : 'NONE'),
@@ -162,6 +169,7 @@ const whatsappModule: SimModule = {
       },
       read: {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'WABA'),
+        status: (_ctx, obj) => (typeof obj.fields.status === 'string' ? obj.fields.status : 'ACTIVE'),
         account_review_status: (_ctx, obj) => computeWabaReviewStatus(obj),
         business_verification_status: (ctx, obj) => computeWabaVerificationStatus(ctx, obj),
         ownership_type: (_ctx, obj) => computeWabaOwnershipType(obj),

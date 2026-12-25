@@ -276,7 +276,13 @@ export async function runWhatsAppWebhooksDocs(env: ConformanceEnv, results: Chec
       name: 'conf_wh_tpl',
       category: 'UTILITY',
       language: 'en_US',
-      components: [{ type: 'BODY', text: 'Update {{1}}' }],
+      components: [
+        {
+          type: 'BODY',
+          text: 'Your order {{1}} has been updated and is ready for pickup.',
+          example: { body_text: [['12345']] },
+        },
+      ],
     },
   });
   const tplId =

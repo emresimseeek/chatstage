@@ -92,7 +92,24 @@ function invalidGranularityError(value: string, validValues: readonly string[]):
   throw waExactError(`Invalid value '${value}' for parameter 'granularity'. Valid values: ${validValues.join(', ')}`);
 }
 
-function lookbackExceededError(locale: ErrorLocale, days: number): never {
+function lookbackExceededError(locale: ErrorLocale, days: number, isTemplateAnalytics: boolean): never {
+  if (isTemplateAnalytics) {
+    throw waUserError({
+      code: 100,
+      subcode: 4182005,
+      message: 'Invalid parameter',
+      locale,
+      errorDataString: '',
+      userTitle: {
+        en: 'Wrong Start Time',
+        tr: 'Başlangıç Zamanı Yanlış',
+      },
+      userMsg: {
+        en: `Start time must be within the query window of the last ${days} days.`,
+        tr: `Başlangıç zamanı, son ${days} günün sorgu süresi içinde olmalıdır.`,
+      },
+    });
+  }
   throw waUserError({
     code: 100,
     subcode: 2388336,
@@ -116,6 +133,7 @@ function parseAndValidateArgs(
   validGranularities: readonly string[],
   maxLookbackDays: number,
   requireTemplateIds: boolean,
+  options?: { caseInsensitiveGranularity?: boolean; skipLookback?: boolean },
 ): ParsedAnalyticsArgs {
   const locale = resolveLocale(ctx.req);
   const args = extractSelectionArgs(ctx, fieldName);
@@ -123,7 +141,8 @@ function parseAndValidateArgs(
   if (!granRaw) {
     throw waExactError("(#100) The parameter granularity is required.");
   }
-  if (!validGranularities.includes(granRaw)) {
+  const granNormalized = options?.caseInsensitiveGranularity ? granRaw.toUpperCase() : granRaw;
+  if (!validGranularities.includes(granNormalized)) {
     invalidGranularityError(granRaw, validGranularities);
   }
   const startRaw = args.get('start')?.[0];
@@ -136,8 +155,8 @@ function parseAndValidateArgs(
     throw waExactError('(#100) Parameters start and end must be valid UNIX timestamps or YYYY-MM-DD dates.');
   }
   const nowSec = ctx.clock.nowSeconds();
-  if (nowSec - start > maxLookbackDays * DAY_SEC) {
-    lookbackExceededError(locale, maxLookbackDays);
+  if (!options?.skipLookback && nowSec - start > maxLookbackDays * DAY_SEC) {
+    lookbackExceededError(locale, maxLookbackDays, fieldName === 'template_analytics');
   }
   if (end < start) {
     throw waExactError('(#100) Parameter end must be greater than or equal to start.');
@@ -154,7 +173,7 @@ function parseAndValidateArgs(
   return {
     start,
     end,
-    granularity: granRaw,
+    granularity: granNormalized,
     phoneNumbers: parseListArg(args.get('phone_numbers')).map(normalizeDigits).filter(Boolean),
     countryCodes: parseListArg(args.get('country_codes')).map((c) => c.toUpperCase()),
     productTypes: parseListArg(args.get('product_types')).map((p) => Number.parseInt(p, 10)).filter(Number.isFinite),
@@ -253,8 +272,10 @@ function computeGroupedAnalytics(
   waba: GraphObject,
   fieldName: 'conversation_analytics' | 'pricing_analytics',
   validGranularities: readonly string[],
-): Record<string, unknown> {
-  const args = parseAndValidateArgs(ctx, fieldName, validGranularities, MAX_LOOKBACK_DAYS, false);
+): Record<string, unknown> | undefined {
+  const args = parseAndValidateArgs(ctx, fieldName, validGranularities, MAX_LOOKBACK_DAYS, false, {
+    skipLookback: fieldName === 'conversation_analytics',
+  });
   const { phoneDigitsById, messages } = getWabaMessages(ctx, waba.id, args);
   const isPricing = fieldName === 'pricing_analytics';
   const dimSet = new Set(args.dimensions);
@@ -308,19 +329,25 @@ function computeGroupedAnalytics(
       if (!wantCount) delete copy[isPricing ? 'volume' : 'conversation'];
       return copy;
     });
+  if (!isPricing && dataPoints.length === 0) {
+    // Observed on the real API, December 2026: conversation_analytics returns empty (omitted) instead of a lookback error.
+    return undefined;
+  }
   return { data: [{ data_points: dataPoints }] };
 }
 
-export function computeConversationAnalytics(ctx: RequestContext, waba: GraphObject): Record<string, unknown> {
+export function computeConversationAnalytics(ctx: RequestContext, waba: GraphObject): Record<string, unknown> | undefined {
   return computeGroupedAnalytics(ctx, waba, 'conversation_analytics', CONVERSATION_GRANULARITIES);
 }
 
-export function computePricingAnalytics(ctx: RequestContext, waba: GraphObject): Record<string, unknown> {
+export function computePricingAnalytics(ctx: RequestContext, waba: GraphObject): Record<string, unknown> | undefined {
   return computeGroupedAnalytics(ctx, waba, 'pricing_analytics', PRICING_GRANULARITIES);
 }
 
 export function computeTemplateAnalytics(ctx: RequestContext, waba: GraphObject): Record<string, unknown> {
-  const args = parseAndValidateArgs(ctx, 'template_analytics', TEMPLATE_GRANULARITIES, TEMPLATE_MAX_LOOKBACK_DAYS, true);
+  const args = parseAndValidateArgs(ctx, 'template_analytics', TEMPLATE_GRANULARITIES, TEMPLATE_MAX_LOOKBACK_DAYS, true, {
+    caseInsensitiveGranularity: true,
+  });
   const { messages } = getWabaMessages(ctx, waba.id, args);
   const wanted = new Set(args.templateIds);
   const buckets = new Map<string, { template_id: string; start: number; end: number; sent: number; delivered: number; read: number }>();
@@ -364,9 +391,9 @@ export function handleWabaAnalyticsEdge(
     throw unknownObject(wabaId);
   }
   const body = kind === 'conversation_analytics'
-    ? computeConversationAnalytics(ctx, waba)
+    ? (computeConversationAnalytics(ctx, waba) ?? { data: [] })
     : kind === 'pricing_analytics'
-      ? computePricingAnalytics(ctx, waba)
+      ? (computePricingAnalytics(ctx, waba) ?? { data: [] })
       : computeTemplateAnalytics(ctx, waba);
   return { status: 200, body };
 }

@@ -13,7 +13,7 @@
 // docs: business-messaging/whatsapp/messages/address-messages.md
 import { authError, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { waGraphError, waParamError, waRecipientNotAllowedError } from './errors.ts';
+import { waExactError, waGraphError, waInvalidParamDetails, waParamError, waRecipientNotAllowedError } from './errors.ts';
 import { validateInteractive } from './interactive.ts';
 import { scheduleLinkedMediaFetch, type LinkedMediaFetchJob } from './media-fetch.ts';
 import { validateMessageEnvelope, validateMessagePayloadSchema } from './schema.ts';
@@ -94,6 +94,13 @@ function handleMarkAsRead(ctx: RequestContext, phone: GraphObject): OutgoingResp
   return { status: 200, body: { success: true } };
 }
 
+function coerceScalarString(val: unknown): string | undefined {
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  if (typeof val === 'boolean') return String(val);
+  return undefined;
+}
+
 function validateMediaRef(ctx: SimContext, payload: Record<string, unknown>, kind: string): {
   media: NonNullable<WaMessageRecord['media']>;
   linkedMedia?: LinkedMediaFetchJob;
@@ -101,12 +108,13 @@ function validateMediaRef(ctx: SimContext, payload: Record<string, unknown>, kin
   const mediaId = typeof payload.id === 'string' ? payload.id.trim() : '';
   const link = typeof payload.link === 'string' ? payload.link.trim() : '';
   if (!mediaId && !link) throw waGraphError(132018, 'Either one of media ID or link must be present');
-  if (typeof payload.caption === 'string' && payload.caption.length > 1024) {
+  const caption = coerceScalarString(payload.caption);
+  if (caption !== undefined && caption.length > 1024) {
     throw waParamError(`${kind}.caption exceeds 1024 characters.`);
   }
-  const filename = typeof payload.filename === 'string' ? payload.filename : undefined;
+  const filename = coerceScalarString(payload.filename);
   const extras = {
-    ...(typeof payload.caption === 'string' ? { caption: payload.caption } : {}),
+    ...(caption !== undefined ? { caption } : {}),
     ...(typeof payload.voice === 'boolean' ? { voice: payload.voice } : {}),
   };
   if (mediaId) {
@@ -214,7 +222,7 @@ function validateAndExtractContent(
     const raw = asRecord(params.interactive);
     if (!raw) throw waParamError('Missing interactive payload.');
     validateInteractive(raw);
-    const bodyText = typeof asRecord(raw.body)?.text === 'string' ? String(asRecord(raw.body)?.text) : undefined;
+    const bodyText = coerceScalarString(asRecord(raw.body)?.text);
     return {
       recordPatch: { interactive: raw, ...(bodyText ? { text: bodyText } : {}) },
       category: 'service',
@@ -317,13 +325,18 @@ function buildSendResponse(recipientInput: string, contact: WaContactRecord, wam
   };
 }
 
+function readToString(raw: unknown): string {
+  if (Array.isArray(raw)) return raw.length > 0 ? readToString(raw[0]) : '';
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '';
+}
+
 function resolveRecipient(
   params: Record<string, unknown>,
   phone: GraphObject,
 ): { recipientInput: string; sentToBsuid: boolean; sentToParent: boolean } {
-  const rawTo = typeof params.to === 'string'
-    ? params.to.trim()
-    : (typeof params.to === 'number' && Number.isFinite(params.to) ? String(params.to) : '');
+  const rawTo = readToString(params.to);
   const rawRecipient = typeof params.recipient === 'string' ? params.recipient.trim() : '';
   const useTo = rawTo.length > 0;
   const recipientInput = useTo ? rawTo : rawRecipient;
@@ -380,7 +393,15 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   if (healthErr !== null) throw waGraphError(healthErr);
 
   const { recipientInput, sentToBsuid, sentToParent } = resolveRecipient(ctx.req.params, phone);
-  // Check test-number allowed recipients after `to` & schema, before interactive contents/template lookup.
+  if (ctx.req.params.recipient_type === 'group') {
+    const groupObj = ctx.store.getObject(recipientInput);
+    if (!groupObj || groupObj.type !== 'WhatsAppGroup') {
+      throw waInvalidParamDetails(
+        `Unsupported post request. Object with ID '${recipientInput}' does not exist, cannot be loaded due to missing permissions, or does not support this operation. Please read the Graph API documentation at https://developers.facebook.com/docs/graph-api`,
+      );
+    }
+  }
+  // Check test-number allowed recipients after `to`, schema, biz_opaque length & group id, before interactive contents/template lookup.
   if (!isRecipientAllowed(phone, recipientInput)) {
     throw waRecipientNotAllowedError(locale);
   }
@@ -398,10 +419,10 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   if (isContactBlocked(phone, contact)) throw waGraphError(131026, 'Recipient is blocked by this business number.');
 
   const { recordPatch, category, templateId, isCallPermissionRequest, linkedMedia } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
-  const bizOpaque = typeof ctx.req.params.biz_opaque_callback_data === 'string' ? ctx.req.params.biz_opaque_callback_data : undefined;
-  if (bizOpaque && bizOpaque.length > 512) throw waParamError('biz_opaque_callback_data exceeds 512 characters.');
+  const bizOpaque = coerceScalarString(ctx.req.params.biz_opaque_callback_data);
+  if (bizOpaque && bizOpaque.length > 512) throw waExactError('Param biz_opaque_callback_data must be at most 512 characters long.');
   const ctxReply = asRecord(ctx.req.params.context);
-  const replyTo = typeof ctxReply?.message_id === 'string' ? ctxReply.message_id : recordPatch.reply_to;
+  const replyTo = coerceScalarString(ctxReply?.message_id) ?? recordPatch.reply_to;
   if (isCallPermissionRequest) {
     ctx.events.emit('whatsapp.call_permission_request', { business: phoneId, contact: contact.wa_id || recipientInput });
   }
