@@ -14,10 +14,11 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "build-spec": "node scripts/build-spec.ts",
     "coverage": "node scripts/build-coverage.ts",
-    "conformance": "node scripts/conformance.ts"
+    "conformance": "node conformance/run.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "facebook-nodejs-business-sdk": "27.0.0",
     "typescript": "7.0.2"
   }
 }
