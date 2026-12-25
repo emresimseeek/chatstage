@@ -29,6 +29,54 @@ export interface CompiledRoute {
   route: Route;
   segments: string[];
   moduleName: string;
+  order: number;
+  literalCount: number;
+}
+
+/** Resolves a node id (including `me` by token type and host) and returns its specification type name. */
+export function nodeType(ctx: RequestContext, id: string): string | undefined {
+  let targetId = id;
+  if (id === 'me') {
+    const isIgHost = ctx.req.host === 'graph.instagram.com';
+    const token = ctx.token;
+    if (!token) return undefined;
+    if (isIgHost || token.type === 'instagram_user') {
+      if (token.pageId) {
+        const page = ctx.store.getObject(token.pageId);
+        const linked = page?.fields.instagram_business_account;
+        if (typeof linked === 'string') return ctx.store.getObject(linked)?.type ?? 'IGUser';
+      }
+      if (token.userId) {
+        const u = ctx.store.getObject(token.userId);
+        if (u?.type === 'IGUser') return 'IGUser';
+        const pages = ctx.store.listConnected(token.userId, 'accounts');
+        const ig = pages[0]?.fields.instagram_business_account;
+        if (typeof ig === 'string') return ctx.store.getObject(ig)?.type ?? 'IGUser';
+      }
+      return undefined;
+    }
+    if (token.type === 'page' && token.pageId) {
+      targetId = token.pageId;
+    } else if (token.userId) {
+      targetId = token.userId;
+    } else {
+      return undefined;
+    }
+  }
+  return ctx.store.getObject(targetId)?.type;
+}
+
+function compareRouteSpecificity(a: CompiledRoute, b: CompiledRoute): number {
+  const len = Math.max(a.segments.length, b.segments.length);
+  for (let i = 0; i < len; i += 1) {
+    const sa = a.segments[i];
+    const sb = b.segments[i];
+    const aLit = sa !== undefined && !sa.startsWith(':');
+    const bLit = sb !== undefined && !sb.startsWith(':');
+    if (aLit !== bLit) return aLit ? -1 : 1;
+  }
+  if (a.literalCount !== b.literalCount) return b.literalCount - a.literalCount;
+  return a.order - b.order;
 }
 
 export function matchPattern(pattern: string, segments: readonly string[]): Record<string, string> | null {
@@ -58,13 +106,12 @@ export class GraphRouter {
 
   constructor(sim: SimContext, modules: readonly SimModule[]) {
     this.#sim = sim;
+    let order = 0;
     for (const mod of modules) {
       for (const route of mod.routes ?? []) {
-        this.#routes.push({
-          route,
-          segments: route.pattern.split('/').filter((s) => s.length > 0),
-          moduleName: mod.name,
-        });
+        const segments = route.pattern.split('/').filter((s) => s.length > 0);
+        const literalCount = segments.filter((s) => !s.startsWith(':')).length;
+        this.#routes.push({ route, segments, moduleName: mod.name, order: order++, literalCount });
         for (const edgeKey of route.coverage ?? []) {
           this.simulatedEdges.add(edgeKey);
         }
@@ -78,6 +125,7 @@ export class GraphRouter {
         }
       }
     }
+    this.#routes.sort(compareRouteSpecificity);
   }
 
   #getHooks(key: string): NodeHooks[] {
@@ -129,11 +177,26 @@ export class GraphRouter {
         throw unsupportedRequest(req.method, '/');
       }
 
-      // Module routes take precedence over the generic engine.
+      // Module routes take precedence over the generic engine, ordered by specificity.
+      let softAuth: { token: typeof ctx.token; app: typeof ctx.app } | null = null;
+      let softAuthTried = false;
       for (const entry of this.#routes) {
         if (entry.route.method !== '*' && entry.route.method !== req.method) continue;
         const matched = matchPattern(entry.route.pattern, req.segments);
         if (!matched) continue;
+        if (entry.route.match) {
+          if (!softAuthTried) {
+            softAuthTried = true;
+            try {
+              softAuth = resolveAuth(req, this.#sim.store, this.#sim.clock, false);
+            } catch {
+              softAuth = { token: null, app: null };
+            }
+          }
+          ctx.token = softAuth?.token ?? null;
+          ctx.app = softAuth?.app ?? null;
+          if (!entry.route.match(ctx, matched)) continue;
+        }
         const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, !entry.route.public);
         ctx.token = auth.token;
         ctx.app = auth.app;

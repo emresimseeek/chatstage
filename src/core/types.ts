@@ -42,7 +42,7 @@ export interface AppRecord {
   created: number;
 }
 
-export type TokenType = 'app' | 'user' | 'page' | 'system_user';
+export type TokenType = 'app' | 'user' | 'page' | 'system_user' | 'instagram_user';
 
 export interface TokenRecord {
   token: string;
@@ -186,6 +186,8 @@ export interface Route {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | '*';
   /** Pattern relative to version prefix, e.g. `/oauth/access_token`, `/me/accounts`, `/:id/subscribed_apps`. */
   pattern: string;
+  /** Optional predicate checked when pattern matches; return false to fall through to next route or generic engine. */
+  match?: (ctx: RequestContext, pathParams: Record<string, string>) => boolean;
   /** If true, handler may be called without a valid access token. */
   public?: boolean;
   /** Required token scope(s) if authenticated. */
