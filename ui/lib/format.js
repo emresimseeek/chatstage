@@ -74,21 +74,32 @@ export function prettyJson(value) {
 export function messagePreview(msg, t) {
   if (!msg) return '';
   if (msg.unsent) return t('chat.unsent');
-  if (msg.text) return msg.text;
+  if (msg.text && String(msg.text).trim()) return msg.text;
   switch (msg.type) {
-    case 'image': return msg.media?.caption ? `Photo: ${msg.media.caption}` : '[Photo]';
-    case 'video': return msg.media?.caption ? `Video: ${msg.media.caption}` : '[Video]';
-    case 'audio': return msg.media?.voice ? '[Voice message]' : '[Audio]';
-    case 'document': return msg.media?.filename ? `[File] ${msg.media.filename}` : '[Document]';
-    case 'sticker': return '[Sticker]';
-    case 'location': return msg.location?.name ? `[Location] ${msg.location.name}` : '[Location]';
-    case 'contacts': return '[Contact card]';
-    case 'template': return msg.template?.body || msg.template?.text || msg.template?.elements?.[0]?.title || `[Template] ${msg.template?.name || msg.template?.template_type || ''}`;
-    case 'interactive': return msg.interactive?.body?.text || msg.text || '[Interactive]';
-    case 'postback': return msg.postback?.title || msg.text || '[Postback]';
-    case 'button_reply': return msg.interactive?.button_reply?.title || msg.text || '[Button reply]';
-    case 'list_reply': return msg.interactive?.list_reply?.title || msg.text || '[List reply]';
-    default: return msg.story ? `[Story ${msg.story.kind}]` : `[${msg.type || 'message'}]`;
+    case 'text': return t('chat.type.text');
+    case 'image': return msg.media?.caption ? `${t('chat.type.image')}: ${msg.media.caption}` : t('chat.type.image');
+    case 'video': return msg.media?.caption ? `${t('chat.type.video')}: ${msg.media.caption}` : t('chat.type.video');
+    case 'audio': return msg.media?.voice ? t('chat.type.voice') : t('chat.type.audio');
+    case 'document': return msg.media?.filename ? `${t('chat.type.document')}: ${msg.media.filename}` : t('chat.type.document');
+    case 'sticker': return t('chat.type.sticker');
+    case 'location': return msg.location?.name ? `${t('chat.type.location')}: ${msg.location.name}` : t('chat.type.location');
+    case 'contacts': return t('chat.type.contacts');
+    case 'reaction': return msg.text || t('chat.type.reaction');
+    case 'template': {
+      const lbl = msg.template?.body || msg.template?.text || msg.template?.elements?.[0]?.title;
+      if (lbl) return lbl;
+      const name = msg.template?.name || msg.template?.template_type || '';
+      return name ? `${t('chat.type.template')}: ${name}` : t('chat.type.template');
+    }
+    case 'interactive': return msg.interactive?.body?.text || t('chat.type.interactive');
+    case 'postback': return msg.postback?.title || t('chat.type.postback');
+    case 'button': return t('chat.type.button');
+    case 'button_reply': return msg.interactive?.button_reply?.title || t('chat.type.button_reply');
+    case 'list_reply': return msg.interactive?.list_reply?.title || t('chat.type.list_reply');
+    case 'order': return t('chat.type.order');
+    case 'system': return msg.system?.body || t('chat.type.system');
+    case 'unsupported': return t('chat.type.unsupported');
+    default: return msg.story ? t('chat.type.story') : t('chat.type.message');
   }
 }
 

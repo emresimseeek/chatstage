@@ -12,7 +12,7 @@ import {
   pickPrimaryResult,
   statusTone,
 } from '../../ui/lib/ads-math.js';
-import { formatBytes, formatDuration, prettyJson, windowStatus } from '../../ui/lib/format.js';
+import { formatBytes, formatDuration, messagePreview, prettyJson, windowStatus } from '../../ui/lib/format.js';
 import { buildRouteHash, parseRoute } from '../../ui/lib/router.js';
 import { annotateMessageGroups, applyStatusEvent, mergeChatsAndContacts, upsertMessage } from '../../ui/lib/store.js';
 
@@ -58,6 +58,24 @@ describe('ui formatting', () => {
     assert.equal(windowStatus(null, now), 'none');
     assert.equal(windowStatus(now + 10_000, now), 'open');
     assert.equal(windowStatus(now - 10_000, now), 'closed');
+  });
+
+  it('never returns bracketed [text] or empty previews for textless messages', () => {
+    const tEn = (k: string) => en[k] ?? k;
+    const tTr = (k: string) => tr[k] ?? k;
+    assert.equal(messagePreview({ type: 'text', text: '' }, tEn), 'Message');
+    assert.equal(messagePreview({ type: 'text', text: '' }, tTr), 'Mesaj');
+    assert.equal(messagePreview({ type: 'unsupported' }, tEn), 'Unsupported message');
+    assert.equal(messagePreview({ type: 'unsupported' }, tTr), 'Desteklenmeyen mesaj');
+    assert.equal(messagePreview({ type: 'location' }, tEn), 'Location');
+    assert.equal(messagePreview({ type: 'location' }, tTr), 'Konum');
+    assert.equal(messagePreview({ type: 'contacts' }, tEn), 'Contact card');
+    assert.equal(messagePreview({ type: 'contacts' }, tTr), 'Kişi kartı');
+    assert.equal(messagePreview({ type: 'reaction' }, tEn), 'Reaction');
+    assert.equal(messagePreview({ type: 'reaction' }, tTr), 'Tepki');
+    assert.equal(messagePreview({ type: 'order' }, tEn), 'Order');
+    assert.equal(messagePreview({ type: 'system' }, tTr), 'Sistem mesajı');
+    assert.equal(messagePreview({ type: 'unknown_kind' }, tEn), 'Message');
   });
 
   it('pretty-prints JSON strings and preserves raw non-JSON text', () => {

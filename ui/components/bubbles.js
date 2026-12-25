@@ -275,7 +275,9 @@ function buildBodyContent(msg, handlers, channel) {
   } else if (msg.type === 'unsupported') {
     nodes.push(el('span', { class: 'muted' }, t('chat.unsupported')));
   } else {
-    nodes.push(renderMessageText(msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '', 'bubble-text', channel));
+    const fallbackText = msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';
+    if (fallbackText) nodes.push(renderMessageText(fallbackText, 'bubble-text', channel));
+    else nodes.push(el('span', { class: 'muted' }, messagePreview(msg, t)));
   }
   return nodes;
 }
