@@ -17,7 +17,7 @@ Not affiliated with, endorsed by, or connected to Meta; product and API names be
 
 - **Messaging channels** — WhatsApp Cloud API, Messenger, and Instagram messaging with templates, media, interactive messages, statuses, and 24-hour windows.
 - **Voice & video calls** — WhatsApp Business Calling and Messenger voice/video calling WebRTC signalling directly between your application and the built-in browser phone.
-- **Built-in screen** — Customer phone view, WhatsApp templates and flows, business settings, ads manager, webhook log, and rate-limit controls.
+- **Built-in screen** — Unified customer list across all channels, live activity record, "Connect your application" dialog, WhatsApp templates and flows, business settings, ads manager, webhook log, and rate-limit controls.
 - **OAuth & Business** — Login dialog, Embedded Signup v4, token exchange, `debug_token`, permissions, and portfolio verification states.
 - **Ads & growth** — Campaigns, ad sets, ads, deterministic insights, audiences, Conversions API, lead forms, and product catalogs.
 - **Faults & limits** — Controlled clock, error injection, latency, dropped webhooks, retry schedules, and documented rate limits.
@@ -27,7 +27,7 @@ Not affiliated with, endorsed by, or connected to Meta; product and API names be
 With Docker (no clone and no Node.js needed):
 
 ```sh
-docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.1.0
+docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.2.0
 ```
 
 Or with Node.js 26 (see `.nvmrc`; no package install is needed):
