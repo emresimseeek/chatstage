@@ -126,33 +126,9 @@ export class GraphRouter {
         throw unsupportedRequest(req.method, '/');
       }
 
-      // Module routes take precedence over the generic engine, ordered by specificity.
-      let softAuth: { token: typeof ctx.token; app: typeof ctx.app } | null = null;
-      let softAuthTried = false;
-      for (const entry of this.#routes) {
-        if (entry.route.method !== '*' && entry.route.method !== req.method) continue;
-        const matched = matchPattern(entry.route.pattern, req.segments);
-        if (!matched) continue;
-        if (entry.route.match) {
-          if (!softAuthTried) {
-            softAuthTried = true;
-            try {
-              softAuth = resolveAuth(req, this.#sim.store, this.#sim.clock, false);
-            } catch {
-              softAuth = { token: null, app: null };
-            }
-          }
-          ctx.token = softAuth?.token ?? null;
-          ctx.app = softAuth?.app ?? null;
-          if (!entry.route.match(ctx, matched)) continue;
-        }
-        const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, !entry.route.public);
-        ctx.token = auth.token;
-        ctx.app = auth.app;
-        assertScopes(auth.token, entry.route.scopes);
-        Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, req.segments[0]));
-        const out = await entry.route.handler(ctx, matched);
-        return this.#finalize(out, responseHeaders);
+      const moduleResponse = await this.#tryModuleRoutes(ctx, req, responseHeaders);
+      if (moduleResponse) {
+        return moduleResponse;
       }
 
       // Generic specification engine: require valid access token.
@@ -187,6 +163,40 @@ export class GraphRouter {
       const fallback = new GraphError({ status: 500, code: 1, type: 'OAuthException', message });
       return this.#finalize({ status: 500, body: toErrorBody(fallback, traceId) }, responseHeaders);
     }
+  }
+
+  async #tryModuleRoutes(
+    ctx: RequestContext,
+    req: IncomingRequest,
+    responseHeaders: Record<string, string>,
+  ): Promise<OutgoingResponse | null> {
+    let softAuth: { token: typeof ctx.token; app: typeof ctx.app } | null = null;
+    let softAuthTried = false;
+    for (const entry of this.#routes) {
+      if (entry.route.method !== '*' && entry.route.method !== req.method) continue;
+      const matched = matchPattern(entry.route.pattern, req.segments);
+      if (!matched) continue;
+      if (entry.route.match) {
+        if (!softAuthTried) {
+          softAuthTried = true;
+          try {
+            softAuth = resolveAuth(req, this.#sim.store, this.#sim.clock, false);
+          } catch {
+            softAuth = { token: null, app: null };
+          }
+        }
+        ctx.token = softAuth?.token ?? null;
+        ctx.app = softAuth?.app ?? null;
+        if (!entry.route.match(ctx, matched)) continue;
+      }
+      const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, !entry.route.public);
+      ctx.token = auth.token;
+      ctx.app = auth.app;
+      assertScopes(auth.token, entry.route.scopes);
+      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, req.segments[0]));
+      return this.#finalize(await entry.route.handler(ctx, matched), responseHeaders);
+    }
+    return null;
   }
 
   #finalize(res: OutgoingResponse, headers: Record<string, string>): OutgoingResponse {
