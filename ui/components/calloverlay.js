@@ -25,6 +25,9 @@ export function createCallOverlay() {
   let audioUnsupportedNotice = false;
   let timerId = null;
   let ringTimerId = null;
+  let keypadOpen = false;
+  let typedDigits = '';
+  const KEYPAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
 
   function stopTimer() {
     if (timerId) { clearInterval(timerId); timerId = null; }
@@ -39,9 +42,45 @@ export function createCallOverlay() {
     stopRingTimer();
     silentNotice = false;
     audioUnsupportedNotice = false;
+    keypadOpen = false;
+    typedDigits = '';
     if (peer) { peer.close(); peer = null; }
     if (sipAudio) { sipAudio.close(); sipAudio = null; }
   }
+
+  function canSendDtmf() {
+    if (sipAudio && sipAudio.ws && sipAudio.ws.readyState === WebSocket.OPEN) return true;
+    if (peer && typeof peer.canSendDtmf === 'function' && peer.canSendDtmf()) return true;
+    return false;
+  }
+
+  function pressDigit(digit) {
+    if (!canSendDtmf()) return;
+    typedDigits = (typedDigits + digit).slice(-24);
+    if (sipAudio && sipAudio.ws && sipAudio.ws.readyState === WebSocket.OPEN) {
+      sipAudio.sendDtmf(digit);
+    } else if (peer && typeof peer.sendDtmf === 'function') {
+      peer.sendDtmf(digit);
+    }
+    render();
+  }
+
+  function onKeyDown(ev) {
+    if (!keypadOpen || !call || call.state === 'ended' || root.hidden) return;
+    const tag = ev.target && ev.target.tagName ? ev.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      keypadOpen = false;
+      render();
+      return;
+    }
+    if (KEYPAD_KEYS.includes(ev.key)) {
+      ev.preventDefault();
+      pressDigit(ev.key);
+    }
+  }
+  document.addEventListener('keydown', onKeyDown);
 
   function isSdesCall(c) {
     return Boolean(c && (c.key_exchange === 'SDES' || c.media_ws));
@@ -161,6 +200,50 @@ export function createCallOverlay() {
         : null,
     );
 
+    if (keypadOpen && call.state !== 'ended' && !errorMsg && !isIncoming) {
+      const dtmfReady = canSendDtmf();
+      const padWrap = el('div', { class: 'call-keypad' },
+        el('div', { class: 'call-keypad-digits', 'aria-live': 'polite' }, typedDigits),
+        el('div', { class: 'call-keypad-grid', role: 'group', 'aria-label': t('call.keypad') },
+          ...KEYPAD_KEYS.map((k) => el('button', {
+            type: 'button',
+            class: 'call-key',
+            disabled: !dtmfReady,
+            'aria-label': k,
+            onClick: () => pressDigit(k),
+          }, k)),
+        ),
+        !dtmfReady ? el('div', { class: 'call-keypad-hint' }, t('call.dtmfUnavailable')) : null,
+      );
+      const compactTop = el('div', { class: 'call-top' },
+        el('div', { class: 'call-name' }, business?.name || business?.handle || call.business),
+        timerNode,
+      );
+      const padControls = el('div', { class: 'call-controls' },
+        el('div', { class: 'call-btn-wrap' },
+          el('button', {
+            type: 'button',
+            class: 'call-btn active',
+            'aria-label': t('call.keypadBack'),
+            onClick: () => { keypadOpen = false; render(); },
+          }, icon.keypad(20)),
+          el('span', {}, t('call.keypadBack')),
+        ),
+        el('div', { class: 'call-btn-wrap' },
+          el('button', { type: 'button', class: 'call-btn decline', 'aria-label': t('call.hangup'), onClick: () => void hangup() }, icon.hangup(24)),
+          el('span', {}, t('call.hangup')),
+        ),
+      );
+      root.append(compactTop, padWrap, padControls);
+      stopTimer();
+      if (call.state === 'active' && call.answered_at) {
+        timerId = setInterval(() => {
+          timerNode.textContent = formatDuration((Date.now() - call.answered_at) / 1000);
+        }, 500);
+      }
+      return;
+    }
+
     const controls = el('div', { class: 'call-controls' });
     if (isIncoming && !errorMsg) {
       controls.append(
@@ -191,6 +274,15 @@ export function createCallOverlay() {
             onClick: toggleMute,
           }, muted ? icon.micOff(22) : icon.mic(22)),
           el('span', {}, muted ? t('call.unmute') : t('call.mute')),
+        ),
+        el('div', { class: 'call-btn-wrap' },
+          el('button', {
+            type: 'button',
+            class: `call-btn${keypadOpen ? ' active' : ''}`,
+            'aria-label': t('call.keypad'),
+            onClick: () => { keypadOpen = true; render(); },
+          }, icon.keypad(20)),
+          el('span', {}, t('call.keypad')),
         ),
         el('div', { class: 'call-btn-wrap' },
           el('button', { type: 'button', class: 'call-btn decline', 'aria-label': t('call.hangup'), onClick: () => void hangup() }, icon.hangup(24)),

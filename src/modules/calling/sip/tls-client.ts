@@ -74,10 +74,29 @@ export function recordSipFailureActivity(
   });
 }
 
+async function lookupWithTimeout(hostname: string, timeoutMs: number): Promise<Array<{ address: string; family: 4 | 6 }>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      dnsLookup(hostname, { all: true, verbatim: true }),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(Object.assign(new Error(`DNS lookup for SIP server '${hostname}' timed out`), { kind: 'dns' }));
+        }, Math.max(100, timeoutMs));
+        timer.unref?.();
+      }),
+    ]);
+    return result.map((r) => ({ address: r.address, family: (r.family === 6 ? 6 : 4) as 4 | 6 }));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function resolveAndValidateSipTarget(
   ctx: SimContext,
   hostnameRaw: string,
   port: number,
+  timeoutMs: number,
 ): Promise<{ pinnedAddress?: string; pinnedFamily?: 4 | 6 }> {
   const hostname = hostnameRaw.trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!hostname) throw Object.assign(new Error('SIP server hostname is empty'), { kind: 'blocked' });
@@ -89,10 +108,7 @@ async function resolveAndValidateSipTarget(
   const ipKind = isIP(hostname);
   const records = ipKind === 4 || ipKind === 6
     ? [{ address: hostname, family: ipKind as 4 | 6 }]
-    : (await dnsLookup(hostname, { all: true, verbatim: true })).map((r) => ({
-        address: r.address,
-        family: (r.family === 6 ? 6 : 4) as 4 | 6,
-      }));
+    : await lookupWithTimeout(hostname, timeoutMs);
   if (records.length === 0) {
     throw Object.assign(new Error(`SIP server '${hostname}' did not resolve to any address`), { kind: 'dns' });
   }
@@ -116,13 +132,14 @@ export async function connectSipTls(
     port: number;
     maxMessageBytes: number;
     timeoutMs: number;
+    idleTimeoutMs?: number;
     extraCaPem?: string[];
   },
 ): Promise<{ conn?: SipTlsConnection; error?: SipTlsConnectError }> {
   const hostname = opts.hostname.trim().replace(/^\[|\]$/g, '');
   let target: { pinnedAddress?: string; pinnedFamily?: 4 | 6 };
   try {
-    target = await resolveAndValidateSipTarget(ctx, hostname, opts.port);
+    target = await resolveAndValidateSipTarget(ctx, hostname, opts.port, opts.timeoutMs);
   } catch (err) {
     const kind = (err as { kind?: string }).kind;
     const message = err instanceof Error ? err.message : String(err);
@@ -183,6 +200,11 @@ export async function connectSipTls(
       settled = true;
       open = true;
       clearTimeout(timer);
+      const idleMs = opts.idleTimeoutMs ?? 120_000;
+      socket.setTimeout(idleMs, () => {
+        open = false;
+        socket.destroy();
+      });
       resolve({
         conn: {
           send(msg: SipMessage): void {
@@ -191,7 +213,13 @@ export async function connectSipTls(
           },
           close(): void {
             open = false;
-            if (!socket.destroyed) socket.end();
+            if (!socket.destroyed) {
+              socket.end();
+              const destroyTimer = setTimeout(() => {
+                if (!socket.destroyed) socket.destroy();
+              }, 1000);
+              destroyTimer.unref?.();
+            }
           },
           isOpen(): boolean {
             return open && !socket.destroyed;

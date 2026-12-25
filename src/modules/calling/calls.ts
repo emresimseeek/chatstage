@@ -81,6 +81,8 @@ export function clampCallingCallsOnRewind(ctx: SimContext, nowMs: number): void 
 export async function tickCallTimeouts(ctx: SimContext): Promise<StoredCall[]> {
   const nowMs = ctx.clock.nowMs();
   clampCallingCallsOnRewind(ctx, nowMs);
+  const sip = getSipService(ctx);
+  if (sip) await sip.tickAckTimeouts();
   const expired: StoredCall[] = [];
   for (const call of listCalls(ctx)) {
     if (call.state !== 'ringing' && call.state !== 'connecting') continue;

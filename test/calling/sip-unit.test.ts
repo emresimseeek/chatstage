@@ -144,13 +144,31 @@ describe('SIP message parser and serializer', () => {
       'INVITE sip:a@b SIP/2.0\r\nContent-Length: 12abc\r\n\r\n',
       'INVITE sip:a@b SIP/2.0\r\nContent-Length: 0\r\nContent-Length: 5\r\n\r\n',
       'INVITE sip:a@b SIP/2.0\r\nX-Bad: a\nb\r\nContent-Length: 0\r\n\r\n',
+      'INVITE sip:a@b SIP/2.0\r\nCall-ID: no-cl\r\n\r\n',
+      `INVITE sip:a@b SIP/2.0\r\nContent-Length: 0\r\n${Array.from({ length: 105 }, (_, i) => `X-H${i}: v`).join('\r\n')}\r\n\r\n`,
     ];
     for (const bad of cases) {
       const errors: string[] = [];
-      const push = createSipStreamParser(4096, () => {}, (e) => errors.push(e));
+      const push = createSipStreamParser(16 * 1024, () => {}, (e) => errors.push(e));
       push(Buffer.from(bad));
-      assert.equal(errors.length, 1, `expected rejection for: ${JSON.stringify(bad)}`);
+      assert.equal(errors.length, 1, `expected rejection for: ${JSON.stringify(bad.slice(0, 60))}`);
     }
+
+    // Stream split byte-by-byte across header and body must parse cleanly via ChunkBuffer.
+    const msgBuf = serializeSipMessage({
+      kind: 'request',
+      method: 'OPTIONS',
+      uri: 'sip:wa.meta.vc;transport=tls',
+      headers: [{ name: 'Call-ID', value: 'split-1' }, { name: 'CSeq', value: '1 OPTIONS' }],
+      body: 'hi',
+    });
+    const out: SipMessage[] = [];
+    const errs: string[] = [];
+    const pushByte = createSipStreamParser(4096, (m) => out.push(m), (e) => errs.push(e));
+    for (let i = 0; i < msgBuf.length; i += 1) pushByte(msgBuf.subarray(i, i + 1));
+    assert.deepEqual(errs, []);
+    assert.equal(out.length, 1);
+    assert.equal(out[0]?.body, 'hi');
   });
 });
 
@@ -174,7 +192,52 @@ describe('SIP digest auth', () => {
         username: '15550001111',
         password: 'correct-password',
         method: 'INVITE',
+        requestUri: 'sip:+12223334444@wa.meta.vc;transport=tls',
         nowMs: 2000,
+      }),
+      { ok: true },
+    );
+    // Replayed nc=00000001 must be rejected.
+    assert.equal(
+      nonces.verify(answer, {
+        realm: 'wa.meta.vc',
+        username: '15550001111',
+        password: 'correct-password',
+        method: 'INVITE',
+        requestUri: 'sip:+12223334444@wa.meta.vc;transport=tls',
+        nowMs: 2001,
+      }).ok,
+      false,
+    );
+    // Mismatched request URI must be rejected.
+    const answerNc2 = createDigestAnswer(challengeHdr, {
+      username: '15550001111',
+      password: 'correct-password',
+      method: 'INVITE',
+      uri: 'sip:+12223334444@wa.meta.vc;transport=tls',
+      cnonce: 'abc123',
+      nc: '00000002',
+    })!;
+    assert.equal(
+      nonces.verify(answerNc2, {
+        realm: 'wa.meta.vc',
+        username: '15550001111',
+        password: 'correct-password',
+        method: 'INVITE',
+        requestUri: 'sip:+19998887777@wa.meta.vc;transport=tls',
+        nowMs: 2002,
+      }).ok,
+      false,
+    );
+    // Strictly rising nc=00000002 with matching URI succeeds.
+    assert.deepEqual(
+      nonces.verify(answerNc2, {
+        realm: 'wa.meta.vc',
+        username: '15550001111',
+        password: 'correct-password',
+        method: 'INVITE',
+        requestUri: 'sip:+12223334444@wa.meta.vc;transport=tls',
+        nowMs: 2003,
       }),
       { ok: true },
     );

@@ -82,9 +82,11 @@ export function encodeWsFrame(opcode: number, payload: Buffer, masked = false): 
   return out;
 }
 
-/** Incremental RFC 6455 frame decoder supporting split TCP chunks and strict size/mask checks. */
+/** Incremental RFC 6455 frame decoder supporting split TCP chunks and strict size/mask/control checks. */
 export class WsFrameDecoder {
-  #buf: Buffer = Buffer.alloc(0);
+  #chunks: Buffer[] = [];
+  #headOffset = 0;
+  #length = 0;
   readonly #maxPayloadBytes: number;
   readonly #requireMask: boolean;
   #fragOpcode = -1;
@@ -96,29 +98,91 @@ export class WsFrameDecoder {
     this.#requireMask = requireMask;
   }
 
+  #peek(index: number): number {
+    let rem = index + this.#headOffset;
+    for (const c of this.#chunks) {
+      if (rem < c.length) return c[rem]!;
+      rem -= c.length;
+    }
+    return -1;
+  }
+
+  #read(count: number): Buffer {
+    if (count === 0) return Buffer.alloc(0);
+    if (this.#chunks.length > 0 && this.#chunks[0]!.length - this.#headOffset >= count) {
+      const slice = Buffer.from(this.#chunks[0]!.subarray(this.#headOffset, this.#headOffset + count));
+      this.#headOffset += count;
+      this.#length -= count;
+      if (this.#headOffset >= this.#chunks[0]!.length) {
+        this.#chunks.shift();
+        this.#headOffset = 0;
+      }
+      return slice;
+    }
+    const out = Buffer.allocUnsafe(count);
+    let written = 0;
+    while (written < count && this.#chunks.length > 0) {
+      const head = this.#chunks[0]!;
+      const avail = head.length - this.#headOffset;
+      const take = Math.min(avail, count - written);
+      head.copy(out, written, this.#headOffset, this.#headOffset + take);
+      written += take;
+      this.#headOffset += take;
+      this.#length -= take;
+      if (this.#headOffset >= head.length) {
+        this.#chunks.shift();
+        this.#headOffset = 0;
+      }
+    }
+    return out;
+  }
+
+  #readUInt16BE(offset: number): number {
+    return ((this.#peek(offset) << 8) | this.#peek(offset + 1)) >>> 0;
+  }
+
+  #readBigUInt64BE(offset: number): bigint {
+    let val = 0n;
+    for (let i = 0; i < 8; i += 1) {
+      val = (val << 8n) | BigInt(this.#peek(offset + i));
+    }
+    return val;
+  }
+
   push(chunk: Buffer): { frames: WsFrame[]; error?: { code: number; reason: string } } {
-    this.#buf = this.#buf.length === 0 ? chunk : Buffer.concat([this.#buf, chunk]);
+    if (chunk.length > 0) {
+      this.#chunks.push(chunk);
+      this.#length += chunk.length;
+    }
     const frames: WsFrame[] = [];
 
-    while (this.#buf.length >= 2) {
-      const b0 = this.#buf[0]!;
-      const b1 = this.#buf[1]!;
+    while (this.#length >= 2) {
+      const b0 = this.#peek(0);
+      const b1 = this.#peek(1);
       const fin = (b0 & 0x80) !== 0;
       const opcode = b0 & 0x0f;
       const masked = (b1 & 0x80) !== 0;
+      const isControl = (opcode & 0x08) !== 0;
       let len = b1 & 0x7f;
       let offset = 2;
 
       if (this.#requireMask && !masked) {
         return { frames, error: { code: 1002, reason: 'Client frames must be masked' } };
       }
+      // RFC 6455 §5.5: control frames must not be fragmented and payload must be <= 125 bytes.
+      if (isControl && !fin) {
+        return { frames, error: { code: 1002, reason: 'Control frames must not be fragmented' } };
+      }
+      if (isControl && len > 125) {
+        return { frames, error: { code: 1002, reason: 'Control frame payload exceeds 125 bytes' } };
+      }
       if (len === 126) {
-        if (this.#buf.length < 4) break;
-        len = this.#buf.readUInt16BE(2);
+        if (this.#length < 4) break;
+        len = this.#readUInt16BE(2);
         offset = 4;
       } else if (len === 127) {
-        if (this.#buf.length < 10) break;
-        const bigLen = this.#buf.readBigUInt64BE(2);
+        if (this.#length < 10) break;
+        const bigLen = this.#readBigUInt64BE(2);
         if (bigLen > BigInt(this.#maxPayloadBytes)) {
           return { frames, error: { code: 1009, reason: 'Frame exceeds maximum payload size' } };
         }
@@ -130,18 +194,17 @@ export class WsFrameDecoder {
       }
 
       const maskLen = masked ? 4 : 0;
-      if (this.#buf.length < offset + maskLen + len) break;
+      if (this.#length < offset + maskLen + len) break;
 
-      let payload = Buffer.from(this.#buf.subarray(offset + maskLen, offset + maskLen + len));
-      if (masked) {
-        const mask = this.#buf.subarray(offset, offset + 4);
+      this.#read(offset);
+      const mask = masked ? this.#read(4) : null;
+      const payload = this.#read(len);
+      if (mask) {
         for (let i = 0; i < payload.length; i += 1) {
           payload[i] = payload[i]! ^ mask[i & 3]!;
         }
       }
-      this.#buf = this.#buf.subarray(offset + maskLen + len);
 
-      const isControl = (opcode & 0x08) !== 0;
       if (isControl) {
         frames.push({ fin, opcode, payload });
         continue;
@@ -233,6 +296,10 @@ export function acceptWebSocketUpgrade(
     reasonBuf.copy(payload, 2);
     try { socket.write(encodeWsFrame(WS_OP_CLOSE, payload)); } catch { /* ignore */ }
     try { socket.end(); } catch { /* ignore */ }
+    const destroyTimer = setTimeout(() => {
+      if (!socket.destroyed) socket.destroy();
+    }, 1000);
+    destroyTimer.unref?.();
     finishClose();
   };
 

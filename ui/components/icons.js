@@ -95,6 +95,17 @@ export const icon = {
     { d: 'M5.5 11.5a6.5 6.5 0 0 0 11 4.6' },
     { d: 'M4 4l16 16' },
   ], size),
+  keypad: (size = 20) => svgIcon([
+    { tag: 'circle', cx: 6, cy: 6, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 12, cy: 6, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 18, cy: 6, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 6, cy: 12, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 12, cy: 12, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 18, cy: 12, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 6, cy: 18, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 12, cy: 18, r: 1.5, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 18, cy: 18, r: 1.5, fill: 'currentColor', stroke: 'none' },
+  ], size),
   video: (size = 18) => svgIcon([
     { tag: 'rect', x: 3, y: 6.5, width: 13, height: 11, rx: 2 },
     { d: 'M16 10l5-3v10l-5-3z' },

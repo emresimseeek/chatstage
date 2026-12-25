@@ -1,5 +1,6 @@
 // SIP/2.0 message parser, serializer, URI helpers, and TLS stream framer (RFC 3261).
 // docs: business-messaging/whatsapp/calling/sip.md
+import { ChunkBuffer } from './chunk-buffer.ts';
 
 export interface SipHeader {
   name: string;
@@ -241,6 +242,8 @@ export function parseNameAddr(rawInput: string): ParsedNameAddr | null {
   return { uri, params: {} };
 }
 
+const MAX_SIP_HEADERS = 100;
+
 export function parseSipHeaders(headerBlock: string): SipMessage | null {
   const rawLines = headerBlock.split('\r\n');
   const startLine = rawLines[0]?.trim();
@@ -276,6 +279,7 @@ export function parseSipHeaders(headerBlock: string): SipMessage | null {
     }
     const colon = line.indexOf(':');
     if (colon <= 0) continue;
+    if (headers.length >= MAX_SIP_HEADERS) return null;
     headers.push({
       name: normalizeHeaderName(line.slice(0, colon)),
       value: line.slice(colon + 1).trim(),
@@ -329,17 +333,17 @@ export function createSipStreamParser(
   onMessage: (msg: SipMessage) => void,
   onError: (reason: string) => void,
 ): (chunk: Buffer) => void {
-  let buf: Buffer = Buffer.alloc(0);
+  const buf = new ChunkBuffer();
   const sep = Buffer.from('\r\n\r\n', 'ascii');
   let failed = false;
 
   return (chunk: Buffer): void => {
     if (failed) return;
-    buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+    buf.push(chunk);
     while (buf.length > 0) {
       // RFC 3261 §7.5: allow CRLF keep-alive pings between messages
-      if (buf.length >= 2 && buf[0] === 0x0d && buf[1] === 0x0a) {
-        buf = buf.subarray(2);
+      if (buf.length >= 2 && buf.peekByte(0) === 0x0d && buf.peekByte(1) === 0x0a) {
+        buf.discard(2);
         continue;
       }
       const headerEnd = buf.indexOf(sep);
@@ -355,7 +359,8 @@ export function createSipStreamParser(
         onError(`SIP message headers exceed ${maxMessageBytes} bytes`);
         return;
       }
-      const headerText = buf.subarray(0, headerEnd).toString('utf8');
+      const headerText = buf.read(headerEnd).toString('utf8');
+      buf.discard(4);
       if (/(?<!\r)\n|\r(?!\n)/.test(headerText)) {
         failed = true;
         onError('Malformed SIP line ending in headers');
@@ -368,7 +373,13 @@ export function createSipStreamParser(
         return;
       }
       const lenHeaders = getHeaders(msg, 'Content-Length').map((v) => v.trim());
-      if (lenHeaders.length > 0 && lenHeaders.some((v) => !/^\d+$/.test(v))) {
+      // RFC 3261 §18.3: Content-Length is mandatory on stream transports (TLS/TCP).
+      if (lenHeaders.length === 0) {
+        failed = true;
+        onError('Missing Content-Length header');
+        return;
+      }
+      if (lenHeaders.some((v) => !/^\d+$/.test(v))) {
         failed = true;
         onError('Invalid Content-Length header');
         return;
@@ -378,7 +389,7 @@ export function createSipStreamParser(
         onError('Conflicting Content-Length headers');
         return;
       }
-      const bodyLen = lenHeaders.length === 0 ? 0 : Number.parseInt(lenHeaders[0]!, 10);
+      const bodyLen = Number.parseInt(lenHeaders[0]!, 10);
       if (!Number.isSafeInteger(bodyLen) || bodyLen < 0) {
         failed = true;
         onError('Invalid Content-Length header');
@@ -389,10 +400,16 @@ export function createSipStreamParser(
         onError(`SIP message exceeds ${maxMessageBytes} bytes`);
         return;
       }
-      const frameEnd = headerEnd + 4 + bodyLen;
-      if (buf.length < frameEnd) return;
-      msg.body = bodyLen > 0 ? buf.subarray(headerEnd + 4, frameEnd).toString('utf8') : '';
-      buf = buf.subarray(frameEnd);
+      if (buf.length < bodyLen) {
+        // Put header separator and bytes back is avoided by checking before consuming; restore via pending state:
+        failed = false;
+        const headerRewind = Buffer.from(`${headerText}\r\n\r\n`, 'utf8');
+        const rest = buf.read(buf.length);
+        buf.push(headerRewind);
+        buf.push(rest);
+        return;
+      }
+      msg.body = bodyLen > 0 ? buf.read(bodyLen).toString('utf8') : '';
       onMessage(msg);
     }
   };

@@ -46,6 +46,8 @@ export interface SipDialog {
   messagingAccountId?: string;
   digestRetried: boolean;
   lastChallengeHeader?: string;
+  lastInviteBranch?: string;
+  ackDeadlineAt?: number | null;
   pendingInvite?: SipPendingInvite;
   serverSend?: (msg: SipMessage) => void;
   clientConn?: SipTlsConnection;
@@ -132,7 +134,12 @@ export function buildPendingInviteResponse(
   return { kind: 'response', status, reason, headers, body };
 }
 
-export function buildMidDialogRequest(dialog: SipDialog, method: 'BYE' | 'ACK' | 'CANCEL', extraHeaders: SipHeader[] = []): SipMessage {
+export function buildMidDialogRequest(
+  dialog: SipDialog,
+  method: 'BYE' | 'ACK' | 'CANCEL',
+  extraHeaders: SipHeader[] = [],
+  opts?: { viaBranch?: string },
+): SipMessage {
   const reqUri = method === 'CANCEL' ? dialog.remoteTarget : buildDialogRequestUri(dialog.remoteTarget);
   const cseqNum = method === 'CANCEL' || method === 'ACK' ? dialog.localCseq : (dialog.localCseq += 1);
   const routeHeaders = dialog.direction === 'in'
@@ -141,8 +148,9 @@ export function buildMidDialogRequest(dialog: SipDialog, method: 'BYE' | 'ACK' |
   const toVal = dialog.remoteTag && !/;\s*tag=/i.test(dialog.remoteUri)
     ? `${dialog.remoteUri};tag=${dialog.remoteTag}`
     : dialog.remoteUri;
+  const branch = opts?.viaBranch ?? randomBranch();
   const headers: SipHeader[] = [
-    { name: 'Via', value: `SIP/2.0/TLS ${SIP_DOMAIN}:${DEFAULT_SIP_PORT};branch=${randomBranch()}` },
+    { name: 'Via', value: `SIP/2.0/TLS ${SIP_DOMAIN}:${DEFAULT_SIP_PORT};branch=${branch}` },
     ...routeHeaders,
     { name: 'Max-Forwards', value: '70' },
     { name: 'From', value: `${dialog.localUri};tag=${dialog.localTag}` },
@@ -162,8 +170,10 @@ export function buildOutboundInvite(input: {
   extraHeaders: SipHeader[];
   offerSdp: string;
 }): SipMessage {
+  const branch = randomBranch();
+  input.dialog.lastInviteBranch = branch;
   const headers: SipHeader[] = [
-    { name: 'Via', value: `SIP/2.0/TLS ${SIP_DOMAIN}:${DEFAULT_SIP_PORT};branch=${randomBranch()}` },
+    { name: 'Via', value: `SIP/2.0/TLS ${SIP_DOMAIN}:${DEFAULT_SIP_PORT};branch=${branch}` },
     { name: 'Max-Forwards', value: '70' },
     { name: 'From', value: `${input.dialog.localUri};tag=${input.dialog.localTag}` },
     { name: 'To', value: input.dialog.remoteUri },

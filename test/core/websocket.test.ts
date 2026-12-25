@@ -73,6 +73,16 @@ describe('RFC 6455 WebSocket helper', () => {
     const big = encodeWsFrame(WS_OP_BINARY, Buffer.alloc(16, 0xaa), true);
     const resBig = decSize.push(big);
     assert.equal(resBig.error?.code, 1009);
+
+    // Fragmented control frame (FIN=0, PING=0x9) must be rejected per RFC 6455 §5.5.
+    const decFragCtrl = new WsFrameDecoder(1024, true);
+    const fragPing = Buffer.from([0x09, 0x80, 0x01, 0x02, 0x03, 0x04]);
+    assert.equal(decFragCtrl.push(fragPing).error?.code, 1002);
+
+    // Control frame > 125 bytes must be rejected per RFC 6455 §5.5.
+    const decBigCtrl = new WsFrameDecoder(1024, true);
+    const bigPing = Buffer.from([0x89, 0xfe, 0x00, 0x7e, 0x01, 0x02, 0x03, 0x04]);
+    assert.equal(decBigCtrl.push(bigPing).error?.code, 1002);
   });
 
   it('rejects unauthenticated and foreign-origin upgrades', () => {

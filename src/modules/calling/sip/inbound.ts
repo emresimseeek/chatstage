@@ -184,6 +184,7 @@ function validateAndAuthInvite(
     username: phoneDigits(phone),
     password: server.sip_user_password ?? '',
     method: 'INVITE',
+    requestUri: req.uri,
     nowMs: ic.ctx.clock.nowMs(),
   });
   if (!digestCheck.ok) {
@@ -227,7 +228,8 @@ async function handleInitialInvite(
   const wacid = `wacid.${ic.ctx.ids.nextOpaque('call')}`;
   const mediaRes = await setupInboundMedia(ic, phone.id, wacid, req.body);
   if (mediaRes.error) {
-    rejectWithWarning(send, req, 488, mediaRes.error);
+    // docs: calling/troubleshooting.md lists 403 for SDP Validation Error (faq.md mentions 488 from partner servers).
+    rejectWithWarning(send, req, 403, `SDP Validation Error: ${mediaRes.error}`);
     return;
   }
   const localTag = randomTag();
@@ -305,7 +307,21 @@ async function handleInitialInvite(
 async function handleCancel(ic: InboundContext, req: SipMessage, send: (msg: SipMessage) => void): Promise<void> {
   const callId = getHeader(req, 'Call-ID');
   const dialog = callId ? ic.dialogs.getByCallId(callId) : undefined;
-  if (!dialog || !dialog.pendingInvite || dialog.state !== 'ringing') {
+  if (!dialog) {
+    send(buildResponseFor(req, 481, 'Call/Transaction Does Not Exist'));
+    return;
+  }
+  const fromTag = parseNameAddr(getHeader(req, 'From') ?? '')?.params.tag;
+  if (dialog.remoteTag && fromTag !== dialog.remoteTag) {
+    send(buildResponseFor(req, 481, 'Call/Transaction Does Not Exist'));
+    return;
+  }
+  // RFC 3261 §9.2: crossing CANCEL after 200 OK still answers 200 OK to CANCEL; the 200 OK dialog stands.
+  if (dialog.state === 'confirmed') {
+    send(buildResponseFor(req, 200, 'OK'));
+    return;
+  }
+  if (!dialog.pendingInvite || dialog.state !== 'ringing') {
     send(buildResponseFor(req, 481, 'Call/Transaction Does Not Exist'));
     return;
   }
@@ -351,8 +367,20 @@ async function handleBye(ic: InboundContext, req: SipMessage, send: (msg: SipMes
     send(buildResponseFor(req, 481, 'Call/Transaction Does Not Exist'));
     return;
   }
+  const fromTag = parseNameAddr(getHeader(req, 'From') ?? '')?.params.tag;
+  const toTag = parseNameAddr(getHeader(req, 'To') ?? '')?.params.tag;
+  if (dialog.remoteTag && fromTag && fromTag !== dialog.remoteTag) {
+    send(buildResponseFor(req, 481, 'Call/Transaction Does Not Exist'));
+    return;
+  }
+  if (toTag && toTag !== dialog.localTag) {
+    send(buildResponseFor(req, 481, 'Call/Transaction Does Not Exist'));
+    return;
+  }
+  // Crossing BYE/BYE (RFC 3261 §15.1.2): answer 200 OK even if already terminating.
   send(buildResponseFor(req, 200, 'OK'));
   dialog.state = 'terminated';
+  dialog.ackDeadlineAt = null;
   dialog.media?.stop();
   ic.dialogs.delete(dialog.callId);
   const call = getCall(ic.ctx, dialog.wacid);
@@ -392,6 +420,7 @@ export async function handleInboundSipRequest(
     const callId = getHeader(req, 'Call-ID');
     const dialog = callId ? ic.dialogs.getByCallId(callId) : undefined;
     if (dialog && dialog.state === 'confirmed') {
+      dialog.ackDeadlineAt = null;
       dialog.media?.start();
     }
     return;

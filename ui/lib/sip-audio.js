@@ -47,6 +47,7 @@ export class SipAudioBridge {
     const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
     this.ctx = new AudioCtx({ sampleRate: SAMPLE_RATE });
     await this.ctx.audioWorklet.addModule('/ui/lib/sip-audio-worklet.js');
+    if (this.closed || !this.ctx) return;
 
     this.worklet = new AudioWorkletNode(this.ctx, 'sip-audio-processor', {
       numberOfInputs: 1,
@@ -109,9 +110,11 @@ export class SipAudioBridge {
     };
 
     await this.#attachMicrophone();
+    if (this.closed || !this.ctx) return;
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
     }
+    if (this.closed) return;
 
     const ws = new WebSocket(mediaWsUrl(this.callId));
     ws.binaryType = 'arraybuffer';

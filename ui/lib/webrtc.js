@@ -136,6 +136,26 @@ export class CallPeer {
     return this.muted;
   }
 
+  #getDtmfSender() {
+    if (!this.pc || typeof this.pc.getSenders !== 'function') return null;
+    for (const sender of this.pc.getSenders()) {
+      if (sender?.track?.kind === 'audio' && sender.dtmf) return sender.dtmf;
+    }
+    return null;
+  }
+
+  canSendDtmf() {
+    const dtmf = this.#getDtmfSender();
+    return Boolean(dtmf && dtmf.canInsertDTMF !== false);
+  }
+
+  sendDtmf(digit) {
+    const dtmf = this.#getDtmfSender();
+    if (!dtmf || dtmf.canInsertDTMF === false) return false;
+    dtmf.insertDTMF(String(digit), 100, 70);
+    return true;
+  }
+
   close() {
     if (this.localStream) {
       for (const track of this.localStream.getTracks()) track.stop();

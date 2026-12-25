@@ -128,6 +128,8 @@ export function constantTimeHexEqual(a: string, b: string): boolean {
 
 export class DigestNonceStore {
   readonly #entries = new Map<string, IssuedChallenge>();
+  readonly #lastNc = new Map<string, number>();
+  readonly #usedNoQop = new Set<string>();
   readonly #ttlMs: number;
 
   constructor(ttlMs = DEFAULT_NONCE_TTL_MS) {
@@ -154,7 +156,7 @@ export class DigestNonceStore {
 
   verify(
     rawAuthHeader: string,
-    expected: { realm: string; username: string; password: string; method: string; nowMs: number },
+    expected: { realm: string; username: string; password: string; method: string; requestUri?: string; nowMs: number },
   ): { ok: boolean; reason?: string } {
     this.prune(expected.nowMs);
     const parsed = parseDigestHeader(rawAuthHeader);
@@ -164,6 +166,9 @@ export class DigestNonceStore {
     }
     const issued = this.#entries.get(parsed.nonce);
     if (!issued) return { ok: false, reason: 'Unknown or expired digest nonce' };
+    if (expected.requestUri !== undefined && parsed.uri !== expected.requestUri) {
+      return { ok: false, reason: 'Digest uri does not match request URI' };
+    }
     if (parsed.realm !== expected.realm || issued.realm !== expected.realm) {
       return { ok: false, reason: 'Digest realm mismatch' };
     }
@@ -176,6 +181,20 @@ export class DigestNonceStore {
     const qop = parsed.qop?.toLowerCase();
     if (qop && qop !== 'auth') {
       return { ok: false, reason: `Unsupported digest qop '${qop}'` };
+    }
+    let ncVal = 0;
+    if (qop === 'auth') {
+      const ncStr = parsed.nc ?? '';
+      if (!/^[0-9a-fA-F]{8}$/.test(ncStr)) {
+        return { ok: false, reason: 'Invalid digest nonce count' };
+      }
+      ncVal = Number.parseInt(ncStr, 16);
+      const prevNc = this.#lastNc.get(parsed.nonce) ?? 0;
+      if (ncVal <= prevNc) {
+        return { ok: false, reason: 'Replayed digest nonce count' };
+      }
+    } else if (this.#usedNoQop.has(parsed.nonce)) {
+      return { ok: false, reason: 'Digest nonce already used' };
     }
     const expectedHash = computeDigestResponse(
       {
@@ -192,6 +211,11 @@ export class DigestNonceStore {
     if (!constantTimeHexEqual(parsed.response, expectedHash)) {
       return { ok: false, reason: 'Invalid digest auth response' };
     }
+    if (qop === 'auth') {
+      this.#lastNc.set(parsed.nonce, ncVal);
+    } else {
+      this.#usedNoQop.add(parsed.nonce);
+    }
     return { ok: true };
   }
 
@@ -199,6 +223,8 @@ export class DigestNonceStore {
     for (const [nonce, ch] of this.#entries) {
       if (nowMs - ch.createdAt > this.#ttlMs || ch.createdAt > nowMs + 1000) {
         this.#entries.delete(nonce);
+        this.#lastNc.delete(nonce);
+        this.#usedNoQop.delete(nonce);
       }
     }
   }

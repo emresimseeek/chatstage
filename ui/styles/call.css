@@ -53,13 +53,24 @@
 .call-notice { font-size: 11.5px; color: #94a3b8; max-width: 280px; text-align: center; line-height: 1.35; }
 .call-action-link { display: inline-flex; align-items: center; justify-content: center; padding: 6px 12px; border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.14); color: #f8fafc; font-size: var(--t-12); font-weight: 500; text-decoration: none; border: 1px solid rgba(255, 255, 255, 0.22); }
 .call-action-link:hover { background: rgba(255, 255, 255, 0.22); }
-.call-controls { display: flex; align-items: flex-start; gap: 34px; }
-.call-btn-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: var(--t-12); color: #b8c6ce; }
+.call-controls { display: flex; align-items: flex-start; justify-content: center; gap: 22px; width: 100%; }
+.call-btn-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 72px; font-size: var(--t-12); color: #b8c6ce; text-align: center; }
 .call-btn { width: 60px; height: 60px; border-radius: var(--r-full); border: 0; background: rgba(255, 255, 255, 0.14); color: #f8fafc; display: inline-flex; align-items: center; justify-content: center; transition: transform 140ms var(--ease-out), background 140ms var(--ease-out); }
 .call-btn:active { transform: scale(0.94); }
+.call-btn:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
 .call-btn.accept { background: #22c55e; color: #fff; }
 .call-btn.decline { background: #ef4444; color: #fff; }
 .call-btn.active { background: #f1f5f7; color: #0f171c; }
+
+.call-keypad { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.call-keypad-digits { min-height: 36px; width: 100%; max-width: 240px; text-align: center; font-size: 26px; font-weight: 500; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-keypad-grid { display: grid; grid-template-columns: repeat(3, 62px); gap: 14px 22px; justify-content: center; }
+.call-key { width: 62px; height: 62px; border-radius: var(--r-full); border: 0; background: rgba(255, 255, 255, 0.14); color: #f8fafc; font-size: 24px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 120ms var(--ease-out), background 120ms var(--ease-out); }
+.call-key:hover:not(:disabled) { background: rgba(255, 255, 255, 0.24); }
+.call-key:active:not(:disabled) { transform: scale(0.94); background: rgba(255, 255, 255, 0.3); }
+.call-key:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+.call-key:disabled { opacity: 0.38; cursor: not-allowed; }
+.call-keypad-hint { font-size: 11.5px; color: #94a3b8; max-width: 260px; text-align: center; line-height: 1.35; }
 
 @keyframes slideUp { from { transform: translateY(100%); opacity: 0.7; } to { transform: translateY(0); opacity: 1; } }
 @keyframes callPulse { 0% { transform: scale(0.92); opacity: 0.65; } 100% { transform: scale(1.48); opacity: 0; } }
