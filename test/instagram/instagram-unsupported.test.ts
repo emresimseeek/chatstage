@@ -48,13 +48,18 @@ async function setupServer() {
     });
     return { status: res.status, body: await res.json() as Record<string, unknown> };
   }
-  await postGraph(`/${SEED_IDS.appId}/subscriptions`, SEED_SECRETS.systemToken, {
+  const appToken = `${SEED_IDS.appId}|${SEED_SECRETS.appSecret}`;
+  const sub = await postGraph(`/${SEED_IDS.appId}/subscriptions`, appToken, {
     object: 'instagram',
     callback_url: 'http://127.0.0.1:9/hook',
     verify_token: 'tok',
     fields: 'messages',
   });
-  await postGraph(`/${SEED_IDS.igUserId}/subscribed_apps`, SEED_SECRETS.pageToken);
+  assert.equal(sub.status, 200);
+  const subApps = await postGraph(`/${SEED_IDS.igUserId}/subscribed_apps`, SEED_SECRETS.pageToken, {
+    subscribed_fields: 'messages',
+  });
+  assert.equal(subApps.status, 200);
   return { server, captured, postControl };
 }
 

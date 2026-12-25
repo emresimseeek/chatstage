@@ -85,7 +85,7 @@ async function createHarness() {
   const appToken = `${SEED_IDS.appId}|${SEED_SECRETS.appSecret}`;
   const psid = '200000000101';
 
-  // Subscribe app to page calling webhook fields
+  // Subscribe app and page to calling webhook fields
   await fetch(`${baseUrl}/v27.0/${SEED_IDS.appId}/subscriptions?access_token=${encodeURIComponent(appToken)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -94,6 +94,13 @@ async function createHarness() {
       callback_url: 'https://example.invalid/webhook',
       verify_token: 'sim-verify',
       fields: 'calls,call_permission_reply,call_settings_update',
+    }),
+  });
+  await fetch(`${baseUrl}/v27.0/${pageId}/subscribed_apps?access_token=${encodeURIComponent(pageToken)}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      subscribed_fields: 'calls,call_permission_reply,call_settings_update',
     }),
   });
 
