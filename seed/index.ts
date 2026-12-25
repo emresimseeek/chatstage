@@ -1,5 +1,8 @@
 // Default starting world with visibly invented IDs, names, phone numbers and tokens.
 import type { SimContext } from '../src/core/types.ts';
+import { resolveSeedMode, setSeedMode, type SeedMode } from './mode.ts';
+
+export { getSeedMode, isMinimalSeed, resolveSeedMode, setSeedMode, type SeedMode } from './mode.ts';
 
 export const SEED_IDS = {
   businessId: '100000000010',
@@ -88,7 +91,9 @@ function seedTokens(ctx: SimContext, nowSec: number): void {
   });
 }
 
-export function seedWorld(ctx: SimContext): void {
+export function seedWorld(ctx: SimContext, mode?: SeedMode): void {
+  const resolved = resolveSeedMode(mode);
+  setSeedMode(ctx, resolved);
   seedObjects(ctx, ctx.clock.nowMs());
   seedConnections(ctx);
   seedTokens(ctx, ctx.clock.nowSeconds());
