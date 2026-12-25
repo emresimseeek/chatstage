@@ -53,7 +53,6 @@ import {
 import {
   emitDeliveryWebhook,
   emitEchoWebhook,
-  emitReactionWebhook,
   emitReadWebhook,
 } from './webhooks.ts';
 
@@ -155,7 +154,8 @@ async function handleSenderActionCall(
   }
   saveMessage(ctx, targetMsg);
   ctx.events.emit('chat.message', toContractMessage(targetMsg, ctx));
-  await emitReactionWebhook(ctx, thread, targetMsg.id, validated.reaction ?? '', validated.action);
+  // docs: business-messaging/messenger-platform/webhooks/webhook-events/message-reactions.md
+  // message_reactions fires only when a customer reacts; business reactions have no echo webhook.
   return { status: 200, body: { recipient_id: thread.contact_id } };
 }
 

@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { missingParameter, resolveLocale } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { toAbsoluteUrl } from '../../core/url.ts';
+import { toRelativeSimMediaUrl } from '../../core/url.ts';
 import { attachmentUploadFailed, messengerInvalidParam, wrongAttachmentFileCountError } from './errors.ts';
 import {
   assertMessagingAccess,
@@ -106,17 +106,16 @@ function handleMediaAttachment(
   const messageType = attType === 'file' ? 'document' : attType;
   if (file && !validated.attachmentId && !validated.url) {
     const saved = saveUploadedMedia(ctx, pageId, attType, validated.isReusable);
-    const absUrl = toAbsoluteUrl(ctx, saved.media.url, { req: ctx.req });
     return {
-      stored: { type: attType, payload: { url: absUrl } },
+      stored: { type: attType, payload: { url: saved.media.url } },
       messageType,
-      media: { ...saved.media, url: absUrl },
+      media: saved.media,
       ...(saved.attachmentId ? { attachmentId: saved.attachmentId } : {}),
     };
   }
   if (validated.attachmentId) {
     const saved = getReusableAttachment(ctx, validated.attachmentId)!;
-    const url = saved.url ? toAbsoluteUrl(ctx, saved.url, { req: ctx.req }) : '';
+    const url = saved.url ? toRelativeSimMediaUrl(saved.url) : '';
     return {
       stored: { type: attType, payload: { attachment_id: saved.id, ...(url ? { url } : {}) } },
       messageType,
@@ -124,19 +123,20 @@ function handleMediaAttachment(
     };
   }
   const now = ctx.clock.nowMs();
+  const storedUrl = validated.url ? toRelativeSimMediaUrl(validated.url) : undefined;
   const mime = attType === 'image' ? 'image/jpeg' : attType === 'audio' ? 'audio/mpeg' : attType === 'video' ? 'video/mp4' : 'application/octet-stream';
   let attachmentId: string | undefined;
   if (validated.isReusable) {
     attachmentId = ctx.ids.nextId();
     storeReusableAttachment(ctx, {
-      id: attachmentId, page_id: pageId, type: attType, url: validated.url, mime_type: mime,
+      id: attachmentId, page_id: pageId, type: attType, url: storedUrl, mime_type: mime,
       file_size: 0, created_at: now, expires_at: now + MESSENGER_LIMITS.attachmentTtlMs,
     });
   }
   return {
-    stored: { type: attType, payload: { url: validated.url } },
+    stored: { type: attType, payload: { url: storedUrl } },
     messageType,
-    media: { id: attachmentId ?? ctx.ids.nextId(), url: validated.url ?? '', mime_type: mime, size: 0 },
+    media: { id: attachmentId ?? ctx.ids.nextId(), url: storedUrl ?? '', mime_type: mime, size: 0 },
     ...(attachmentId ? { attachmentId } : {}),
   };
 }
@@ -228,7 +228,7 @@ export function handleUploadAttachment(
     id: attachmentId,
     page_id: page.id,
     type: attType,
-    url,
+    url: toRelativeSimMediaUrl(url),
     mime_type: attType === 'image' ? 'image/jpeg' : attType === 'audio' ? 'audio/mpeg' : attType === 'video' ? 'video/mp4' : 'application/octet-stream',
     file_size: 0,
     created_at: now,

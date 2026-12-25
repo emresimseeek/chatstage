@@ -59,12 +59,17 @@ export function renderAppPermissions(ctx, app) {
   );
 }
 
+const lastWebhookObjectByApp = new Map();
+
 export function renderAppWebhooks(ctx, app) {
   const err = errorSlot();
   const appTok = findAppToken(app);
   const subs = Array.isArray(app.subscriptions) ? app.subscriptions : [];
   const catalog = ctx.webhookCatalog?.objects || [];
-  const defaultObj = catalog.find((o) => o.object === 'whatsapp_business_account') ? 'whatsapp_business_account' : (catalog[0]?.object || 'page');
+  const rememberedObj = lastWebhookObjectByApp.get(app.id);
+  const defaultObj = rememberedObj && catalog.some((o) => o.object === rememberedObj)
+    ? rememberedObj
+    : (catalog.find((o) => o.object === 'whatsapp_business_account') ? 'whatsapp_business_account' : (catalog[0]?.object || 'page'));
 
   const objSel = el('select', { class: 'select' },
     catalog.map((o) => el('option', { value: o.object, selected: o.object === defaultObj }, `${o.object} (${o.fields.length})`)),
@@ -79,6 +84,7 @@ export function renderAppWebhooks(ctx, app) {
 
   function loadObjectDefaults() {
     const obj = objSel.value;
+    lastWebhookObjectByApp.set(app.id, obj);
     const existing = subs.find((s) => s.object === obj);
     urlIn.value = existing?.callback_url || '';
     verifyIn.value = existing?.verify_token || 'sim-verify-token';
@@ -109,6 +115,7 @@ export function renderAppWebhooks(ctx, app) {
         onClick: async () => {
           err.clear();
           try {
+            lastWebhookObjectByApp.set(app.id, obj);
             await ctrlReq('POST', '/_sim/login/webhooks/test', { app_id: app.id, object: obj, field: f.name });
             toastOk(`Sample "${f.name}" sent`);
             await ctx.reload();
@@ -144,6 +151,7 @@ export function renderAppWebhooks(ctx, app) {
     onClick: async () => {
       err.clear();
       try {
+        lastWebhookObjectByApp.set(app.id, objSel.value);
         await graph.post(`/${app.id}/subscriptions`, {
           object: objSel.value,
           callback_url: urlIn.value.trim(),
@@ -162,6 +170,7 @@ export function renderAppWebhooks(ctx, app) {
     onClick: async () => {
       err.clear();
       try {
+        lastWebhookObjectByApp.set(app.id, objSel.value);
         await graph.del(`/${app.id}/subscriptions`, { object: objSel.value }, appTok);
         toastOk(`${objSel.value} unsubscribed`);
         await ctx.reload();

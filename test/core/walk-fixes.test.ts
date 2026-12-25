@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { FakeClock } from '../../src/core/clock.ts';
 import { loadConfig } from '../../src/core/config.ts';
 import { createSimServer } from '../../src/core/server.ts';
-import { resolvePublicBaseUrl, toAbsoluteUrl } from '../../src/core/url.ts';
+import { resolvePublicBaseUrl, toAbsoluteUrl, toRelativeSimMediaUrl } from '../../src/core/url.ts';
 import type { SimConfig } from '../../src/core/types.ts';
 import type { WebhookTransport } from '../../src/core/webhooks.ts';
 import { SEED_IDS, SEED_SECRETS } from '../../seed/index.ts';
@@ -267,6 +267,193 @@ describe('walk fixes', () => {
       const msgrPbWh = captured.find((w) => w.body.object === 'page' && JSON.stringify(w.body).includes('"postback"'));
       const igPbWh = captured.find((w) => w.body.object === 'instagram' && JSON.stringify(w.body).includes('"postback"'));
       assert.ok(msgrQrWh && igQrWh && msgrPbWh && igPbWh);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('stores local media relative and emits CHATSTAGE_PUBLIC_URL across Graph answers and webhooks', async () => {
+    const publicBase = 'https://public-sim.example.invalid';
+    const { server, captured, base } = await createTestServer({
+      explicitPublicUrl: publicBase,
+      publicUrl: publicBase,
+    });
+    try {
+      const psid = '900000000031';
+      const igsid = '900000000032';
+      server.context.store.putSubscription({
+        appId: SEED_IDS.appId, object: 'page', callbackUrl: 'http://127.0.0.1:19999/msgr',
+        verifyToken: 'v', fields: ['messages', 'message_echoes', 'message_deliveries', 'message_reads', 'message_reactions'], active: true, updatedAt: Date.now(),
+      });
+      server.context.store.putSubscription({
+        appId: SEED_IDS.appId, object: 'instagram', callbackUrl: 'http://127.0.0.1:19999/ig',
+        verifyToken: 'v', fields: ['messages', 'messaging_seen', 'message_reactions'], active: true, updatedAt: Date.now(),
+      });
+      await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.pageId}/subscribed_apps`, {
+        subscribed_fields: ['messages', 'message_echoes', 'message_deliveries', 'message_reads', 'message_reactions'],
+      }, SEED_SECRETS.pageToken);
+      await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/subscribed_apps`, {
+        subscribed_fields: ['messages', 'messaging_seen', 'message_reactions'],
+      }, SEED_SECRETS.pageToken);
+
+      assert.equal(toRelativeSimMediaUrl('http://localhost:4700/_sim/media/abc?x=1'), '/_sim/media/abc?x=1');
+      assert.equal(toAbsoluteUrl(server.context, 'http://localhost:4700/_sim/media/abc'), `${publicBase}/_sim/media/abc`);
+
+      // Control upload passing plain http://localhost URL must rewrite to CHATSTAGE_PUBLIC_URL on output.
+      const msgrIn = await jsonReq(base, 'POST', `/_sim/messenger/chats/${SEED_IDS.pageId}/${psid}/messages`, {
+        type: 'image', media: { url: `http://localhost:${server.httpPort}/_sim/media/test-img-1`, mime_type: 'image/png' },
+      });
+      assert.equal(msgrIn.status, 201);
+      assert.equal((msgrIn.json.media as Record<string, unknown>).url, `${publicBase}/_sim/media/test-img-1`);
+
+      // IG story mention & reply must not default to cdn.example.invalid and must emit publicBase.
+      const mention = await jsonReq(base, 'POST', '/_sim/instagram/story-mention', {
+        business: SEED_IDS.igUserId, contact: igsid,
+      });
+      assert.equal(mention.status, 201);
+      assert.ok(String((mention.json.story as Record<string, unknown>).url).startsWith(`${publicBase}/_sim/media/`));
+      const reply = await jsonReq(base, 'POST', '/_sim/instagram/story-reply', {
+        business: SEED_IDS.igUserId, contact: igsid, text: 'hello',
+      });
+      assert.equal(reply.status, 201);
+      assert.ok(String((reply.json.story as Record<string, unknown>).url).startsWith(`${publicBase}/_sim/media/`));
+
+      // Profile pictures returned by Graph API use CHATSTAGE_PUBLIC_URL.
+      const igProfile = await jsonReq(base, 'GET', `/v26.0/${igsid}?fields=name,profile_pic`, undefined, SEED_SECRETS.pageToken);
+      assert.equal(igProfile.status, 200);
+      if (igProfile.json.profile_pic) {
+        assert.ok(String(igProfile.json.profile_pic).startsWith(`${publicBase}/_sim/media/`));
+      }
+      const igBiz = await jsonReq(base, 'GET', `/v26.0/${SEED_IDS.igUserId}?fields=profile_picture_url`, undefined, SEED_SECRETS.pageToken);
+      assert.equal(igBiz.status, 200);
+      assert.ok(String(igBiz.json.profile_picture_url).startsWith(`${publicBase}/_sim/media/`));
+      const msgrProfile = await jsonReq(base, 'GET', `/v26.0/${psid}?fields=profile_pic`, undefined, SEED_SECRETS.pageToken);
+      assert.equal(msgrProfile.status, 200);
+      if (msgrProfile.json.profile_pic) {
+        assert.ok(String(msgrProfile.json.profile_pic).startsWith(`${publicBase}/_sim/media/`));
+      }
+
+      // Sticker stored relative, emitted with publicBase.
+      const sticker = await jsonReq(base, 'POST', `/_sim/messenger/chats/${SEED_IDS.pageId}/${psid}/messages`, {
+        type: 'sticker', sticker_id: 369239263222822,
+      });
+      assert.equal(sticker.status, 201);
+      assert.equal((sticker.json.media as Record<string, unknown>).url, `${publicBase}/_sim/media/sticker_369239263222822`);
+
+      // Webhooks contain only publicBase URLs, never http://localhost or cdn.example.invalid.
+      const dumped = JSON.stringify(captured);
+      assert.ok(!dumped.includes('http://localhost:'));
+      assert.ok(!dumped.includes('cdn.example.invalid'));
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('covers IG read cascade & messaging_seen, refuses undocumented IG/Messenger statuses, and emits no business reaction echo', async () => {
+    const { server, captured, base } = await createTestServer();
+    try {
+      const psid = '900000000041';
+      const igsid = '900000000042';
+      server.context.store.putSubscription({
+        appId: SEED_IDS.appId, object: 'page', callbackUrl: 'http://127.0.0.1:19999/msgr',
+        verifyToken: 'v', fields: ['messages', 'message_echoes', 'message_deliveries', 'message_reads', 'message_reactions'], active: true, updatedAt: Date.now(),
+      });
+      server.context.store.putSubscription({
+        appId: SEED_IDS.appId, object: 'instagram', callbackUrl: 'http://127.0.0.1:19999/ig',
+        verifyToken: 'v', fields: ['messages', 'messaging_seen', 'message_reactions'], active: true, updatedAt: Date.now(),
+      });
+      await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.pageId}/subscribed_apps`, {
+        subscribed_fields: ['messages', 'message_echoes', 'message_deliveries', 'message_reads', 'message_reactions'],
+      }, SEED_SECRETS.pageToken);
+      await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/subscribed_apps`, {
+        subscribed_fields: ['messages', 'messaging_seen', 'message_reactions'],
+      }, SEED_SECRETS.pageToken);
+
+      const msgrIn = await jsonReq(base, 'POST', `/_sim/messenger/chats/${SEED_IDS.pageId}/${psid}/messages`, { type: 'text', text: 'hi' });
+      const igIn = await jsonReq(base, 'POST', `/_sim/instagram/chats/${SEED_IDS.igUserId}/${igsid}/messages`, { type: 'text', text: 'hi' });
+      const igOut1 = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/messages`, {
+        recipient: { id: igsid }, message: { text: 'first' },
+      }, SEED_SECRETS.pageToken);
+      const igOut2 = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/messages`, {
+        recipient: { id: igsid }, message: { text: 'second' },
+      }, SEED_SECRETS.pageToken);
+      const msgrOut = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.pageId}/messages`, {
+        recipient: { id: psid }, messaging_type: 'RESPONSE', message: { text: 'hello' },
+      }, SEED_SECRETS.pageToken);
+
+      // Undocumented statuses are rejected.
+      const igDeliv = await jsonReq(base, 'POST', `/_sim/instagram/messages/${String(igOut1.json.message_id)}/status`, { status: 'delivered' });
+      const igFail = await jsonReq(base, 'POST', `/_sim/instagram/messages/${String(igOut1.json.message_id)}/status`, { status: 'failed' });
+      const msgrFail = await jsonReq(base, 'POST', `/_sim/messenger/messages/${String(msgrOut.json.message_id)}/status`, { status: 'failed' });
+      assert.equal(igDeliv.status, 400);
+      assert.equal(igFail.status, 400);
+      assert.equal(msgrFail.status, 400);
+
+      // Reading the second IG message also marks the first as read and sends messaging_seen.
+      captured.length = 0;
+      const igRead = await jsonReq(base, 'POST', `/_sim/instagram/messages/${String(igOut2.json.message_id)}/status`, { status: 'read' });
+      assert.equal(igRead.status, 200);
+      const igMsgs = ((await jsonReq(base, 'GET', `/_sim/instagram/chats/${SEED_IDS.igUserId}/${igsid}/messages`)).json.data as Array<Record<string, unknown>>);
+      assert.equal(igMsgs.find((m) => m.id === igOut1.json.message_id)?.status, 'read');
+      assert.equal(igMsgs.find((m) => m.id === igOut2.json.message_id)?.status, 'read');
+      assert.ok(captured.some((w) => JSON.stringify(w.body).includes('"read"') && JSON.stringify(w.body).includes(String(igOut2.json.message_id))));
+
+      // Business reactions on Messenger and Instagram emit NO reaction echo webhook.
+      captured.length = 0;
+      const msgrReact = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.pageId}/messages`, {
+        recipient: { id: psid }, sender_action: 'react', payload: { message_id: String(msgrIn.json.id), reaction: '\u2764\uFE0F' },
+      }, SEED_SECRETS.pageToken);
+      const igReact = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/messages`, {
+        recipient: { id: igsid }, sender_action: 'react', payload: { message_id: String(igIn.json.id), reaction: 'love' },
+      }, SEED_SECRETS.pageToken);
+      assert.equal(msgrReact.status, 200);
+      assert.equal(igReact.status, 200);
+      assert.equal(captured.length, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('rejects unsupported Instagram attachment formats and oversized images with code 100/2018047', async () => {
+    const { server, base } = await createTestServer();
+    try {
+      const igsid = '900000000051';
+      await jsonReq(base, 'POST', `/_sim/instagram/chats/${SEED_IDS.igUserId}/${igsid}/messages`, { type: 'text', text: 'hi' });
+
+      const badImage = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/messages`, {
+        recipient: { id: igsid },
+        message: { attachment: { type: 'image', payload: { url: 'https://assets.example/photo.webp' } } },
+      }, SEED_SECRETS.pageToken);
+      assert.equal(badImage.status, 400);
+      assert.equal((badImage.json.error as Record<string, unknown>).code, 100);
+      assert.equal((badImage.json.error as Record<string, unknown>).error_subcode, 2018047);
+
+      const badAudio = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/messages`, {
+        recipient: { id: igsid },
+        message: { attachment: { type: 'audio', payload: { url: 'https://assets.example/voice.ogg' } } },
+      }, SEED_SECRETS.pageToken);
+      assert.equal(badAudio.status, 400);
+      assert.equal((badAudio.json.error as Record<string, unknown>).error_subcode, 2018047);
+
+      const badFile = await jsonReq(base, 'POST', `/v26.0/${SEED_IDS.igUserId}/messages`, {
+        recipient: { id: igsid },
+        message: { attachment: { type: 'file', payload: { url: 'https://assets.example/notes.txt' } } },
+      }, SEED_SECRETS.pageToken);
+      assert.equal(badFile.status, 400);
+      assert.equal((badFile.json.error as Record<string, unknown>).error_subcode, 2018047);
+
+      // Oversized PNG upload (> 8 MB) must be rejected.
+      const form = new FormData();
+      form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
+      form.append('filedata', new Blob([new Uint8Array(8 * 1024 * 1024 + 1)], { type: 'image/png' }), 'big.png');
+      const uploadRes = await fetch(`${base}/v26.0/${SEED_IDS.igUserId}/message_attachments`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+        body: form,
+      });
+      const uploadJson = (await uploadRes.json()) as Record<string, unknown>;
+      assert.equal(uploadRes.status, 400);
+      assert.equal((uploadJson.error as Record<string, unknown>).error_subcode, 2018047);
     } finally {
       await server.close();
     }

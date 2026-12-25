@@ -101,6 +101,7 @@ export function createAdsView() {
     const right = el('div', { class: 'ads-toolbar-group' },
       el('span', { class: 'inline-hint' }, t('ads.advance')),
       ...[1, 6, 24].map((h) => el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void advanceClock(h) }, t('ads.advanceHours', { h }))),
+      el('span', { class: 'inline-hint' }, t('ads.advanceNote')),
     );
     toolbar.append(left, right);
   }

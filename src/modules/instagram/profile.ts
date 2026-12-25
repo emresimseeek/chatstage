@@ -8,6 +8,7 @@
 import { GraphError, invalidParameter, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
 import { runParamChecks } from '../../core/param-check.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { assertBasicScope, assertMessagesScope, findLinkedIgUser, resolveIgTarget } from './auth.ts';
 import { igPageNotLinked, igUserConsentRequired } from './errors.ts';
 import { IG_PERSISTENT_MENU_RULES } from './schemas.ts';
@@ -180,12 +181,21 @@ export function handleGetMessage(
   }
   if (requested.has('message')) out.message = msg.unsent ? '' : (msg.text ?? '');
   if (requested.has('story') && msg.story) {
+    const storyLink = toAbsoluteUrl(ctx, msg.story.url, { req: ctx.req });
     out.story = msg.story.kind === 'mention'
-      ? { mention: { link: msg.story.url, id: msg.story.story_id } }
-      : { reply_to: { link: msg.story.url, id: msg.story.story_id } };
+      ? { mention: { link: storyLink, id: msg.story.story_id } }
+      : { reply_to: { link: storyLink, id: msg.story.story_id } };
   }
   if (requested.has('attachments') && msg.attachments) {
-    out.attachments = { data: msg.attachments };
+    out.attachments = {
+      data: msg.attachments.map((att) => {
+        const payload = { ...att.payload };
+        if (typeof payload.url === 'string' && payload.url.length > 0) {
+          payload.url = toAbsoluteUrl(ctx, payload.url, { req: ctx.req });
+        }
+        return { ...att, payload };
+      }),
+    };
   }
   if (requested.has('reactions') && msg.reactions.length > 0) {
     out.reactions = { data: msg.reactions };
@@ -224,7 +234,7 @@ export function handleGetUserProfile(
     id: contact.id,
     name: contact.name,
     username: contact.handle,
-    profile_pic: contact.picture,
+    profile_pic: contact.picture ? toAbsoluteUrl(ctx, contact.picture, { req: ctx.req }) : '',
     is_verified_user: contact.is_verified_user,
     follower_count: contact.follower_count,
     is_user_follow_business: contact.is_user_follow_business,

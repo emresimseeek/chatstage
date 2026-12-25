@@ -1,8 +1,9 @@
 // Control API for Instagram under /_sim/instagram/* matching docs/control-api.md
 // plus story mention, story reply, comments, mentions and container status controls.
+import { putSeedSvg, renderSceneSvg } from '../../../seed/assets.ts';
 import { controlError as err, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
-import { toAbsoluteUrl } from '../../core/url.ts';
+import { toRelativeSimMediaUrl } from '../../core/url.ts';
 import {
   getIgContact,
   getIgMessage,
@@ -47,11 +48,16 @@ function parseMediaUpload(ctx: RequestContext, ownerId: string, raw: unknown): I
       voice: typeof obj.voice === 'boolean' ? obj.voice : undefined,
       sha256Encoding: 'hex',
     });
-    return { ...stored, url: toAbsoluteUrl(ctx, stored.url) };
+    return stored;
   }
   const url = asStr(obj.url);
-  if (url) return { url: toAbsoluteUrl(ctx, url), ...(asStr(obj.mime_type) ? { mime_type: asStr(obj.mime_type) } : {}) };
+  if (url) return { url: toRelativeSimMediaUrl(url), ...(asStr(obj.mime_type) ? { mime_type: asStr(obj.mime_type) } : {}) };
   return undefined;
+}
+
+function defaultStoryMediaUrl(ctx: RequestContext, ownerId: string): string {
+  const igUserId = ownerId || ctx.store.listObjects('IGUser', 1)[0]?.id || 'story';
+  return putSeedSvg(ctx, 'seed_ig_story_1', igUserId, renderSceneSvg('ig_story'));
 }
 
 function listBusinesses(ctx: RequestContext): OutgoingResponse {
@@ -166,11 +172,15 @@ async function createCustomerMessage(
   const referral = params.referral && typeof params.referral === 'object'
     ? (params.referral as IgMessageRecord['referral'])
     : undefined;
-  const story = params.story && typeof params.story === 'object'
+  const rawStory = params.story && typeof params.story === 'object'
     ? (params.story as IgMessageRecord['story'])
     : undefined;
-  const share = params.share && typeof params.share === 'object'
+  const story = rawStory ? { ...rawStory, url: toRelativeSimMediaUrl(rawStory.url) } : undefined;
+  const rawShare = params.share && typeof params.share === 'object'
     ? (params.share as IgMessageRecord['share'])
+    : undefined;
+  const share = rawShare
+    ? { ...rawShare, ...(rawShare.url ? { url: toRelativeSimMediaUrl(rawShare.url) } : {}) }
     : undefined;
 
   const isPostback = rawType === 'postback';
@@ -227,27 +237,54 @@ async function createCustomerMessage(
   return { status: 201, body: pub };
 }
 
+async function markIgMessagesReadUpTo(
+  ctx: RequestContext,
+  business: string,
+  contactId: string,
+  targetMessageId?: string,
+): Promise<string | null> {
+  const msgs = listMessagesForChat(ctx, business, contactId, 200);
+  let targetId = targetMessageId;
+  let targetIdx = targetId ? msgs.findIndex((m) => m.id === targetId) : -1;
+  let upToMsg = targetIdx >= 0 ? msgs[targetIdx]! : (targetId ? getIgMessage(ctx, targetId) : null);
+  if (!targetId) {
+    const latestOutIdx = msgs.findIndex((m) => m.direction === 'out');
+    if (latestOutIdx >= 0) {
+      targetIdx = latestOutIdx;
+      upToMsg = msgs[latestOutIdx]!;
+      targetId = upToMsg.id;
+    }
+  }
+  const conv = getOrCreateConversation(ctx, business, contactId);
+  conv.unread = 0;
+  if (targetId) conv.last_read_by_customer = targetId;
+  saveConversation(ctx, conv);
+  if (!targetId) return null;
+
+  // listMessagesForChat returns newest first; mark target and every earlier outbound message read.
+  for (let i = 0; i < msgs.length; i += 1) {
+    const m = msgs[i]!;
+    if (m.direction !== 'out' || m.status === 'read') continue;
+    const isCovered = targetIdx >= 0
+      ? (i >= targetIdx || (upToMsg !== null && m.at < upToMsg.at))
+      : (upToMsg === null || m.at <= upToMsg.at);
+    if (isCovered) {
+      m.status = 'read';
+      saveIgMessage(ctx, m);
+      ctx.events.emit('chat.status', { channel: 'instagram', id: m.id, status: 'read' });
+    }
+  }
+  // docs: business-messaging/instagram-messaging/webhooks.md — messaging_seen webhook carries read.mid.
+  await emitSeenWebhook(ctx, business, contactId, targetId);
+  return targetId;
+}
+
 async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
   const business = pathParams.business ?? '';
   const contactId = pathParams.contact ?? '';
   const messageId = asStr(ctx.req.params.message_id);
-  const conv = getOrCreateConversation(ctx, business, contactId);
-  conv.unread = 0;
-  if (messageId) conv.last_read_by_customer = messageId;
-  saveConversation(ctx, conv);
-  if (messageId) {
-    const upToMsg = getIgMessage(ctx, messageId);
-    const msgs = listMessagesForChat(ctx, business, contactId, 200);
-    for (const m of msgs) {
-      if (m.direction === 'out' && m.status !== 'read' && (!upToMsg || m.at <= upToMsg.at)) {
-        m.status = 'read';
-        saveIgMessage(ctx, m);
-        ctx.events.emit('chat.status', { channel: 'instagram', id: m.id, status: 'read' });
-      }
-    }
-    await emitSeenWebhook(ctx, business, contactId, messageId);
-  }
-  ctx.events.emit('chat.read', { channel: 'instagram', business, contact: contactId, by: 'customer', up_to: messageId ?? null });
+  const upTo = await markIgMessagesReadUpTo(ctx, business, contactId, messageId);
+  ctx.events.emit('chat.read', { channel: 'instagram', business, contact: contactId, by: 'customer', up_to: upTo });
   return { status: 200, body: { ok: true } };
 }
 
@@ -307,21 +344,19 @@ async function handleUnsendMessage(ctx: RequestContext, pathParams: Record<strin
   return { status: 200, body: toPublicMessage(msg, ctx) };
 }
 
-function handleMessageStatus(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
+async function handleMessageStatus(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
   const id = pathParams.id ?? '';
   const msg = getIgMessage(ctx, id);
   if (!msg) return err(404, 'not_found', `Message '${id}' not found`);
   const status = asStr(ctx.req.params.status);
-  if (status !== 'sent' && status !== 'delivered' && status !== 'read' && status !== 'failed') {
-    return err(400, 'invalid_status', 'status must be sent, delivered, read or failed');
+  // docs: business-messaging/instagram-messaging/webhooks.md — only messaging_seen (read) exists; no delivered/failed webhook.
+  if (status !== 'read') {
+    return err(400, 'invalid_status', 'Instagram Messaging only documents the messaging_seen (read) webhook');
   }
-  msg.status = status;
-  if (typeof ctx.req.params.error_code === 'number') {
-    msg.error = { code: ctx.req.params.error_code, title: asStr(ctx.req.params.error_title) ?? 'Delivery failed' };
-  }
-  saveIgMessage(ctx, msg);
-  ctx.events.emit('chat.status', { channel: 'instagram', id: msg.id, status, ...(msg.error ? { error: msg.error } : {}) });
-  return { status: 200, body: toPublicMessage(msg, ctx) };
+  await markIgMessagesReadUpTo(ctx, msg.business, msg.contact, msg.id);
+  ctx.events.emit('chat.read', { channel: 'instagram', business: msg.business, contact: msg.contact, by: 'customer', up_to: msg.id });
+  const updated = getIgMessage(ctx, id) ?? msg;
+  return { status: 200, body: toPublicMessage(updated, ctx) };
 }
 
 function handleSettings(ctx: RequestContext): OutgoingResponse {
@@ -420,6 +455,22 @@ function handleSetContainerStatus(ctx: RequestContext, pathParams: Record<string
   return { status: 200, body: { id, status_code: statusCode } };
 }
 
+function storyRoute(kind: 'mention' | 'reply'): Route['handler'] {
+  return (ctx) => {
+    const business = asStr(ctx.req.params.business) ?? '';
+    const rawUrl = asStr(ctx.req.params.url);
+    return createCustomerMessage(ctx, business, asStr(ctx.req.params.contact) ?? '', {
+      type: kind === 'mention' ? 'image' : 'text',
+      ...(kind === 'reply' ? { text: asStr(ctx.req.params.text) ?? '' } : {}),
+      story: {
+        kind,
+        story_id: asStr(ctx.req.params.story_id) ?? ctx.ids.nextId(),
+        url: toRelativeSimMediaUrl(rawUrl ?? defaultStoryMediaUrl(ctx, business)),
+      },
+    });
+  };
+}
+
 export const instagramControlRoutes: Route[] = [
   { method: 'GET', pattern: '/businesses', public: true, handler: listBusinesses },
   { method: 'GET', pattern: '/contacts', public: true, handler: handleContacts },
@@ -435,33 +486,8 @@ export const instagramControlRoutes: Route[] = [
   { method: 'POST', pattern: '/messages/:id/status', public: true, handler: handleMessageStatus },
   { method: 'GET', pattern: '/settings', public: true, handler: handleSettings },
   { method: 'POST', pattern: '/settings', public: true, handler: handleSettings },
-  {
-    method: 'POST',
-    pattern: '/story-mention',
-    public: true,
-    handler: (ctx) => createCustomerMessage(ctx, asStr(ctx.req.params.business) ?? '', asStr(ctx.req.params.contact) ?? '', {
-      type: 'image',
-      story: {
-        kind: 'mention',
-        story_id: asStr(ctx.req.params.story_id) ?? ctx.ids.nextId(),
-        url: asStr(ctx.req.params.url) ?? 'https://cdn.example.invalid/story-mention.jpg',
-      },
-    }),
-  },
-  {
-    method: 'POST',
-    pattern: '/story-reply',
-    public: true,
-    handler: (ctx) => createCustomerMessage(ctx, asStr(ctx.req.params.business) ?? '', asStr(ctx.req.params.contact) ?? '', {
-      type: 'text',
-      text: asStr(ctx.req.params.text) ?? '',
-      story: {
-        kind: 'reply',
-        story_id: asStr(ctx.req.params.story_id) ?? ctx.ids.nextId(),
-        url: asStr(ctx.req.params.url) ?? 'https://cdn.example.invalid/story.jpg',
-      },
-    }),
-  },
+  { method: 'POST', pattern: '/story-mention', public: true, handler: storyRoute('mention') },
+  { method: 'POST', pattern: '/story-reply', public: true, handler: storyRoute('reply') },
   { method: 'POST', pattern: '/media/:mediaId/comments', public: true, handler: handleCustomerComment },
   { method: 'POST', pattern: '/mentions', public: true, handler: handleCustomerMention },
   { method: 'POST', pattern: '/containers/:id/status', public: true, handler: handleSetContainerStatus },

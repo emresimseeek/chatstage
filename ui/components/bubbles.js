@@ -190,7 +190,12 @@ function renderInteractiveContent(msg, handlers) {
   return nodes;
 }
 
-function buildBodyContent(msg, handlers) {
+function renderMessageText(raw, className, channel) {
+  if (channel === 'whatsapp') return renderWaRichText(raw, className);
+  return el('span', { class: className }, String(raw ?? ''));
+}
+
+function buildBodyContent(msg, handlers, channel) {
   if (msg.unsent) return [el('span', {}, t('chat.unsent'))];
   const nodes = [];
   if (msg.story) {
@@ -205,7 +210,7 @@ function buildBodyContent(msg, handlers) {
       if (src) row.appendChild(el('img', { class: 'media-img', src, alt: 'Image', style: { maxWidth: '180px' }, onClick: (ev) => { ev.stopPropagation(); openLightbox(src, msg.media?.caption); } }));
     }
     nodes.push(row);
-    if (msg.media?.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
+    if (msg.media?.caption) nodes.push(renderMessageText(msg.media.caption, 'media-caption', channel));
   } else if (msg.type === 'image' && msg.media) {
     const src = safeUrl(msg.media.url);
     if (src) {
@@ -214,7 +219,7 @@ function buildBodyContent(msg, handlers) {
         onClick: (ev) => { ev.stopPropagation(); openLightbox(src, msg.media.caption); },
       }));
     }
-    if (msg.media.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
+    if (msg.media.caption) nodes.push(renderMessageText(msg.media.caption, 'media-caption', channel));
   } else if (msg.type === 'sticker') {
     const stickerAtt = Array.isArray(msg.attachments) ? msg.attachments.find((a) => a?.payload?.url) : null;
     const src = safeUrl(msg.media?.url || stickerAtt?.payload?.url || '');
@@ -223,7 +228,7 @@ function buildBodyContent(msg, handlers) {
   } else if (msg.type === 'video' && msg.media) {
     const src = safeUrl(msg.media.url);
     if (src) nodes.push(el('video', { class: 'media-video', src, controls: true, onClick: (ev) => ev.stopPropagation() }));
-    if (msg.media.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
+    if (msg.media.caption) nodes.push(renderMessageText(msg.media.caption, 'media-caption', channel));
   } else if (msg.type === 'audio' && msg.media) {
     nodes.push(buildVoicePlayer(msg.media));
   } else if (msg.type === 'document' && msg.media) {
@@ -270,7 +275,7 @@ function buildBodyContent(msg, handlers) {
   } else if (msg.type === 'unsupported') {
     nodes.push(el('span', { class: 'muted' }, t('chat.unsupported')));
   } else {
-    nodes.push(renderWaRichText(msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '', 'bubble-text'));
+    nodes.push(renderMessageText(msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '', 'bubble-text', channel));
   }
   return nodes;
 }
@@ -323,10 +328,10 @@ export function buildMessageRow({ entry, channel, business, byId, selectedId, sh
       onClick: (ev) => { ev.stopPropagation(); handlers.onJumpTo(msg.reply_to); },
     },
       el('span', { class: 'quote-author' }, target.direction === 'in' ? t('chat.you') : (business?.name || 'Business')),
-      el('span', { class: 'quote-text' }, stripWaFormatting(messagePreview(target, t))),
+      el('span', { class: 'quote-text' }, channel === 'whatsapp' ? stripWaFormatting(messagePreview(target, t)) : messagePreview(target, t)),
     ));
   }
-  for (const n of buildBodyContent(msg, handlers)) bubble.appendChild(n);
+  for (const n of buildBodyContent(msg, handlers, channel)) bubble.appendChild(n);
 
   const isRich = msg.type === 'template' || msg.type === 'interactive';
   const meta = el('span', { class: `bubble-meta${isRich ? ' block' : ''}` },
@@ -354,7 +359,8 @@ export function buildMessageRow({ entry, channel, business, byId, selectedId, sh
     msg.direction === 'in' && !msg.unsent && msg.type === 'text'
       ? el('button', { type: 'button', class: 'bubble-act-btn', title: t('chat.edit'), onClick: (e) => { e.stopPropagation(); handlers.onEdit(msg); } }, icon.edit(12))
       : null,
-    msg.direction === 'in' && !msg.unsent
+    // docs: business-messaging/messenger-platform/webhooks/webhook-events.md — Messenger has no unsend/is_deleted webhook.
+    channel !== 'messenger' && msg.direction === 'in' && !msg.unsent
       ? el('button', { type: 'button', class: 'bubble-act-btn', title: t('chat.unsend'), onClick: (e) => { e.stopPropagation(); handlers.onUnsend(msg); } }, icon.trash(12))
       : null,
   );

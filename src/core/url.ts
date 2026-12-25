@@ -83,13 +83,30 @@ export function resolvePublicBaseUrl(
   return listeningBaseUrl(config, preferHttps);
 }
 
+export function toRelativeSimMediaUrl(url: string): string {
+  if (!url) return '';
+  if (url.startsWith('/_sim/media/')) return url;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.pathname.startsWith('/_sim/media/')) {
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
+    } catch {
+      return url;
+    }
+  }
+  return url;
+}
+
 export function toAbsoluteUrl(
   ctx: SimContext,
   url: string,
   options?: { req?: IncomingRequest; preferHttps?: boolean },
 ): string {
   if (!url) return '';
-  if (/^https?:\/\//i.test(url)) return url;
+  const normalized = toRelativeSimMediaUrl(url);
+  if (/^https?:\/\//i.test(normalized)) return normalized;
   const base = resolvePublicBaseUrl(ctx, options);
-  return url.startsWith('/') ? `${base}${url}` : `${base}/${url}`;
+  return normalized.startsWith('/') ? `${base}${normalized}` : `${base}/${normalized}`;
 }

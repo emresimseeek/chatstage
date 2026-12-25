@@ -270,11 +270,10 @@ describe('instagram module', () => {
         { Authorization: `Bearer ${SEED_SECRETS.pageToken}` },
       );
 
-      // Story mention
+      // Story mention (defaults to seeded local story media)
       await req('POST', '/_sim/instagram/story-mention', {
         business: SEED_IDS.igUserId,
         contact: SEED_IDS.customerOneId,
-        url: 'https://cdn.example.invalid/s1.jpg',
       });
       // Story reply
       await req('POST', '/_sim/instagram/story-reply', {

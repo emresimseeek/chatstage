@@ -8,7 +8,7 @@ import { invalidParameter, missingParameter, unknownObject } from '../../core/er
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, NodeHooks, OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { resolvePublicBaseUrl } from '../../core/url.ts';
+import { resolvePublicBaseUrl, toAbsoluteUrl } from '../../core/url.ts';
 import {
   assertBasicScope,
   assertCommentsScope,
@@ -97,7 +97,12 @@ function serializeObjectFields(ctx: RequestContext, obj: GraphObject, defaultFie
     } else if (sel.name === 'owner' && typeof obj.fields.owner_id === 'string') {
       out.owner = { id: obj.fields.owner_id };
     } else if (Object.hasOwn(obj.fields, sel.name)) {
-      out[sel.name] = obj.fields[sel.name];
+      const val = obj.fields[sel.name];
+      if ((sel.name === 'media_url' || sel.name === 'thumbnail_url' || sel.name === 'profile_picture_url') && typeof val === 'string' && val.length > 0) {
+        out[sel.name] = toAbsoluteUrl(ctx, val, { req: ctx.req });
+      } else {
+        out[sel.name] = val;
+      }
     }
   }
   return out;
@@ -459,6 +464,9 @@ export const igUserHooks: NodeHooks = {
     media_count: (ctx, obj) => ctx.store.listConnected(obj.id, 'media').filter((m) => m.fields.media_product_type !== 'STORY').length,
     is_published: (_ctx, obj) => obj.fields.is_published ?? true,
     has_profile_pic: (_ctx, obj) => Boolean(obj.fields.profile_picture_url),
+    profile_picture_url: (ctx, obj) => (typeof obj.fields.profile_picture_url === 'string' && obj.fields.profile_picture_url.length > 0
+      ? toAbsoluteUrl(ctx, obj.fields.profile_picture_url, { req: ctx.req })
+      : obj.fields.profile_picture_url),
   },
 };
 
@@ -473,6 +481,14 @@ export const igCommentHooks: NodeHooks = {
 };
 
 export const igMediaHooks: NodeHooks = {
+  read: {
+    media_url: (ctx, obj) => (typeof obj.fields.media_url === 'string' && obj.fields.media_url.length > 0
+      ? toAbsoluteUrl(ctx, obj.fields.media_url, { req: ctx.req })
+      : obj.fields.media_url),
+    thumbnail_url: (ctx, obj) => (typeof obj.fields.thumbnail_url === 'string' && obj.fields.thumbnail_url.length > 0
+      ? toAbsoluteUrl(ctx, obj.fields.thumbnail_url, { req: ctx.req })
+      : obj.fields.thumbnail_url),
+  },
   beforeUpdate: (_ctx, obj, params) => {
     if (params.comment_enabled !== undefined) {
       const enabled = params.comment_enabled === true || params.comment_enabled === 'true';

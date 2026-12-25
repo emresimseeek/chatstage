@@ -98,7 +98,12 @@ export function safeUrl(raw) {
   }
   try {
     const u = new URL(trimmed, location.origin);
-    if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      if (u.pathname.startsWith('/_sim/media/') || u.pathname === '/whatsapp_media/download') {
+        return `${u.pathname}${u.search}${u.hash}`;
+      }
+      return u.href;
+    }
   } catch {
     return '';
   }

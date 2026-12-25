@@ -99,7 +99,8 @@ export function createChatList({ onChannelChange, onBusinessChange, onSelectCont
     }
     for (const row of filtered) {
       const isSelected = row.contact.id === state.contactId;
-      const preview = row.lastMessage ? stripWaFormatting(messagePreview(row.lastMessage, t)) : (row.contact.handle || '');
+      const rawPreview = row.lastMessage ? messagePreview(row.lastMessage, t) : (row.contact.handle || '');
+      const preview = row.lastMessage && state.channel === 'whatsapp' ? stripWaFormatting(rawPreview) : rawPreview;
       const timeText = row.lastMessage ? formatListTime(row.lastMessage.at, now, lang) : '';
       scroll.appendChild(el('button', {
         type: 'button',

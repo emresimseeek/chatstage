@@ -12,6 +12,7 @@ import { GraphError, resolveLocale, unknownObject } from '../../core/errors.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { runParamChecks } from '../../core/param-check.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import {
   iceBreakerSchemaError,
   messengerInvalidParam,
@@ -455,6 +456,9 @@ export function readUserProfileField(
   if (field === 'last_name' && typeof user.fields.last_name !== 'string' && typeof user.fields.name === 'string') {
     const parts = user.fields.name.split(/\s+/);
     return parts.length > 1 ? parts.slice(1).join(' ') : '';
+  }
+  if (field === 'profile_pic' && typeof user.fields.profile_pic === 'string' && user.fields.profile_pic.length > 0) {
+    return toAbsoluteUrl(ctx, user.fields.profile_pic, { req: ctx.req });
   }
   return user.fields[field];
 }

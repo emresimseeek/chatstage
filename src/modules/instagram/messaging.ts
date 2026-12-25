@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { invalidParameter, missingParameter } from '../../core/errors.ts';
 import { runExclusiveChecks, runParamChecks } from '../../core/param-check.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { toAbsoluteUrl } from '../../core/url.ts';
+import { toRelativeSimMediaUrl } from '../../core/url.ts';
 import { assertMessagesScope, resolveIgTarget } from './auth.ts';
 import {
   IG_MESSAGE_PRECHECK_RULES,
@@ -26,6 +26,7 @@ import {
   igParamError,
   igPrivateReplyUnavailable,
 } from './errors.ts';
+import { validateIgAttachmentFile, validateIgAttachmentUrl } from './media-validate.ts';
 import {
   getIgAttachment,
   getIgMessage,
@@ -43,8 +44,6 @@ import {
   MAX_BUTTON_TEXT_CHARS,
   MAX_GENERIC_ELEMENTS,
   MAX_GENERIC_TEXT_CHARS,
-  MAX_IMAGE_BYTES,
-  MAX_MEDIA_BYTES,
   MAX_TEXT_BYTES,
   MS_7_DAYS,
   type IgMessageRecord,
@@ -181,6 +180,7 @@ function handleSenderAction(
     }
     saveIgMessage(ctx, msg);
     ctx.events.emit('chat.message', toPublicMessage(msg, ctx));
+    // docs: business-messaging/instagram-messaging/webhooks.md — message_reactions has no echo webhook for business reactions.
     return { status: 200, body: { recipient_id: recipientId } };
   }
   throw igEnumParamError('sender_action', IG_SENDER_ACTIONS, action);
@@ -255,20 +255,26 @@ function processAttachmentItem(ctx: RequestContext, igUserId: string, item: unkn
   if (refAttId) {
     const stored = getIgAttachment(ctx, refAttId);
     if (!stored) throw igMediaNotFound(refAttId);
-    const resolved = toAbsoluteUrl(ctx, stored.url ?? `/_sim/media/${stored.media_id ?? refAttId}`, { req: ctx.req });
-    return { type: msgType, attachment: { type: lower, payload: { url: resolved } }, media: { id: stored.id, url: resolved } };
+    const relUrl = toRelativeSimMediaUrl(stored.url ?? `/_sim/media/${stored.media_id ?? refAttId}`);
+    return { type: msgType, attachment: { type: lower, payload: { url: relUrl } }, media: { id: stored.id, url: relUrl } };
   }
   if (url) {
     if (!isValidUrl(url)) throw igInvalidMediaUrl(url);
+    validateIgAttachmentUrl(ctx, lower, url, false);
+    const storedUrl = toRelativeSimMediaUrl(url);
     let attachmentId: string | undefined;
     if (payload.is_reusable === true || att.is_reusable === true || att.is_reusable === 'true') {
       attachmentId = ctx.ids.nextId();
-      saveIgAttachment(ctx, { id: attachmentId, owner_id: igUserId, type: lower, url, is_reusable: true, created_at: ctx.clock.nowMs() });
+      saveIgAttachment(ctx, { id: attachmentId, owner_id: igUserId, type: lower, url: storedUrl, is_reusable: true, created_at: ctx.clock.nowMs() });
     }
-    return { type: msgType, attachment: { type: lower, payload: { url } }, media: { url }, attachmentId };
+    return { type: msgType, attachment: { type: lower, payload: { url: storedUrl } }, media: { url: storedUrl }, attachmentId };
   }
   const uploaded = ctx.req.files[0];
   if (!uploaded) throw missingParameter('message.attachment.payload.url');
+  if (/[^\x00-\x7F]/.test(uploaded.filename)) {
+    throw invalidParameter('Media file names containing non-ASCII characters are not supported', 'filedata');
+  }
+  validateIgAttachmentFile(lower, uploaded.contentType, uploaded.filename, uploaded.data.length, false);
   const mediaId = ctx.ids.nextId();
   ctx.store.putMedia({
     id: mediaId, ownerId: igUserId, mimeType: uploaded.contentType,
@@ -277,15 +283,14 @@ function processAttachmentItem(ctx: RequestContext, igUserId: string, item: unkn
   });
   const attachmentId = ctx.ids.nextId();
   const mediaUrl = `/_sim/media/${mediaId}`;
-  const absMediaUrl = toAbsoluteUrl(ctx, mediaUrl, { req: ctx.req });
   saveIgAttachment(ctx, {
     id: attachmentId, owner_id: igUserId, type: lower, media_id: mediaId, url: mediaUrl,
     mime_type: uploaded.contentType, filename: uploaded.filename, is_reusable: true, created_at: ctx.clock.nowMs(),
   });
   return {
     type: msgType,
-    attachment: { type: lower, payload: { url: absMediaUrl } },
-    media: { id: mediaId, url: absMediaUrl, mime_type: uploaded.contentType, filename: uploaded.filename, size: uploaded.data.length },
+    attachment: { type: lower, payload: { url: mediaUrl } },
+    media: { id: mediaId, url: mediaUrl, mime_type: uploaded.contentType, filename: uploaded.filename, size: uploaded.data.length },
     attachmentId,
   };
 }
@@ -410,11 +415,7 @@ export async function handleSendMessage(
 
   ctx.events.emit('chat.message', toPublicMessage(record, ctx));
   await emitMessageWebhook(ctx, record, target.loginMode);
-  if (settings.delivery === 'auto' && settings.delivered_after_ms === 0) {
-    record.status = 'delivered';
-    saveIgMessage(ctx, record);
-    ctx.events.emit('chat.status', { channel: 'instagram', id: record.id, status: 'delivered' });
-  }
+  // docs: business-messaging/instagram-messaging/webhooks.md — no message_deliveries webhook exists for Instagram Messaging.
   return {
     status: 200,
     body: { recipient_id: recipientId, message_id: messageId, ...(content.attachmentId ? { attachment_id: content.attachmentId } : {}) },
@@ -442,10 +443,7 @@ export function handleUploadAttachment(
     if (/[^\x00-\x7F]/.test(file.filename)) {
       throw invalidParameter('Media file names containing non-ASCII characters are not supported', 'filedata');
     }
-    const maxBytes = rawType === 'image' ? MAX_IMAGE_BYTES : MAX_MEDIA_BYTES;
-    if (file.data.length > maxBytes) {
-      throw invalidParameter(`Attachment exceeds maximum size of ${String(maxBytes)} bytes`, 'filedata');
-    }
+    validateIgAttachmentFile(rawType, file.contentType, file.filename, file.data.length, true);
     const mediaId = ctx.ids.nextId();
     ctx.store.putMedia({
       id: mediaId, ownerId: target.igUser.id, mimeType: file.contentType,
@@ -461,7 +459,8 @@ export function handleUploadAttachment(
     return { status: 200, body: { attachment_id: attachmentId } };
   }
   if (!url || !isValidUrl(url)) throw igInvalidMediaUrl(url ?? '');
+  validateIgAttachmentUrl(ctx, rawType, url, true);
   const attachmentId = ctx.ids.nextId();
-  saveIgAttachment(ctx, { id: attachmentId, owner_id: target.igUser.id, type: rawType, url, is_reusable: isReusable, created_at: ctx.clock.nowMs() });
+  saveIgAttachment(ctx, { id: attachmentId, owner_id: target.igUser.id, type: rawType, url: toRelativeSimMediaUrl(url), is_reusable: isReusable, created_at: ctx.clock.nowMs() });
   return { status: 200, body: { attachment_id: attachmentId } };
 }

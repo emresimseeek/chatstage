@@ -2,7 +2,7 @@
 // docs: docs/control-api.md
 import { controlError, parseControlLimit, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
-import { toAbsoluteUrl } from '../../core/url.ts';
+import { toRelativeSimMediaUrl } from '../../core/url.ts';
 import {
   getMessage,
   getOrCreateContact,
@@ -180,14 +180,18 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
 
   if (isRecord(ctx.req.params.media)) {
     const stored = storeControlMedia(ctx, business, ctx.req.params.media, type);
-    const url = stored ? toAbsoluteUrl(ctx, stored.url) : (typeof ctx.req.params.media.url === 'string' ? toAbsoluteUrl(ctx, ctx.req.params.media.url) : '');
-    if (stored) media = { ...stored, url };
+    const url = stored
+      ? stored.url
+      : (typeof ctx.req.params.media.url === 'string' ? toRelativeSimMediaUrl(ctx.req.params.media.url) : '');
+    if (stored) media = stored;
     else if (url) media = { id: ctx.ids.nextId(), url, mime_type: String(ctx.req.params.media.mime_type ?? 'application/octet-stream'), size: 0 };
     const attType = type === 'document' ? 'file' : type;
     attachments.push({ type: attType, payload: { url } });
   } else if (type === 'sticker') {
     const stickerId = typeof ctx.req.params.sticker_id === 'number' ? ctx.req.params.sticker_id : 369239263222822;
-    const stickerUrl = typeof ctx.req.params.url === 'string' ? toAbsoluteUrl(ctx, ctx.req.params.url) : toAbsoluteUrl(ctx, `/_sim/media/sticker_${stickerId}`);
+    const stickerUrl = typeof ctx.req.params.url === 'string'
+      ? toRelativeSimMediaUrl(ctx.req.params.url)
+      : `/_sim/media/sticker_${stickerId}`;
     media = { id: `sticker_${stickerId}`, url: stickerUrl, mime_type: 'image/png', size: 0 };
     attachments.push({ type: 'sticker', payload: { sticker_id: stickerId, url: stickerUrl } });
   } else if (type === 'location' && isRecord(ctx.req.params.location)) {
@@ -199,7 +203,11 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
   } else if (Array.isArray(ctx.req.params.attachments)) {
     for (const a of ctx.req.params.attachments) {
       if (isRecord(a) && typeof a.type === 'string') {
-        attachments.push({ type: a.type, payload: isRecord(a.payload) ? a.payload : {} });
+        const rawPayload = isRecord(a.payload) ? { ...a.payload } : {};
+        if (typeof rawPayload.url === 'string' && rawPayload.url.length > 0) {
+          rawPayload.url = toRelativeSimMediaUrl(rawPayload.url);
+        }
+        attachments.push({ type: a.type, payload: rawPayload });
       }
     }
   }
@@ -331,6 +339,9 @@ async function handleCustomerEdit(ctx: RequestContext, pathParams: Record<string
 }
 
 function handleCustomerUnsend(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
+  // docs: business-messaging/messenger-platform/webhooks/webhook-events.md
+  // docs: business-messaging/messenger-platform/webhooks/webhook-events/messages.md
+  // Messenger Platform has no unsend/is_deleted webhook event for customer-deleted messages.
   const business = pathParams.business ?? '';
   const mid = pathParams.id ?? '';
   const msg = getMessage(ctx, mid);
@@ -348,18 +359,17 @@ function handleCustomerUnsend(ctx: RequestContext, pathParams: Record<string, st
 async function handleManualStatus(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
   const mid = pathParams.id ?? '';
   const status = typeof ctx.req.params.status === 'string' ? ctx.req.params.status : '';
-  if (status !== 'sent' && status !== 'delivered' && status !== 'read' && status !== 'failed') {
-    return controlError(400, 'invalid_param', 'status must be sent, delivered, read, or failed');
+  // docs: business-messaging/messenger-platform/webhooks/webhook-events.md
+  // Messenger documents message_deliveries and message_reads webhooks, but no failed-delivery webhook.
+  if (status !== 'delivered' && status !== 'read') {
+    return controlError(400, 'invalid_param', 'status must be delivered or read (Messenger has no failed-delivery webhook)');
   }
   const msg = getMessage(ctx, mid);
   if (!msg || msg.direction !== 'out') return controlError(404, 'not_found', `Outbound message '${mid}' not found`);
   msg.status = status;
-  if (status === 'failed' && typeof ctx.req.params.error_code === 'number') {
-    msg.error = { code: ctx.req.params.error_code, title: String(ctx.req.params.error_title ?? 'Delivery failed') };
-  }
   saveMessage(ctx, msg);
   const thread = getOrCreateThread(ctx, msg.page_id, msg.contact_id, msg.platform);
-  ctx.events.emit('chat.status', { channel: 'messenger', id: msg.id, status, error: msg.error });
+  ctx.events.emit('chat.status', { channel: 'messenger', id: msg.id, status });
   if (status === 'delivered') {
     thread.delivery_watermark = Math.max(thread.delivery_watermark, msg.at);
     saveThread(ctx, thread);

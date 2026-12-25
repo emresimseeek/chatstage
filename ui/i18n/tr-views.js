@@ -22,6 +22,7 @@ export const trViews = {
   'ads.since': 'Başlangıç',
   'ads.until': 'Bitiş',
   'ads.advance': 'Saati ilerlet',
+  'ads.advanceNote': 'Yalnızca simulator saati ilerler — application saati değişmez.',
   'ads.advanceHours': '+{h}s',
   'ads.advanced': '+{h} saatlik teslimat simüle edildi.',
   'ads.createCampaign': 'Yeni campaign',

@@ -71,19 +71,20 @@ export function createInspector({ onClose, onSaveSettings, onManualStatus, onSet
     );
     const delayIn = el('input', { type: 'number', min: 0, class: 'input tabular', value: String(s.delivered_after_ms ?? 400) });
 
-    scroll.appendChild(el('div', { class: 'insp-section' },
-      el('div', { class: 'insp-heading' }, t('insp.channelSettings')),
-      el('label', { class: 'field-label' }, t('insp.deliveryMode'), delSel),
-      el('label', { class: 'field-label' }, t('insp.readMode'), readSel),
-      el('label', { class: 'field-label' }, t('insp.delayMs'), delayIn),
-      el('button', {
-        type: 'button', class: 'btn btn-primary btn-sm',
-        onClick: async () => {
-          await onSaveSettings({ delivery: delSel.value, read: readSel.value, delivered_after_ms: Math.max(0, Number(delayIn.value) || 0) });
-          showToast(t('insp.settingsSaved'), 'ok');
-        },
-      }, t('chat.save')),
-    ));
+    const hasDeliveryWebhook = state.channel !== 'instagram';
+    const hasFailedWebhook = state.channel === 'whatsapp';
+    const settingsFields = [el('div', { class: 'insp-heading' }, t('insp.channelSettings'))];
+    if (hasDeliveryWebhook) settingsFields.push(el('label', { class: 'field-label' }, t('insp.deliveryMode'), delSel));
+    settingsFields.push(el('label', { class: 'field-label' }, t('insp.readMode'), readSel));
+    if (hasDeliveryWebhook) settingsFields.push(el('label', { class: 'field-label' }, t('insp.delayMs'), delayIn));
+    settingsFields.push(el('button', {
+      type: 'button', class: 'btn btn-primary btn-sm',
+      onClick: async () => {
+        await onSaveSettings({ delivery: delSel.value, read: readSel.value, delivered_after_ms: Math.max(0, Number(delayIn.value) || 0) });
+        showToast(t('insp.settingsSaved'), 'ok');
+      },
+    }, t('chat.save')));
+    scroll.appendChild(el('div', { class: 'insp-section' }, ...settingsFields));
 
     const msg = state.selectedMessage;
     const manualSec = el('div', { class: 'insp-section' },
@@ -92,19 +93,25 @@ export function createInspector({ onClose, onSaveSettings, onManualStatus, onSet
     if (!msg || msg.direction !== 'out') {
       manualSec.appendChild(el('div', { class: 'muted' }, t('insp.manualHint')));
     } else {
-      const codeIn = el('input', {
-        type: 'number', class: 'input tabular', value: errorCodeDraft,
-        onInput: (ev) => { errorCodeDraft = ev.target.value; },
-      });
-      manualSec.append(
-        el('div', { class: 'status-grid' },
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void onManualStatus(msg, 'sent') }, t('chat.status.sent')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void onManualStatus(msg, 'delivered') }, t('chat.status.delivered')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void onManualStatus(msg, 'read') }, t('chat.status.read')),
-          el('button', { type: 'button', class: 'btn btn-sm btn-danger', onClick: () => void onManualStatus(msg, 'failed', Number(errorCodeDraft) || 131026) }, t('insp.failBtn')),
-        ),
-        el('label', { class: 'field-label' }, t('insp.errorCode'), codeIn),
-      );
+      const buttons = [];
+      if (state.channel === 'whatsapp') {
+        buttons.push(el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void onManualStatus(msg, 'sent') }, t('chat.status.sent')));
+      }
+      if (hasDeliveryWebhook) {
+        buttons.push(el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void onManualStatus(msg, 'delivered') }, t('chat.status.delivered')));
+      }
+      buttons.push(el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void onManualStatus(msg, 'read') }, t('chat.status.read')));
+      if (hasFailedWebhook) {
+        buttons.push(el('button', { type: 'button', class: 'btn btn-sm btn-danger', onClick: () => void onManualStatus(msg, 'failed', Number(errorCodeDraft) || 131026) }, t('insp.failBtn')));
+      }
+      manualSec.appendChild(el('div', { class: 'status-grid' }, ...buttons));
+      if (hasFailedWebhook) {
+        const codeIn = el('input', {
+          type: 'number', class: 'input tabular', value: errorCodeDraft,
+          onInput: (ev) => { errorCodeDraft = ev.target.value; },
+        });
+        manualSec.appendChild(el('label', { class: 'field-label' }, t('insp.errorCode'), codeIn));
+      }
     }
     scroll.appendChild(manualSec);
   }
