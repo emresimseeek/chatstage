@@ -30,6 +30,9 @@ function loadActivityOpen() {
   return true;
 }
 
+const READ_DONE = new Set(['read', 'played', 'failed']);
+const READ_PAUSE_MS = 400;
+
 export function createPhoneView({ onRouteChange, getSimNowMs }) {
   const root = el('div', { class: 'phone-layout', dataset: { step: 'list' } });
   const stage = el('section', { class: 'phone-stage' });
@@ -80,6 +83,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   let deliverySheet = null;
   let mountedOnce = false;
   const inFlightReads = new Set();
+  let readTimer = 0;
 
   const getBiz = () => {
     const list = state.businessesByChannel[state.channel] || [];
@@ -519,6 +523,27 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     } catch { /* ignore */ }
   }
 
+  /** The customer looks at the open chat, so everything that has arrived in it is read: one call for all of it. */
+  function markOpenChatRead() {
+    if (document.hidden || !root.isConnected || !state.businessId || !state.contactId) return;
+    const lastUnreadOut = state.messages.findLast(
+      (m) => m.direction === 'out' && m.type !== 'reaction' && !READ_DONE.has(m.status),
+    );
+    if (!lastUnreadOut) return;
+    const readKey = `${state.channel}:${state.businessId}:${state.contactId}:${lastUnreadOut.id}`;
+    if (inFlightReads.has(readKey)) return;
+    inFlightReads.add(readKey);
+    api.markRead(state.channel, state.businessId, state.contactId, lastUnreadOut.id)
+      .catch(() => {})
+      .finally(() => { inFlightReads.delete(readKey); });
+  }
+
+  /** A short pause: "delivered" goes out first, and several messages in a row are read together. */
+  function markReadSoon() {
+    clearTimeout(readTimer);
+    readTimer = setTimeout(markOpenChatRead, READ_PAUSE_MS);
+  }
+
   async function loadMessages(scrollBottom) {
     if (!state.businessId || !state.contactId) { renderStream(false); return; }
     try {
@@ -527,19 +552,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       state.nextCursor = res?.next || null;
       renderPhoneHeader();
       renderStream(scrollBottom);
-      const unreadOut = state.messages.filter(
-        (m) => m.direction === 'out' && m.type !== 'reaction' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed',
-      );
-      const lastUnreadOut = unreadOut[unreadOut.length - 1];
-      if (lastUnreadOut) {
-        const readKey = `${state.channel}:${state.businessId}:${state.contactId}:${lastUnreadOut.id}`;
-        if (!inFlightReads.has(readKey)) {
-          inFlightReads.add(readKey);
-          api.markRead(state.channel, state.businessId, state.contactId, lastUnreadOut.id)
-            .catch(() => {})
-            .finally(() => { inFlightReads.delete(readKey); });
-        }
-      }
+      markOpenChatRead();
       void refreshWindowFromChats();
       if (state.channel === 'messenger') void refreshMessengerCallState();
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
@@ -592,7 +605,9 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   stream.addEventListener('scroll', () => { if (stream.scrollTop < 48 && state.nextCursor && !state.loadingOlder) void loadOlderMessages(); });
   wireDropZone(frame, dropOverlay, (f) => composer.attachFile(f));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && root.isConnected) void refreshConnectionStatus();
+    if (document.visibilityState !== 'visible' || !root.isConnected) return;
+    void refreshConnectionStatus();
+    markOpenChatRead();
   });
 
   dropOverlay.textContent = t('chat.dropHere');
@@ -637,6 +652,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
           state.newestId = d.id;
           state.messages = upsertMessage(state.messages, d);
           renderStream(true);
+          if (d.direction === 'out' && d.channel === 'instagram') markReadSoon();
         }
         const key = unifiedChatKey({ channel: d.channel, business: { id: d.business }, contact: { id: d.contact } });
         const hit = state.unifiedRows.find((r) => unifiedChatKey(r) === key);
@@ -650,6 +666,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       } else if (ev.type === 'chat.status' && d.channel === state.channel) {
         state.messages = applyStatusEvent(state.messages, d);
         renderStream(false);
+        if (d.status === 'delivered' && state.messages.some((m) => m.id === d.id)) markReadSoon();
         deliverySheet?.update(getDeliverySheetProps());
       } else if (ev.type === 'chat.typing' && d.channel === state.channel && d.business === state.businessId && d.contact === state.contactId && d.by === 'business') {
         state.businessTyping = Boolean(d.on); renderPhoneHeader(); renderStream(false);
