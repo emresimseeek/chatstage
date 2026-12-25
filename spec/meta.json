@@ -1,0 +1,21 @@
+{
+  "version": "v27.0",
+  "openApiVersion": "v23.0",
+  "objectCount": 1231,
+  "edgeCount": 1582,
+  "fieldCount": 9882,
+  "enumCount": 1048,
+  "openApiPathCount": 78,
+  "additions": [
+    "spec/additions/core-edges.json",
+    "spec/additions/whatsapp-business-phone-number.json"
+  ],
+  "sources": [
+    "facebook-business-sdk-codegen/api_specs/specs",
+    "openapi/business-messaging-api_v23.0.yaml"
+  ],
+  "licenses": [
+    "LICENSE-META-SPEC.txt",
+    "LICENSE-META-OPENAPI.txt"
+  ]
+}

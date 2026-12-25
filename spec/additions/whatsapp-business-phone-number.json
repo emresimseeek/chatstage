@@ -1,0 +1,229 @@
+{
+  "note": "Structural additions for WhatsApp Business Phone Number, absent from source 1. Merged by scripts/build-spec.ts.",
+  "sources": [
+    "openapi/business-messaging-api_v23.0.yaml#components/schemas/PhoneNumberInfo",
+    "docs/business-messaging/whatsapp/business-phone-numbers/phone-numbers.md",
+    "docs/business-messaging/whatsapp/reference/whatsapp-business-phone-number/whatsapp-business-account-phone-number-api.md"
+  ],
+  "enums": {
+    "WhatsAppBusinessPhoneNumber_quality_rating": ["GREEN", "YELLOW", "RED", "NA"],
+    "WhatsAppBusinessPhoneNumber_code_verification_status": ["VERIFIED", "UNVERIFIED", "EXPIRED", "NOT_VERIFIED"],
+    "WhatsAppBusinessPhoneNumber_name_status": [
+      "APPROVED",
+      "AVAILABLE_WITHOUT_REVIEW",
+      "DECLINED",
+      "EXPIRED",
+      "PENDING_REVIEW",
+      "NONE"
+    ],
+    "WhatsAppBusinessPhoneNumber_status": [
+      "CONNECTED",
+      "DISCONNECTED",
+      "DELETED",
+      "MIGRATED",
+      "BANNED",
+      "RESTRICTED",
+      "PENDING",
+      "RATE_LIMITED",
+      "FLAGGED"
+    ],
+    "WhatsAppBusinessPhoneNumber_account_mode": ["LIVE", "SANDBOX"],
+    "WhatsAppBusinessPhoneNumber_platform_type": ["CLOUD_API", "ON_PREMISE", "NOT_APPLICABLE"]
+  },
+  "objects": {
+    "WhatsAppBusinessPhoneNumber": {
+      "fields": {
+        "id": "string",
+        "display_phone_number": "string",
+        "verified_name": "string",
+        "quality_rating": "WhatsAppBusinessPhoneNumber_quality_rating",
+        "status": "WhatsAppBusinessPhoneNumber_status",
+        "code_verification_status": "WhatsAppBusinessPhoneNumber_code_verification_status",
+        "name_status": "WhatsAppBusinessPhoneNumber_name_status",
+        "new_display_name": "string",
+        "new_name_status": "WhatsAppBusinessPhoneNumber_name_status",
+        "country_code": "string",
+        "country_dial_code": "string",
+        "unified_cert_status": "string",
+        "account_mode": "WhatsAppBusinessPhoneNumber_account_mode",
+        "host_platform": "string",
+        "platform_type": "WhatsAppBusinessPhoneNumber_platform_type",
+        "messaging_limit_tier": "string",
+        "is_official_business_account": "bool",
+        "is_pin_enabled": "bool",
+        "username": "string",
+        "search_visibility": "string",
+        "last_onboarded_time": "datetime",
+        "throughput": "map",
+        "webhook_configuration": "map",
+        "health_status": "WhatsAppBusinessHealthStatus",
+        "pin": "string"
+      },
+      "apis": [
+        {
+          "method": "POST",
+          "endpoint": "messages",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "recipient_type", "required": false, "type": "string" },
+            { "name": "to", "required": false, "type": "string" },
+            { "name": "type", "required": false, "type": "string" },
+            { "name": "status", "required": false, "type": "string" },
+            { "name": "message_id", "required": false, "type": "string" },
+            { "name": "typing_indicator", "required": false, "type": "map" },
+            { "name": "text", "required": false, "type": "map" },
+            { "name": "image", "required": false, "type": "map" },
+            { "name": "audio", "required": false, "type": "map" },
+            { "name": "video", "required": false, "type": "map" },
+            { "name": "document", "required": false, "type": "map" },
+            { "name": "sticker", "required": false, "type": "map" },
+            { "name": "location", "required": false, "type": "map" },
+            { "name": "contacts", "required": false, "type": "list<Object>" },
+            { "name": "template", "required": false, "type": "map" },
+            { "name": "interactive", "required": false, "type": "map" },
+            { "name": "reaction", "required": false, "type": "map" },
+            { "name": "context", "required": false, "type": "map" }
+          ]
+        },
+        {
+          "method": "POST",
+          "endpoint": "media",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "file", "required": true, "type": "file" },
+            { "name": "type", "required": false, "type": "string" }
+          ]
+        },
+        {
+          "method": "POST",
+          "endpoint": "register",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "pin", "required": true, "type": "string" }
+          ]
+        },
+        {
+          "method": "POST",
+          "endpoint": "deregister",
+          "return": "Object",
+          "params": []
+        },
+        {
+          "method": "POST",
+          "endpoint": "request_code",
+          "return": "Object",
+          "params": [
+            { "name": "code_method", "required": true, "type": "string" },
+            { "name": "language", "required": true, "type": "string" }
+          ]
+        },
+        {
+          "method": "POST",
+          "endpoint": "verify_code",
+          "return": "Object",
+          "params": [
+            { "name": "code", "required": true, "type": "string" }
+          ]
+        },
+        {
+          "method": "GET",
+          "endpoint": "whatsapp_business_profile",
+          "return": "WhatsAppBusinessProfile",
+          "params": []
+        },
+        {
+          "method": "POST",
+          "endpoint": "whatsapp_business_profile",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "about", "required": false, "type": "string" },
+            { "name": "address", "required": false, "type": "string" },
+            { "name": "description", "required": false, "type": "string" },
+            { "name": "email", "required": false, "type": "string" },
+            { "name": "profile_picture_handle", "required": false, "type": "string" },
+            { "name": "vertical", "required": false, "type": "string" },
+            { "name": "websites", "required": false, "type": "list<string>" }
+          ]
+        },
+        {
+          "method": "GET",
+          "endpoint": "settings",
+          "return": "Object",
+          "params": []
+        },
+        {
+          "method": "POST",
+          "endpoint": "settings",
+          "return": "Object",
+          "params": [
+            { "name": "calling", "required": false, "type": "map" },
+            { "name": "storage_configuration", "required": false, "type": "map" }
+          ]
+        },
+        {
+          "method": "POST",
+          "endpoint": "calls",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "action", "required": true, "type": "string" },
+            { "name": "to", "required": false, "type": "string" },
+            { "name": "call_id", "required": false, "type": "string" },
+            { "name": "session", "required": false, "type": "map" },
+            { "name": "biz_opaque_callback_data", "required": false, "type": "string" }
+          ]
+        },
+        {
+          "method": "GET",
+          "endpoint": "call_permissions",
+          "return": "Object",
+          "params": [
+            { "name": "user_wa_id", "required": true, "type": "string" }
+          ]
+        },
+        {
+          "method": "GET",
+          "endpoint": "block_users",
+          "return": "Object",
+          "params": []
+        },
+        {
+          "method": "POST",
+          "endpoint": "block_users",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "block_users", "required": true, "type": "list<Object>" }
+          ]
+        },
+        {
+          "method": "DELETE",
+          "endpoint": "block_users",
+          "return": "Object",
+          "params": [
+            { "name": "messaging_product", "required": true, "type": "string" },
+            { "name": "block_users", "required": true, "type": "list<Object>" }
+          ]
+        }
+      ]
+    },
+    "WhatsAppBusinessAccount": {
+      "fields": {},
+      "apis": [
+        {
+          "method": "GET",
+          "endpoint": "phone_numbers",
+          "return": "WhatsAppBusinessPhoneNumber",
+          "params": [
+            { "name": "filtering", "required": false, "type": "string" },
+            { "name": "sort", "required": false, "type": "string" }
+          ]
+        }
+      ]
+    }
+  }
+}

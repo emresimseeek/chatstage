@@ -1,0 +1,1223 @@
+[
+  {
+    "path": "/{Version}/{Application-ID}/connected_client_businesses",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Application-ID",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getConnectedClientBusinesses"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Application-ID}/whatsapp_business_solution",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Application-ID"
+        ],
+        "operationId": "createWhatsAppBusinessSolution"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Application-ID}/whatsapp_business_solutions",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Application-ID",
+          "role",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getApplicationWhatsAppBusinessSolutions"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/add_phone_numbers",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Business-ID"
+        ],
+        "operationId": "addPhoneNumbers"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "fields"
+        ],
+        "operationId": "getBusinessPortfolioSpecificFields"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/preverified_numbers",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Business-ID",
+          "fields",
+          "limit",
+          "after",
+          "before",
+          "verification_status",
+          "availability_status",
+          "country_code"
+        ],
+        "operationId": "getPreVerifiedPhoneNumbers"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/client_whatsapp_business_accounts",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Business-ID",
+          "fields",
+          "business_type",
+          "limit",
+          "after",
+          "before",
+          "find"
+        ],
+        "operationId": "getClientWhatsAppBusinessAccounts"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/onboard_partners_to_mm_lite",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Business-ID",
+          "solution_id"
+        ],
+        "operationId": "onboardPartnersToMMLite"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/owned_whatsapp_business_accounts",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Business-ID",
+          "business_type",
+          "after",
+          "first",
+          "before",
+          "last",
+          "find"
+        ],
+        "operationId": "getOwnedWhatsAppBusinessAccounts"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/share_preverified_numbers",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Business-ID"
+        ],
+        "operationId": "sharePreVerifiedPhoneNumber"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/block_users",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "getBlockedUsers"
+      },
+      "POST": {
+        "params": [],
+        "operationId": "blockUserS"
+      },
+      "DELETE": {
+        "params": [],
+        "operationId": "unblockUserS"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/call_permissions",
+    "methods": {
+      "GET": {
+        "params": [
+          "user_wa_id"
+        ],
+        "operationId": "checkCallPermissions"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/calls",
+    "methods": {
+      "POST": {
+        "params": [],
+        "operationId": "manageCalls"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/groups",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "createGroup"
+      },
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getActiveGroups"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/marketing_messages",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "sendMarketingMessage"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/media",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "uploadImage"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/messages",
+    "methods": {
+      "POST": {
+        "params": [],
+        "operationId": "sendMessage"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/message_qrdls",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "fields",
+          "code",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "listAllQrCodes"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "createOrUpdateQrCode"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/message_qrdls/{QR-Code-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "QR-Code-ID",
+          "fields"
+        ],
+        "operationId": "getIndividualQrCode"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "QR-Code-ID"
+        ],
+        "operationId": "deleteIndividualQrCode"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/messages_encrypted",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "sendEncryptedMessage"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/official_business_account",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "fields"
+        ],
+        "operationId": "getOfficialBusinessAccountStatus"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "GraphWhatsAppBusinessAccountToNumberCurrentStatusOfficialBusinessAccountPost"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "fields"
+        ],
+        "operationId": "getPhoneNumberById"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "updatePhoneNumberStatus"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/deregister",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "deregisterPhoneNumber"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/message_history",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "message_id",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getMessageHistory"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/register",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "registerWhatsAppBusinessPhoneNumber"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/request_code",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "requestVerificationCode"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/settings",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "include_sip_credentials"
+        ],
+        "operationId": "getPhoneNumberSettings"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "updatePhoneNumberSettings"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/verify_code",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "verifyPhoneNumberCode"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/whatsapp_business_encryption",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "fields"
+        ],
+        "operationId": "getBusinessEncryptionPublicKey"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "setBusinessEncryptionPublicKey"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/whatsapp_business_profile",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "fields"
+        ],
+        "operationId": "getWhatsAppBusinessProfile"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "updateWhatsAppBusinessProfileInformation"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/whatsapp_commerce_settings",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "getCommerceSettings"
+      },
+      "POST": {
+        "params": [
+          "is_cart_enabled",
+          "is_catalog_visible"
+        ],
+        "operationId": "setOrUpdateCommerceSettings"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/business_compliance_info",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Phone-Number-ID",
+          "fields"
+        ],
+        "operationId": "getBusinessComplianceInfo"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "updateBusinessComplianceInfo"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{group_id}/invite_link",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "createGroupInviteLink"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "deleteGroupInviteLink"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{group_id}/join_requests",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "getJoinRequests"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "approveJoinRequests"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "rejectJoinRequests"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{group_id}/participants",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "addGroupParticipants"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "removeGroupParticipants"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{group_id}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "group_id",
+          "fields"
+        ],
+        "operationId": "getGroupInfo"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "deleteGroup"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "group_id"
+        ],
+        "operationId": "updateGroupSettings"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Media-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "phone_number_id"
+        ],
+        "operationId": "retrieveMediaUrl"
+      },
+      "DELETE": {
+        "params": [
+          "phone_number_id"
+        ],
+        "operationId": "deleteMedia"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Media-URL}",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "downloadMedia"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Message-History-ID}/events",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Message-History-ID",
+          "status_filter",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getMessageHistoryEvents"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Migration-Intent-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Migration-Intent-ID",
+          "fields"
+        ],
+        "operationId": "getMigrationIntentDetails"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Pre-Verified-Phone-Number-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Pre-Verified-Phone-Number-ID",
+          "fields"
+        ],
+        "operationId": "getPreVerifiedPhoneNumberDetails"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "Pre-Verified-Phone-Number-ID"
+        ],
+        "operationId": "deletePreVerifiedPhoneNumber"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Pre-Verified-Phone-Number-ID}/partners",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Pre-Verified-Phone-Number-ID",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getPreVerifiedPhoneNumberPartners"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Pre-Verified-Phone-Number-ID}/request_code",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Pre-Verified-Phone-Number-ID"
+        ],
+        "operationId": "requestPreVerifiedPhoneNumberCode"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Pre-Verified-Phone-Number-ID}/verify_code",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Pre-Verified-Phone-Number-ID"
+        ],
+        "operationId": "verifyPreVerifiedPhoneNumberCode"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}/access_token",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Solution-ID",
+          "business_id"
+        ],
+        "operationId": "getSolutionAccessToken"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}/accept_deactivation_request",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Solution-ID",
+          "fields"
+        ],
+        "operationId": "acceptWhatsAppBusinessSolutionDeactivationRequest"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}/accept",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Solution-ID"
+        ],
+        "operationId": "acceptWhatsAppBusinessSolution"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "Solution-ID",
+          "fields"
+        ],
+        "operationId": "getSolutionDetails"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}/reject_deactivation_request",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Solution-ID",
+          "fields"
+        ],
+        "operationId": "rejectSolutionDeactivationRequest"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}/reject",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Solution-ID"
+        ],
+        "operationId": "rejectSolutionRequest"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Solution-ID}/send_deactivation_request",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Solution-ID"
+        ],
+        "operationId": "sendSolutionDeactivationRequest"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{User-ID}/assigned_whatsapp_business_accounts",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "User-ID",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getAssignedWhatsAppBusinessAccounts"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WhatsApp-Account-Number-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WhatsApp-Account-Number-ID",
+          "fields"
+        ],
+        "operationId": "getWhatsAppAccountNumberDetails"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WhatsApp-Business-Account-ID}/assigned_users",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WhatsApp-Business-Account-ID",
+          "business",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getAssignedUsers"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "WhatsApp-Business-Account-ID"
+        ],
+        "operationId": "addAssignedUser"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "WhatsApp-Business-Account-ID"
+        ],
+        "operationId": "removeAssignedUser"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Phone-Number-ID}/conversational_automation",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "Phone-Number-ID"
+        ],
+        "operationId": "configureConversationalAutomation"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Business-ID}/extendedcredits",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "getCreditLines"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/flows",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "listFlows"
+      },
+      "POST": {
+        "params": [],
+        "operationId": "createFlow"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/migrate_flows",
+    "methods": {
+      "POST": {
+        "params": [],
+        "operationId": "migrateFlows"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Flow-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "fields",
+          "date_format"
+        ],
+        "operationId": "getFlow"
+      },
+      "POST": {
+        "params": [],
+        "operationId": "updateFlowMetadata"
+      },
+      "DELETE": {
+        "params": [],
+        "operationId": "deleteFlow"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Flow-ID}/assets",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "listAssetsGetFlowJsonUrl"
+      },
+      "POST": {
+        "params": [],
+        "operationId": "updateFlowJson"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Flow-ID}/publish",
+    "methods": {
+      "POST": {
+        "params": [],
+        "operationId": "publishFlow"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{Flow-ID}/deprecate",
+    "methods": {
+      "POST": {
+        "params": [],
+        "operationId": "deprecateFlow"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/in_progress_onbehalf_request",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getInProgressOnBehalfRequests"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{OBO-Mobility-Intent-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "OBO-Mobility-Intent-ID",
+          "fields"
+        ],
+        "operationId": "getOBOMobilityIntent"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/obo_mobility_intent",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "createOBOMobilityIntent"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/phone_numbers",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields",
+          "filtering",
+          "sort",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getWhatsAppBusinessAccountPhoneNumbers"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "createWhatsAppBusinessAccountPhoneNumber"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/schedules",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields",
+          "filtering",
+          "sort",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "getWhatsAppBusinessAccountSchedules"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "createWhatsAppBusinessAccountSchedule"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/set_obo_mobility_intent",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "setOBOMobilityIntent"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/set_solution_migration_intent",
+    "methods": {
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "setSolutionMigrationIntent"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/solutions",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields",
+          "limit",
+          "after",
+          "before"
+        ],
+        "operationId": "listWabaSolutions"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/subscribed_apps",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields"
+        ],
+        "operationId": "getAllSubscriptionsForAWaba"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "subscribeToWabaWebhooks"
+      },
+      "DELETE": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "unsubscribeFromWabaWebhooks"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{TEMPLATE_ID}",
+    "methods": {
+      "GET": {
+        "params": [],
+        "operationId": "getTemplateByIdDefaultFields"
+      },
+      "POST": {
+        "params": [],
+        "operationId": "editTemplate"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/message_templates",
+    "methods": {
+      "GET": {
+        "params": [
+          "name"
+        ],
+        "operationId": "getTemplateByNameDefaultFields"
+      },
+      "POST": {
+        "params": [],
+        "operationId": "createAuthenticationTemplateWOtpCopyCodeButton"
+      },
+      "DELETE": {
+        "params": [
+          "name",
+          "hsm_id"
+        ],
+        "operationId": "deleteTemplateByName"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}/activities",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields",
+          "limit",
+          "after",
+          "before",
+          "since",
+          "until",
+          "activity_type"
+        ],
+        "operationId": "getWhatsAppBusinessAccountActivities"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-ID",
+          "fields"
+        ],
+        "operationId": "getWhatsAppBusinessAccountDetails"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "WABA-ID"
+        ],
+        "operationId": "updateWhatsAppBusinessAccount"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WABA-Bot-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WABA-Bot-ID",
+          "fields"
+        ],
+        "operationId": "getWhatsAppBusinessBotDetails"
+      }
+    }
+  },
+  {
+    "path": "/{Version}/{WhatsApp-Business-Profile-ID}",
+    "methods": {
+      "GET": {
+        "params": [
+          "Version",
+          "WhatsApp-Business-Profile-ID",
+          "fields"
+        ],
+        "operationId": "getWhatsAppBusinessProfileDetails"
+      },
+      "POST": {
+        "params": [
+          "Version",
+          "WhatsApp-Business-Profile-ID"
+        ],
+        "operationId": "updateWhatsAppBusinessProfile"
+      }
+    }
+  },
+  {
+    "path": "/whatsapp/webhooks",
+    "methods": {
+      "POST": {
+        "params": []
+      }
+    }
+  }
+]

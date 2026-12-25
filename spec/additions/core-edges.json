@@ -1,0 +1,75 @@
+{
+  "note": "Helper object definitions referenced by edges in source 1 where the target JSON file is absent.",
+  "sources": [
+    "docs/business-messaging/whatsapp/webhooks/create-webhook-endpoint.md",
+    "docs/business-messaging/whatsapp/reference/whatsapp-business-phone-number/media-upload-api.md"
+  ],
+  "enums": {},
+  "objects": {
+    "WhatsAppMedia": {
+      "fields": {
+        "id": "string",
+        "url": "string",
+        "mime_type": "string",
+        "sha256": "string",
+        "file_size": "unsigned int",
+        "messaging_product": "string"
+      },
+      "apis": []
+    },
+    "ApplicationSubscriptions": {
+      "fields": {
+        "object": "string",
+        "callback_url": "string",
+        "active": "bool",
+        "fields": "list<Object>"
+      },
+      "apis": []
+    },
+    "WhatsAppApplication": {
+      "fields": {
+        "whatsapp_business_api_data": "map",
+        "override_callback_uri": "string"
+      },
+      "apis": []
+    },
+    "WhatsAppBusinessHSM": {
+      "fields": {
+        "id": "string",
+        "name": "string",
+        "status": "string",
+        "category": "string",
+        "language": "string",
+        "components": "list<Object>",
+        "parameter_format": "string",
+        "quality_score": "map",
+        "rejected_reason": "string",
+        "sub_category": "string",
+        "library_template_name": "string"
+      },
+      "apis": []
+    },
+    "WhatsAppBusinessAccount": {
+      "fields": {},
+      "apis": [
+        {
+          "method": "GET",
+          "endpoint": "message_templates",
+          "return": "WhatsAppBusinessHSM",
+          "params": [
+            { "name": "category", "required": false, "type": "string" },
+            { "name": "content", "required": false, "type": "string" },
+            { "name": "language", "required": false, "type": "string" },
+            { "name": "name", "required": false, "type": "string" },
+            { "name": "name_or_content", "required": false, "type": "string" },
+            { "name": "quality_score", "required": false, "type": "string" },
+            { "name": "since", "required": false, "type": "datetime" },
+            { "name": "source", "required": false, "type": "string" },
+            { "name": "status", "required": false, "type": "string" },
+            { "name": "until", "required": false, "type": "datetime" }
+          ]
+        }
+      ]
+    }
+  }
+}
