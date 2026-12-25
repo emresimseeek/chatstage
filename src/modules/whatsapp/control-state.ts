@@ -44,6 +44,8 @@ export async function handlePhoneStateControl(
       status: 200,
       body: {
         ...phone.fields,
+        allowed_recipients_enabled: phone.fields.allowed_recipients_enabled === true,
+        allowed_recipients: Array.isArray(phone.fields.allowed_recipients) ? phone.fields.allowed_recipients : [],
         health_state: typeof phone.fields.health_state === 'string' ? phone.fields.health_state : 'ok',
         health_status: computeHealthStatus(ctx, phone, 'PHONE_NUMBER'),
       },
@@ -52,6 +54,20 @@ export async function handlePhoneStateControl(
   const patch: Record<string, unknown> = {};
   for (const k of ['status', 'quality_rating', 'code_verification_status', 'name_status', 'messaging_limit_tier']) {
     if (ctx.req.params[k] !== undefined) patch[k] = ctx.req.params[k];
+  }
+  if (ctx.req.params.allowed_recipients_enabled !== undefined) {
+    if (typeof ctx.req.params.allowed_recipients_enabled !== 'boolean') {
+      return controlError(400, 'invalid_params', 'allowed_recipients_enabled must be a boolean');
+    }
+    patch.allowed_recipients_enabled = ctx.req.params.allowed_recipients_enabled;
+  }
+  if (ctx.req.params.allowed_recipients !== undefined) {
+    if (!Array.isArray(ctx.req.params.allowed_recipients)) {
+      return controlError(400, 'invalid_params', 'allowed_recipients must be an array of phone numbers');
+    }
+    patch.allowed_recipients = ctx.req.params.allowed_recipients
+      .map((entry) => normalizeDigits(String(entry)))
+      .filter(Boolean);
   }
   if (typeof ctx.req.params.health_state === 'string') {
     const hs = ctx.req.params.health_state.trim().toLowerCase();
@@ -74,6 +90,8 @@ export async function handlePhoneStateControl(
     status: 200,
     body: {
       ...updated.fields,
+      allowed_recipients_enabled: updated.fields.allowed_recipients_enabled === true,
+      allowed_recipients: Array.isArray(updated.fields.allowed_recipients) ? updated.fields.allowed_recipients : [],
       health_state: typeof updated.fields.health_state === 'string' ? updated.fields.health_state : 'ok',
       health_status: computeHealthStatus(ctx, updated, 'PHONE_NUMBER'),
     },

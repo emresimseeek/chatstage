@@ -7,11 +7,12 @@
 // docs: business-messaging/whatsapp/qr-codes.md
 // docs: business-messaging/whatsapp/support/health-status.md
 // docs: business-messaging/whatsapp/flows/guides/flowsapi.md
-import { missingParameter, unknownObject } from '../../core/errors.ts';
+import { invalidEnum, missingParameter, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waGraphError, waParamError } from './errors.ts';
+import { validateBlockUsersSchema } from './schema.ts';
 import {
   PHONE_DEFAULT_FIELDS,
   computeHealthStatus,
@@ -41,6 +42,19 @@ import { dispatchAccountWebhook } from './webhooks.ts';
 
 const SEVENTY_TWO_HOURS_MS = 72 * 60 * 60 * 1000;
 const PIN_RE = /^\d{6}$/;
+const CODE_METHODS = ['SMS', 'VOICE', 'IVR'] as const;
+// Exact order observed on the real API (December 2026).
+const PROFILE_VERTICALS = [
+  'OTHER', 'AUTO', 'BEAUTY', 'APPAREL', 'EDU', 'ENTERTAIN', 'EVENT_PLAN', 'FINANCE',
+  'GROCERY', 'GOVT', 'HOTEL', 'HEALTH', 'NONPROFIT', 'PROF_SERVICES', 'RETAIL', 'TRAVEL',
+  'RESTAURANT', 'ALCOHOL', 'ONLINE_GAMBLING', 'PHYSICAL_GAMBLING', 'OTC_DRUGS', 'MATRIMONY_SERVICE',
+] as const;
+// Exact order observed on the real API (December 2026).
+const FLOW_CATEGORIES = [
+  'SIGN_UP', 'SIGN_IN', 'APPOINTMENT_BOOKING', 'LEAD_GENERATION', 'SHOPPING',
+  'CONTACT_US', 'CUSTOMER_SUPPORT', 'SURVEY', 'OTHER',
+] as const;
+const QR_IMAGE_FORMATS = ['PNG', 'SVG'] as const;
 
 function requirePhone(ctx: RequestContext, phoneId: string): GraphObject {
   const phone = ctx.store.getObject(phoneId);
@@ -112,8 +126,15 @@ export function handleListPhoneNumbers(ctx: RequestContext, pathParams: Record<s
 
 export async function handleRegisterPhone(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
+  if (ctx.req.params.messaging_product === undefined || ctx.req.params.messaging_product === null || ctx.req.params.messaging_product === '') {
+    throw missingParameter('messaging_product');
+  }
   if (ctx.req.params.messaging_product !== 'whatsapp') throw waParamError("messaging_product must be 'whatsapp'.");
-  const pin = typeof ctx.req.params.pin === 'string' ? ctx.req.params.pin.trim() : '';
+  const rawPin = ctx.req.params.pin;
+  if (rawPin === undefined || rawPin === null || String(rawPin).trim() === '') {
+    throw missingParameter('pin');
+  }
+  const pin = String(rawPin).trim();
   if (!PIN_RE.test(pin)) throw waParamError('pin must be a 6-digit numeric string.');
   const now = ctx.clock.nowMs();
   const attempts = (Array.isArray(phone.fields.register_attempts) ? (phone.fields.register_attempts as number[]) : []).filter((t) => now - t < SEVENTY_TWO_HOURS_MS);
@@ -138,20 +159,30 @@ export function handleDeregisterPhone(ctx: RequestContext, pathParams: Record<st
 
 export function handleRequestCode(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
-  if (phone.fields.code_verification_status === 'VERIFIED') throw waGraphError(136024);
-  const method = String(ctx.req.params.code_method ?? '').toUpperCase();
-  const language = String(ctx.req.params.language ?? '');
-  if (method !== 'SMS' && method !== 'VOICE') throw waParamError("code_method must be 'SMS' or 'VOICE'.");
+  const rawMethod = ctx.req.params.code_method;
+  if (rawMethod === undefined || rawMethod === null || String(rawMethod).trim() === '') {
+    throw missingParameter('code_method');
+  }
+  const method = String(rawMethod).trim();
+  if (!CODE_METHODS.includes(method.toUpperCase() as (typeof CODE_METHODS)[number])) {
+    throw invalidEnum('code_method', method, CODE_METHODS);
+  }
+  const language = String(ctx.req.params.language ?? '').trim();
   if (!language) throw missingParameter('language');
+  if (phone.fields.code_verification_status === 'VERIFIED') throw waGraphError(136024);
   updatePhoneFields(ctx, phone, { verification_code: '123456' });
   return { status: 200, body: { success: true } };
 }
 
 export function handleVerifyCode(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
-  const code = String(ctx.req.params.code ?? '').trim();
+  const rawCode = ctx.req.params.code;
+  if (rawCode === undefined || rawCode === null || String(rawCode).trim() === '') {
+    throw missingParameter('code');
+  }
+  const code = String(rawCode).trim();
   const expected = String(phone.fields.verification_code ?? '123456');
-  if (!code || code !== expected) throw waParamError('Verification code is invalid.');
+  if (code !== expected) throw waParamError('Verification code is invalid.');
   updatePhoneFields(ctx, phone, { code_verification_status: 'VERIFIED' });
   return { status: 200, body: { success: true } };
 }
@@ -163,18 +194,27 @@ export function handleBusinessProfile(ctx: RequestContext, pathParams: Record<st
     : { vertical: 'RETAIL' });
   if (ctx.req.method === 'GET') {
     const selections = parseFields(ctx.req.query.get('fields') ?? undefined);
-    const keys = selections.length > 0 ? selections.map((s) => s.name) : Object.keys(current);
     const out: Record<string, unknown> = { messaging_product: 'whatsapp' };
-    for (const k of keys) {
-      if (k === 'messaging_product') continue;
-      const val = current[k];
+    // Real API returns only messaging_product when ?fields= is omitted.
+    for (const sel of selections) {
+      if (sel.name === 'messaging_product') continue;
+      const val = current[sel.name];
       if (val === undefined || val === null || val === '') continue;
       if (Array.isArray(val) && val.length === 0) continue;
-      out[k] = val;
+      out[sel.name] = val;
     }
     return { status: 200, body: { data: [out] } };
   }
+  if (ctx.req.params.messaging_product === undefined || ctx.req.params.messaging_product === null || ctx.req.params.messaging_product === '') {
+    throw missingParameter('messaging_product');
+  }
   if (ctx.req.params.messaging_product !== 'whatsapp') throw waParamError("messaging_product must be 'whatsapp'.");
+  if (ctx.req.params.vertical !== undefined && ctx.req.params.vertical !== null && ctx.req.params.vertical !== '') {
+    const vertical = String(ctx.req.params.vertical);
+    if (!PROFILE_VERTICALS.includes(vertical as (typeof PROFILE_VERTICALS)[number])) {
+      throw invalidEnum('vertical', vertical, PROFILE_VERTICALS);
+    }
+  }
   if (typeof ctx.req.params.address === 'string' && ctx.req.params.address.length > 256) {
     throw waParamError('address exceeds 256 characters.');
   }
@@ -251,9 +291,7 @@ export function handleBlockUsers(ctx: RequestContext, pathParams: Record<string,
     const paging = parsePagingParams(ctx.req.query, ctx.req.params);
     return { status: 200, body: paginate(data, paging) };
   }
-  if (ctx.req.params.messaging_product !== 'whatsapp') throw waParamError("messaging_product must be 'whatsapp'.");
-  const entries = Array.isArray(ctx.req.params.block_users) ? (ctx.req.params.block_users as Array<Record<string, unknown>>) : [];
-  if (entries.length === 0 || entries.length > 1000) throw waParamError('block_users must have 1 to 1000 entries.');
+  const entries = validateBlockUsersSchema(ctx.req.params);
   const ownDigits = normalizeDigits(String(phone.fields.display_phone_number ?? ''));
   const addedOrRemoved: Array<Record<string, unknown>> = [];
   const failed: Array<Record<string, unknown>> = [];
@@ -310,8 +348,18 @@ export function handleQrCodes(ctx: RequestContext, pathParams: Record<string, st
     return { status: 200, body: { data: filtered.map((q) => ({ code: q.code, prefilled_message: q.prefilled_message, deep_link_url: q.deep_link_url, ...(q.qr_image_url ? { qr_image_url: q.qr_image_url } : {}) })) } };
   }
   const existingCode = typeof ctx.req.params.code === 'string' ? ctx.req.params.code.trim() : '';
-  const prefilled = typeof ctx.req.params.prefilled_message === 'string' ? ctx.req.params.prefilled_message : '';
+  const rawPrefilled = ctx.req.params.prefilled_message;
+  if (rawPrefilled === undefined || rawPrefilled === null || String(rawPrefilled) === '') {
+    throw missingParameter('prefilled_message');
+  }
+  const prefilled = String(rawPrefilled);
   if (prefilled.length > 140) throw waParamError('prefilled_message exceeds 140 characters.');
+  if (ctx.req.params.generate_qr_image !== undefined && ctx.req.params.generate_qr_image !== null && ctx.req.params.generate_qr_image !== '') {
+    const rawFmt = String(ctx.req.params.generate_qr_image);
+    if (!QR_IMAGE_FORMATS.includes(rawFmt as (typeof QR_IMAGE_FORMATS)[number])) {
+      throw invalidEnum('generate_qr_image', rawFmt, QR_IMAGE_FORMATS);
+    }
+  }
   if (existingCode) {
     const found = listQrCodes(ctx, phone.id).find((q) => q.code === existingCode);
     if (!found) throw unknownObject(existingCode);
@@ -340,9 +388,19 @@ export function handleWabaFlows(ctx: RequestContext, pathParams: Record<string, 
     return { status: 200, body: { data } };
   }
   const name = typeof ctx.req.params.name === 'string' ? ctx.req.params.name.trim() : '';
-  const categories = Array.isArray(ctx.req.params.categories) ? (ctx.req.params.categories as string[]) : [];
   if (!name) throw missingParameter('name');
-  if (categories.length === 0) throw missingParameter('categories');
+  let rawCats: unknown = ctx.req.params.categories;
+  if (typeof rawCats === 'string' && rawCats.trim().startsWith('[')) {
+    try { rawCats = JSON.parse(rawCats); } catch { /* validated below */ }
+  }
+  if (!Array.isArray(rawCats) || rawCats.length === 0) throw missingParameter('categories');
+  const categories = rawCats.map((entry, idx) => {
+    const cat = String(entry);
+    if (!FLOW_CATEGORIES.includes(cat as (typeof FLOW_CATEGORIES)[number])) {
+      throw invalidEnum(`categories[${idx}]`, cat, FLOW_CATEGORIES);
+    }
+    return cat;
+  });
   const flowJson = typeof ctx.req.params.flow_json === 'string' ? ctx.req.params.flow_json : undefined;
   const errors: Array<Record<string, unknown>> = [];
   if (flowJson) {

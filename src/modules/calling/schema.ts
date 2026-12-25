@@ -72,6 +72,14 @@ function checkUnexpectedKeys(params: Record<string, unknown>): void {
   }
 }
 
+export function formatCallSchemaEnum(field: string, expectedValues: readonly (string | null)[], got: unknown): string {
+  return formatEnum(field, JSON.stringify(expectedValues), got);
+}
+
+export function callSchemaEnumError(field: string, expectedValues: readonly (string | null)[], got: unknown): GraphError {
+  return callSchemaError(formatCallSchemaEnum(field, expectedValues, got));
+}
+
 export function validateCallRequestBody(params: Record<string, unknown>): string {
   const rootTarget = 'main request body(JSON root)';
   if (!Object.hasOwn(params, 'messaging_product') || params.messaging_product === undefined) {

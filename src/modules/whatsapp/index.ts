@@ -4,6 +4,13 @@ import { unknownObject } from '../../core/errors.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
 import { waParamError } from './errors.ts';
+import {
+  computeConversationAnalytics,
+  computePricingAnalytics,
+  computeTemplateAnalytics,
+  computeWabaAnalytics,
+  handleWabaAnalyticsEdge,
+} from './analytics.ts';
 import { buildWhatsappControlRoutes } from './control.ts';
 import { seedWhatsapp } from './seed.ts';
 import {
@@ -78,6 +85,9 @@ const whatsappModule: SimModule = {
     { method: 'DELETE', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleDeleteTemplates },
     // Phone numbers & account
     { method: 'GET', pattern: '/:wabaId/phone_numbers', coverage: ['WhatsAppBusinessAccount/phone_numbers'], handler: handleListPhoneNumbers },
+    { method: 'GET', pattern: '/:wabaId/conversation_analytics', match: (ctx, p) => nodeType(ctx, p.wabaId ?? '') === TYPE_WABA, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'conversation_analytics') },
+    { method: 'GET', pattern: '/:wabaId/pricing_analytics', match: (ctx, p) => nodeType(ctx, p.wabaId ?? '') === TYPE_WABA, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'pricing_analytics') },
+    { method: 'GET', pattern: '/:wabaId/template_analytics', match: (ctx, p) => nodeType(ctx, p.wabaId ?? '') === TYPE_WABA, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'template_analytics') },
     { method: 'POST', pattern: '/:phoneId/register', coverage: ['WhatsAppBusinessPhoneNumber/register'], handler: handleRegisterPhone },
     { method: 'POST', pattern: '/:phoneId/deregister', coverage: ['WhatsAppBusinessPhoneNumber/deregister'], handler: handleDeregisterPhone },
     { method: 'POST', pattern: '/:phoneId/request_code', coverage: ['WhatsAppBusinessPhoneNumber/request_code'], handler: handleRequestCode },
@@ -128,6 +138,10 @@ const whatsappModule: SimModule = {
         account_review_status: (_ctx, obj) => computeWabaReviewStatus(obj),
         business_verification_status: (ctx, obj) => computeWabaVerificationStatus(ctx, obj),
         ownership_type: (_ctx, obj) => computeWabaOwnershipType(obj),
+        analytics: (ctx, obj) => computeWabaAnalytics(ctx, obj),
+        conversation_analytics: (ctx, obj) => computeConversationAnalytics(ctx, obj),
+        pricing_analytics: (ctx, obj) => computePricingAnalytics(ctx, obj),
+        template_analytics: (ctx, obj) => computeTemplateAnalytics(ctx, obj),
       },
     },
     [TYPE_TEMPLATE]: {

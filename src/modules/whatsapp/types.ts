@@ -113,6 +113,7 @@ export interface WaMessageRecord {
     caption?: string;
     voice?: boolean;
     animated?: boolean;
+    source_link?: string;
   };
   location?: {
     latitude: number;

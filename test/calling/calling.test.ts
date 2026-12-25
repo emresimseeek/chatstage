@@ -354,6 +354,26 @@ describe('Calling API lifecycle and state machine', () => {
       });
       assert.equal(badAction.status, 400);
       assert.match((badAction.json.error as { message: string }).message, /constraint 'enum' for the JSON field 'action'/);
+
+      const emptySettings = await h.req('POST', `/${SEED_IDS.phoneId}/settings`, {});
+      assert.equal(emptySettings.status, 400);
+      assert.equal((emptySettings.json.error as { message: string }).message, '(#100) One feature setting must be specified');
+
+      const badStatusEnum = await h.req('POST', `/${SEED_IDS.phoneId}/settings`, { calling: { status: 'NOPE' } });
+      assert.equal(badStatusEnum.status, 400);
+      assert.match((badStatusEnum.json.error as { message: string }).message, /calling\.status.*expected : '\["ENABLED","DISABLED",null\]'/);
+
+      const phone = h.sim.context.store.getObject(SEED_IDS.phoneId)!;
+      h.sim.context.store.putObject({
+        ...phone,
+        fields: { ...phone.fields, status: 'CONNECTED', allowed_recipients_enabled: true, allowed_recipients: ['15550100101'] },
+      });
+      await h.enableCalling();
+      const callBlocked = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
+        messaging_product: 'whatsapp', to: '15550999999', action: 'connect',
+      });
+      assert.equal(callBlocked.status, 400);
+      assert.equal((callBlocked.json.error as { code: number }).code, 131030);
     } finally {
       await h.close();
     }

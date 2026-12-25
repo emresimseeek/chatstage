@@ -25,6 +25,7 @@ import {
   callingError,
   callingNotEnabledError,
   isNonEmptyString,
+  normalizeDigits,
   toPublicCall,
   type CallMediaFeature,
   type StoredCall,
@@ -169,12 +170,29 @@ function requireCallForPhone(ctx: SimContext, phoneId: string, callIdRaw: unknow
   return call;
 }
 
+function isCallRecipientAllowed(phone: GraphObject, recipient: string): boolean {
+  if (phone.fields.allowed_recipients_enabled !== true) return true;
+  const list = Array.isArray(phone.fields.allowed_recipients) ? phone.fields.allowed_recipients : [];
+  const digits = normalizeDigits(recipient);
+  const allowedDigits = new Set(list.map((entry) => normalizeDigits(String(entry))).filter(Boolean));
+  const allowedExact = new Set(list.map((entry) => String(entry).trim()).filter(Boolean));
+  return allowedExact.has(recipient.trim()) || (digits.length > 0 && allowedDigits.has(digits));
+}
+
 async function handleConnectAction(ctx: RequestContext, phone: GraphObject): Promise<OutgoingResponse> {
   ensurePhoneCallable(ctx, phone, 'out');
   const toRaw = isNonEmptyString(ctx.req.params.to) ? ctx.req.params.to : undefined;
   const recipientRaw = isNonEmptyString(ctx.req.params.recipient) ? ctx.req.params.recipient : undefined;
   if (!toRaw && !recipientRaw) throw missingParameter('to');
   const contact = resolveContactKey(ctx, toRaw, recipientRaw);
+  if (!isCallRecipientAllowed(phone, toRaw ?? recipientRaw ?? contact)) {
+    throw callingError(
+      400,
+      131030,
+      '(#131030) Recipient phone number not in allowed list',
+      'Recipient phone number not in allowed list: Add recipient phone number to recipient list and try again.',
+    );
+  }
 
   const active = activeCallsForPhone(ctx, phone.id);
   if (active.length >= MAX_CONCURRENT_CALLS) {

@@ -306,6 +306,21 @@ export function isContactBlocked(phone: GraphObject, contact: WaContactRecord): 
   );
 }
 
+/** Per-number allowed-recipients check for test/sandbox numbers (off by default). */
+export function isRecipientAllowed(phone: GraphObject, recipient: string, waId?: string): boolean {
+  if (phone.fields.allowed_recipients_enabled !== true) {
+    return true;
+  }
+  const rawList = Array.isArray(phone.fields.allowed_recipients) ? phone.fields.allowed_recipients : [];
+  const allowedDigits = new Set(rawList.map((entry) => normalizeDigits(String(entry))).filter(Boolean));
+  const allowedExact = new Set(rawList.map((entry) => String(entry).trim()).filter(Boolean));
+  if (allowedExact.has(recipient.trim())) return true;
+  const digits = normalizeDigits(recipient);
+  if (digits && allowedDigits.has(digits)) return true;
+  if (waId && allowedDigits.has(normalizeDigits(waId))) return true;
+  return false;
+}
+
 export function listQrCodes(ctx: SimContext, phoneId: string): WaQrCodeRecord[] {
   return ctx.store
     .listConnected(phoneId, 'message_qrdls')

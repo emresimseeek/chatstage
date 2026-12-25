@@ -11,9 +11,11 @@
 // docs: business-messaging/whatsapp/messages/interactive-media-carousel-messages.md
 // docs: business-messaging/whatsapp/messages/location-request-messages.md
 // docs: business-messaging/whatsapp/messages/address-messages.md
-import { unknownObject } from '../../core/errors.ts';
+import { resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { waGraphError, waParamError } from './errors.ts';
+import { waGraphError, waParamError, waRecipientNotAllowedError } from './errors.ts';
+import { validateInteractive } from './interactive.ts';
+import { scheduleLinkedMediaFetch, type LinkedMediaFetchJob } from './media-fetch.ts';
 import { validateMessageEnvelope, validateMessagePayloadSchema } from './schema.ts';
 import {
   CUSTOMER_SERVICE_WINDOW_MS,
@@ -26,6 +28,7 @@ import {
   isBsuid,
   isContactBlocked,
   isParentBsuid,
+  isRecipientAllowed,
   listAllOutboundSince,
   makeWamid,
   normalizeDigits,
@@ -92,123 +95,52 @@ function handleMarkAsRead(ctx: RequestContext, phone: GraphObject): OutgoingResp
 }
 
 function validateMediaRef(ctx: SimContext, payload: Record<string, unknown>, kind: string): {
-  id: string;
-  url: string;
-  mime_type: string;
-  size: number;
-  filename?: string;
-  caption?: string;
-  voice?: boolean;
+  media: NonNullable<WaMessageRecord['media']>;
+  linkedMedia?: LinkedMediaFetchJob;
 } {
   const mediaId = typeof payload.id === 'string' ? payload.id.trim() : '';
   const link = typeof payload.link === 'string' ? payload.link.trim() : '';
-  if (!mediaId && !link) throw waParamError(`${kind} requires either id or link.`);
+  if (!mediaId && !link) throw waGraphError(132018, 'Either one of media ID or link must be present');
   if (typeof payload.caption === 'string' && payload.caption.length > 1024) {
     throw waParamError(`${kind}.caption exceeds 1024 characters.`);
   }
+  const filename = typeof payload.filename === 'string' ? payload.filename : undefined;
+  const extras = {
+    ...(typeof payload.caption === 'string' ? { caption: payload.caption } : {}),
+    ...(typeof payload.voice === 'boolean' ? { voice: payload.voice } : {}),
+  };
   if (mediaId) {
     const meta = getMediaMeta(ctx, mediaId);
     if (!meta || meta.expires_at <= ctx.clock.nowMs()) {
       throw waGraphError(131052, `Invalid or expired media id '${mediaId}'.`);
     }
     return {
-      id: meta.id,
-      url: `/_sim/media/${encodeURIComponent(meta.id)}`,
-      mime_type: meta.mime_type,
-      size: meta.file_size,
-      filename: typeof payload.filename === 'string' ? payload.filename : meta.filename,
-      ...(typeof payload.caption === 'string' ? { caption: payload.caption } : {}),
-      ...(typeof payload.voice === 'boolean' ? { voice: payload.voice } : {}),
+      media: {
+        id: meta.id,
+        url: `/_sim/media/${encodeURIComponent(meta.id)}`,
+        mime_type: meta.mime_type,
+        size: meta.file_size,
+        ...(filename ?? meta.filename ? { filename: filename ?? meta.filename } : {}),
+        ...extras,
+      },
     };
   }
+  const fetchKind = (kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'document' || kind === 'sticker'
+    ? kind
+    : 'document') as LinkedMediaFetchJob['kind'];
   return {
-    id: `link:${ctx.ids.nextId()}`,
-    url: link,
-    mime_type: kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : kind === 'audio' ? 'audio/mpeg' : kind === 'sticker' ? 'image/webp' : 'application/octet-stream',
-    size: 0,
-    ...(typeof payload.filename === 'string' ? { filename: payload.filename } : {}),
-    ...(typeof payload.caption === 'string' ? { caption: payload.caption } : {}),
-    ...(typeof payload.voice === 'boolean' ? { voice: payload.voice } : {}),
+    media: {
+      id: `link:${ctx.ids.nextId()}`,
+      // Never expose foreign URL to the browser; replaced with /_sim/media/<id> after outbound download.
+      url: '',
+      source_link: link,
+      mime_type: kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : kind === 'audio' ? 'audio/mpeg' : kind === 'sticker' ? 'image/webp' : 'application/octet-stream',
+      size: 0,
+      ...(filename ? { filename } : {}),
+      ...extras,
+    },
+    linkedMedia: { kind: fetchKind, link, ...(filename ? { filename } : {}) },
   };
-}
-
-function validateInteractive(raw: Record<string, unknown>): void {
-  const itype = String(raw.type ?? '');
-  const body = asRecord(raw.body);
-  const action = asRecord(raw.action);
-  const footer = asRecord(raw.footer);
-  if (footer && typeof footer.text === 'string' && footer.text.length > 60) {
-    throw waParamError('interactive.footer.text exceeds 60 characters.');
-  }
-  if (itype === 'button') {
-    if (!body || typeof body.text !== 'string' || body.text.length > 1024) throw waParamError('interactive.body.text required (max 1024).');
-    const buttons = Array.isArray(action?.buttons) ? (action.buttons as Array<Record<string, unknown>>) : [];
-    if (buttons.length < 1 || buttons.length > 3) throw waParamError('interactive button message requires 1 to 3 buttons.');
-    const seenTitles = new Set<string>();
-    const seenIds = new Set<string>();
-    for (const b of buttons) {
-      const reply = asRecord(b.reply);
-      const id = String(reply?.id ?? '');
-      const title = String(reply?.title ?? '');
-      if (!id || id.length > 256) throw waParamError('button reply.id required (max 256).');
-      if (!title || title.length > 20) throw waParamError('button reply.title required (max 20).');
-      if (seenIds.has(id) || seenTitles.has(title)) throw waParamError('button reply ids and titles must be unique.');
-      seenIds.add(id); seenTitles.add(title);
-    }
-    return;
-  }
-  if (itype === 'list') {
-    if (!body || typeof body.text !== 'string' || body.text.length > 4096) throw waParamError('interactive.body.text required (max 4096).');
-    const btnText = typeof action?.button === 'string' ? action.button : '';
-    if (!btnText || btnText.length > 20) throw waParamError('interactive.action.button required (max 20).');
-    const sections = Array.isArray(action?.sections) ? (action.sections as Array<Record<string, unknown>>) : [];
-    if (sections.length < 1 || sections.length > 10) throw waParamError('interactive list requires 1 to 10 sections.');
-    let rowCount = 0;
-    for (const sec of sections) {
-      if (typeof sec.title === 'string' && sec.title.length > 24) throw waParamError('section title max 24 chars.');
-      const rows = Array.isArray(sec.rows) ? (sec.rows as Array<Record<string, unknown>>) : [];
-      rowCount += rows.length;
-      for (const r of rows) {
-        if (!String(r.id ?? '') || String(r.id).length > 200) throw waParamError('row id required (max 200).');
-        if (!String(r.title ?? '') || String(r.title).length > 24) throw waParamError('row title required (max 24).');
-        if (typeof r.description === 'string' && r.description.length > 72) throw waParamError('row description max 72 chars.');
-      }
-    }
-    if (rowCount < 1 || rowCount > 10) throw waParamError('interactive list requires 1 to 10 total rows.');
-    return;
-  }
-  if (itype === 'cta_url') {
-    const params = asRecord(action?.parameters);
-    if (!params?.display_text || !params?.url) throw waParamError('cta_url requires display_text and url.');
-    if (String(params.display_text).length > 20) throw waParamError('cta_url display_text max 20 chars.');
-    return;
-  }
-  if (itype === 'location_request_message') {
-    if (!body?.text || String(body.text).length > 1024) throw waParamError('location_request_message body.text required.');
-    if (action?.name !== 'send_location') throw waParamError("location_request_message action.name must be 'send_location'.");
-    return;
-  }
-  if (itype === 'carousel') {
-    const cards = Array.isArray(action?.cards) ? (action.cards as Array<Record<string, unknown>>) : [];
-    if (cards.length < 2 || cards.length > 10) throw waParamError('carousel requires 2 to 10 cards.');
-    return;
-  }
-  if (itype === 'address_message') {
-    const params = asRecord(action?.parameters);
-    if (!params || typeof params.country !== 'string' || !params.country) throw waParamError('address_message requires action.parameters.country.');
-    return;
-  }
-  if (itype === 'call_permission_request') {
-    if (action?.name !== 'call_permission_request') {
-      throw waParamError("call_permission_request action.name must be 'call_permission_request'.");
-    }
-    if (body?.text !== undefined && (typeof body.text !== 'string' || body.text.length > 1024)) {
-      throw waParamError('call_permission_request body.text must be a string (max 1024).');
-    }
-    return;
-  }
-  if (['flow', 'request_contact_info', 'product', 'product_list', 'voice_call'].includes(itype)) return;
-  throw waGraphError(131009, `Unsupported interactive message type '${itype}'.`);
 }
 
 function validateAndExtractContent(
@@ -216,7 +148,13 @@ function validateAndExtractContent(
   wabaId: string,
   msgType: string,
   sentToBsuid: boolean,
-): { recordPatch: Partial<WaMessageRecord>; category: string; templateId?: string; isCallPermissionRequest?: boolean } {
+): {
+  recordPatch: Partial<WaMessageRecord>;
+  category: string;
+  templateId?: string;
+  isCallPermissionRequest?: boolean;
+  linkedMedia?: LinkedMediaFetchJob;
+} {
   const params = ctx.req.params;
   if (msgType === 'text') {
     const textObj = asRecord(params.text);
@@ -228,10 +166,11 @@ function validateAndExtractContent(
   if (msgType === 'image' || msgType === 'video' || msgType === 'audio' || msgType === 'document' || msgType === 'sticker') {
     const raw = asRecord(params[msgType]);
     if (!raw) throw waParamError(`Missing '${msgType}' payload.`);
-    const media = validateMediaRef(ctx, raw, msgType);
+    const { media, linkedMedia } = validateMediaRef(ctx, raw, msgType);
     return {
       recordPatch: { media, ...(msgType === 'audio' && media.voice ? { is_voice: true } : {}), ...(media.caption ? { text: media.caption } : {}) },
       category: 'service',
+      ...(linkedMedia ? { linkedMedia } : {}),
     };
   }
   if (msgType === 'location') {
@@ -285,7 +224,7 @@ function validateAndExtractContent(
   if (msgType === 'template') {
     const tplReq = asRecord(params.template);
     if (!tplReq) throw waParamError('Missing template payload.');
-    const { template, rendered } = resolveAndRenderTemplate(ctx, wabaId, tplReq, sentToBsuid);
+    const { template, rendered, linkedHeader } = resolveAndRenderTemplate(ctx, wabaId, tplReq, sentToBsuid);
     const isCallPermissionRequest = template.components.some(
       (c) => String(c.type ?? '').toUpperCase() === 'CALL_PERMISSION_REQUEST',
     );
@@ -294,6 +233,7 @@ function validateAndExtractContent(
       category: template.category.toLowerCase(),
       templateId: template.id,
       ...(isCallPermissionRequest ? { isCallPermissionRequest: true } : {}),
+      ...(linkedHeader ? { linkedMedia: { ...linkedHeader, isTemplateHeader: true } } : {}),
     };
   }
   throw waGraphError(131051, `Unsupported message type '${msgType}'.`);
@@ -396,6 +336,28 @@ function resolveRecipient(
   };
 }
 
+async function deliverPostAcceptStatuses(
+  ctx: SimContext,
+  phone: GraphObject,
+  contact: WaContactRecord,
+  msg: WaMessageRecord,
+  failure?: { code: number; details: string },
+): Promise<void> {
+  if (failure) {
+    await applyMessageStatus(ctx, phone, contact, msg, 'failed', failure.code, failure.details);
+    return;
+  }
+  const settings = getSettings(ctx);
+  if (settings.delivery !== 'auto') return;
+  const order: WaMessageStatus[] = settings.unlucky_order
+    ? (settings.read === 'auto' ? ['read', 'delivered', 'sent'] : ['delivered', 'sent'])
+    : (settings.read === 'auto' ? ['sent', 'delivered', 'read'] : ['sent', 'delivered']);
+  let current = msg;
+  for (const st of order) {
+    current = await applyMessageStatus(ctx, phone, contact, current, st);
+  }
+}
+
 export async function handleSendMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
   const phoneId = pathParams.phoneId ?? '';
   const phone = ctx.store.getObject(phoneId);
@@ -403,15 +365,20 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   const mode = validateMessageEnvelope(ctx.req.params);
   if (mode === 'read') return handleMarkAsRead(ctx, phone);
 
+  const locale = resolveLocale(ctx.req);
   const waba = findWabaForPhone(ctx, phoneId);
   const msgType = typeof ctx.req.params.type === 'string' ? ctx.req.params.type : 'text';
-  validateMessagePayloadSchema(msgType, ctx.req.params);
+  validateMessagePayloadSchema(msgType, ctx.req.params, locale);
 
   const settings = getSettings(ctx);
   const healthErr = resolveHealthErrorCode(phone, waba, settings);
   if (healthErr !== null) throw waGraphError(healthErr);
 
   const { recipientInput, sentToBsuid, sentToParent } = resolveRecipient(ctx.req.params, phone);
+  // Check test-number allowed recipients after `to` & schema, before interactive contents/template lookup.
+  if (!isRecipientAllowed(phone, recipientInput)) {
+    throw waRecipientNotAllowedError(locale);
+  }
 
   const now = ctx.clock.nowMs();
   if (settings.rate_limit_per_min > 0 && listAllOutboundSince(ctx, phoneId, now - 60_000) >= settings.rate_limit_per_min) {
@@ -425,40 +392,22 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   }
   if (isContactBlocked(phone, contact)) throw waGraphError(131026, 'Recipient is blocked by this business number.');
 
-  const { recordPatch, category, templateId, isCallPermissionRequest } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
+  const { recordPatch, category, templateId, isCallPermissionRequest, linkedMedia } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
   const bizOpaque = typeof ctx.req.params.biz_opaque_callback_data === 'string' ? ctx.req.params.biz_opaque_callback_data : undefined;
   if (bizOpaque && bizOpaque.length > 512) throw waParamError('biz_opaque_callback_data exceeds 512 characters.');
   const ctxReply = asRecord(ctx.req.params.context);
   const replyTo = typeof ctxReply?.message_id === 'string' ? ctxReply.message_id : recordPatch.reply_to;
   if (isCallPermissionRequest) {
-    // Dispatched synchronously so calling module can enforce limits and throw documented GraphErrors.
-    ctx.events.emit('whatsapp.call_permission_request', {
-      business: phoneId,
-      contact: contact.wa_id || recipientInput,
-    });
+    ctx.events.emit('whatsapp.call_permission_request', { business: phoneId, contact: contact.wa_id || recipientInput });
   }
   const wamid = makeWamid(ctx, contact.wa_id);
-
-  let msg: WaMessageRecord = {
-    id: wamid,
-    channel: 'whatsapp',
-    business: phoneId,
-    contact: contact.id,
-    direction: 'out',
-    type: msgType as WaMessageType,
-    at: now,
-    reactions: [],
-    status: 'accepted',
-    edited: false,
-    unsent: false,
-    ...recordPatch,
-    ...(replyTo ? { reply_to: replyTo } : {}),
+  const msg: WaMessageRecord = {
+    id: wamid, channel: 'whatsapp', business: phoneId, contact: contact.id, direction: 'out',
+    type: msgType as WaMessageType, at: now, reactions: [], status: 'accepted', edited: false, unsent: false,
+    ...recordPatch, ...(replyTo ? { reply_to: replyTo } : {}),
     ...(bizOpaque ? { biz_opaque_callback_data: bizOpaque } : {}),
-    category,
-    sent_to_bsuid: sentToBsuid,
-    sent_to_parent_bsuid: sentToParent,
-    recipient_input: recipientInput,
-    status_history: ['accepted'],
+    category, sent_to_bsuid: sentToBsuid, sent_to_parent_bsuid: sentToParent,
+    recipient_input: recipientInput, status_history: ['accepted'],
     ...(templateId ? { template_id: templateId } : {}),
   };
   saveMessage(ctx, msg);
@@ -477,13 +426,11 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
     await applyMessageStatus(ctx, phone, contact, msg, err ? 'failed' : 'sent', err ?? undefined);
   } else if (msgType !== 'template' && !windowOpen) {
     await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131047);
-  } else if (settings.delivery === 'auto') {
-    const order: WaMessageStatus[] = settings.unlucky_order
-      ? (settings.read === 'auto' ? ['read', 'delivered', 'sent'] : ['delivered', 'sent'])
-      : (settings.read === 'auto' ? ['sent', 'delivered', 'read'] : ['sent', 'delivered']);
-    for (const st of order) {
-      msg = await applyMessageStatus(ctx, phone, contact, msg, st);
-    }
+  } else if (linkedMedia) {
+    // Download linked media after returning 200 so failures report webhook failed (131053).
+    scheduleLinkedMediaFetch(ctx, phone, contact, msg, linkedMedia, deliverPostAcceptStatuses, toContractMessage);
+  } else {
+    await deliverPostAcceptStatuses(ctx, phone, contact, msg);
   }
 
   return { status: 200, body: buildSendResponse(recipientInput, contact, wamid, sentToBsuid, sentToParent) };

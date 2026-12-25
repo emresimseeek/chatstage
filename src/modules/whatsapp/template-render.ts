@@ -2,9 +2,16 @@
 // docs: business-messaging/whatsapp/templates/template-library.md
 // docs: business-messaging/whatsapp/templates/components.md
 import type { SimContext } from '../../core/types.ts';
-import { waGraphError, waParamError } from './errors.ts';
-import { listTemplates } from './state.ts';
+import { waExactError, waGraphError, waParamError } from './errors.ts';
+import { isValidMediaUri } from './schema.ts';
+import { getMediaMeta, listTemplates } from './state.ts';
 import type { WaRenderedTemplate, WaTemplateRecord } from './types.ts';
+
+export interface LinkedHeaderMedia {
+  kind: 'image' | 'video' | 'document';
+  link: string;
+  filename?: string;
+}
 
 export interface LibraryTemplateDef {
   id: string;
@@ -111,12 +118,59 @@ function fillPlaceholders(
   });
 }
 
+function resolveHeaderMediaParam(
+  ctx: SimContext,
+  fmt: string,
+  hParams: Array<Record<string, unknown>>,
+): { renderedHeader: Record<string, unknown>; linkedHeader?: LinkedHeaderMedia } {
+  const kind = fmt.toLowerCase() as 'image' | 'video' | 'document';
+  const first = hParams[0];
+  const raw = first?.[kind];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { renderedHeader: { type: fmt, parameters: hParams } };
+  }
+  const obj = raw as Record<string, unknown>;
+  const hasId = Object.hasOwn(obj, 'id') && obj.id !== undefined && obj.id !== null;
+  const hasLink = Object.hasOwn(obj, 'link') && obj.link !== undefined && obj.link !== null;
+  if (hasLink && !isValidMediaUri(obj.link)) {
+    throw waExactError(`(#100) Param ${kind}.link is not a valid URI.`);
+  }
+  const idStr = typeof obj.id === 'string' ? obj.id.trim() : '';
+  const linkStr = typeof obj.link === 'string' ? obj.link.trim() : '';
+  if (!hasId && !hasLink) {
+    throw waGraphError(132018, 'Either one of media ID or link must be present');
+  }
+  if (!idStr && !linkStr) {
+    throw waGraphError(132018, 'Either one of media ID or link must be present');
+  }
+  if (idStr) {
+    const meta = getMediaMeta(ctx, idStr);
+    if (!meta || meta.expires_at <= ctx.clock.nowMs()) {
+      throw waGraphError(131052, `Invalid or expired media id '${idStr}'.`);
+    }
+    return {
+      renderedHeader: {
+        type: fmt,
+        media_id: meta.id,
+        url: `/_sim/media/${encodeURIComponent(meta.id)}`,
+        mime_type: meta.mime_type,
+        parameters: hParams,
+      },
+    };
+  }
+  const filename = typeof obj.filename === 'string' ? obj.filename : undefined;
+  return {
+    renderedHeader: { type: fmt, url: '', mime_type: kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : 'application/pdf', parameters: hParams },
+    linkedHeader: { kind, link: linkStr, ...(filename ? { filename } : {}) },
+  };
+}
+
 export function resolveAndRenderTemplate(
   ctx: SimContext,
   wabaId: string,
   tplReq: Record<string, unknown>,
   sentToBsuid: boolean,
-): { template: WaTemplateRecord; rendered: WaRenderedTemplate } {
+): { template: WaTemplateRecord; rendered: WaRenderedTemplate; linkedHeader?: LinkedHeaderMedia } {
   const name = typeof tplReq.name === 'string' ? tplReq.name.trim() : '';
   const langObj = tplReq.language as Record<string, unknown> | undefined;
   const language = typeof langObj?.code === 'string' ? langObj.code.trim() : '';
@@ -136,13 +190,20 @@ export function resolveAndRenderTemplate(
   const bodyParams = Array.isArray(bodySend?.parameters) ? (bodySend.parameters as Array<Record<string, unknown>>) : [];
   const bodyText = bodyDef?.text ? fillPlaceholders(bodyDef.text, bodyParams, tpl.parameter_format) : '';
   let renderedHeader: Record<string, unknown> | undefined;
+  let linkedHeader: LinkedHeaderMedia | undefined;
   const headerSend = sendComps.find((c) => String(c.type ?? '').toLowerCase() === 'header');
   if (headerDef) {
     const hParams = Array.isArray(headerSend?.parameters) ? (headerSend.parameters as Array<Record<string, unknown>>) : [];
     const fmt = String(headerDef.format ?? 'TEXT').toUpperCase();
-    renderedHeader = fmt === 'TEXT'
-      ? { type: 'TEXT', text: headerDef.text ? fillPlaceholders(headerDef.text, hParams, tpl.parameter_format) : '' }
-      : { type: fmt, parameters: hParams };
+    if (fmt === 'TEXT') {
+      renderedHeader = { type: 'TEXT', text: headerDef.text ? fillPlaceholders(headerDef.text, hParams, tpl.parameter_format) : '' };
+    } else if (fmt === 'IMAGE' || fmt === 'VIDEO' || fmt === 'DOCUMENT') {
+      const resolved = resolveHeaderMediaParam(ctx, fmt, hParams);
+      renderedHeader = resolved.renderedHeader;
+      linkedHeader = resolved.linkedHeader;
+    } else {
+      renderedHeader = { type: fmt, parameters: hParams };
+    }
   }
   return {
     template: tpl,
@@ -154,5 +215,6 @@ export function resolveAndRenderTemplate(
       ...(footerDef?.text ? { footer: footerDef.text } : {}),
       buttons: Array.isArray(buttonsDef?.buttons) ? buttonsDef.buttons : [],
     },
+    ...(linkedHeader ? { linkedHeader } : {}),
   };
 }

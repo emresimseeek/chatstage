@@ -4,7 +4,7 @@
 // docs: business-messaging/whatsapp/business-phone-numbers/media.md
 // docs: business-messaging/whatsapp/business-phone-numbers/registration.md
 // docs: business-messaging/whatsapp/block-users.md
-import { GraphError } from '../../core/errors.ts';
+import { GraphError, type ErrorLocale } from '../../core/errors.ts';
 import type { WaErrorDescriptor } from './types.ts';
 
 export const WA_ERROR_DOCS_HREF = '/documentation/business-messaging/whatsapp/support/error-codes';
@@ -52,6 +52,12 @@ export const WA_ERRORS: Record<number, WaErrorDescriptor> = {
     code: 131026,
     title: 'Message undeliverable',
     details: 'Message could not be delivered to the recipient.',
+    httpStatus: 400,
+  },
+  131030: {
+    code: 131030,
+    title: 'Recipient phone number not in allowed list',
+    details: 'Recipient phone number not in allowed list: Add recipient phone number to recipient list and try again.',
     httpStatus: 400,
   },
   131031: {
@@ -129,7 +135,7 @@ export const WA_ERRORS: Record<number, WaErrorDescriptor> = {
   },
   132018: {
     code: 132018,
-    title: 'There is a problem with the parameters you provided in the template',
+    title: 'There’s an issue with the parameters in your template',
     details: 'One or more template component parameters are invalid.',
     httpStatus: 400,
   },
@@ -229,6 +235,60 @@ export function waParamError(details: string, code = 100, subcode?: number): Gra
       messaging_product: 'whatsapp',
       details,
     },
+  });
+}
+
+export function waNullParamError(paramName: string, locale: ErrorLocale = 'en'): GraphError {
+  const prefix = locale === 'tr' ? 'Geçersiz Parametre' : 'Invalid parameter';
+  return new GraphError({
+    status: 400,
+    code: 100,
+    type: 'OAuthException',
+    message: '(#100) Invalid parameter',
+    errorData: {
+      messaging_product: 'whatsapp',
+      details: `${prefix}: The parameter '${paramName}' cannot be null`,
+    },
+  });
+}
+
+export function waRecipientNotAllowedError(locale: ErrorLocale = 'en'): GraphError {
+  const details = locale === 'tr'
+    ? 'Alıcı telefon numarası izin verilenler listesinde değil: Alıcı telefon numarasını alıcı listesine ekle ve tekrar dene.'
+    : 'Recipient phone number not in allowed list: Add recipient phone number to recipient list and try again.';
+  return waGraphError(131030, details);
+}
+
+export interface WaUserErrorInput {
+  code?: number;
+  subcode: number;
+  status?: number;
+  message?: string;
+  userTitle: { en: string; tr: string };
+  userMsg: { en: string; tr: string };
+  locale: ErrorLocale;
+  blameFieldSpecs?: string[][];
+  errorDataString?: string;
+  isTransient?: boolean;
+}
+
+export function waUserError(input: WaUserErrorInput): GraphError {
+  const errorData = input.errorDataString !== undefined
+    ? input.errorDataString
+    : input.blameFieldSpecs
+      ? { blame_field_specs: input.blameFieldSpecs }
+      : undefined;
+  return new GraphError({
+    status: input.status ?? 400,
+    code: input.code ?? 100,
+    subcode: input.subcode,
+    type: 'OAuthException',
+    message: input.message ?? 'Invalid parameter',
+    userTitle: input.userTitle[input.locale],
+    userMessage: input.userMsg[input.locale],
+    isTransient: input.isTransient ?? false,
+    // error_data can be a string on real analytics lookback errors (observed Dec 2026)
+    ...(errorData !== undefined ? { errorData: errorData as Record<string, unknown> } : {}),
   });
 }
 

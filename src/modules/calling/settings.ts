@@ -1,8 +1,9 @@
 // GET/POST /{phone-number-id}/settings (calling settings, SIP storage, restrictions, webhook).
 // docs: business-messaging/whatsapp/calling/call-settings.md
 // docs: business-messaging/whatsapp/calling/reference.md#configure-or-update-calling-settings
-import { missingParameter, unknownObject } from '../../core/errors.ts';
+import { unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
+import { callSchemaEnumError } from './schema.ts';
 import {
   parseAdditionalCodecs,
   parseCallHours,
@@ -133,10 +134,20 @@ export function handleGetSettings(ctx: RequestContext, pathParams: Record<string
   };
 }
 
+const ENABLED_DISABLED_ENUM: readonly (string | null)[] = ['ENABLED', 'DISABLED', null];
+const ICON_VISIBILITY_ENUM: readonly (string | null)[] = ['DEFAULT', 'DISABLE_ALL', null];
+const SRTP_PROTOCOL_ENUM: readonly (string | null)[] = ['DTLS-SRTP', 'SDES', null];
+const PERMISSION_MODE_ENUM: readonly (string | null)[] = [
+  'ALLOW_APPROVED_PERMISSION_ONLY',
+  'ALLOW_UNLESS_PERMISSION_REVOKED',
+  null,
+];
+
 function parseEnabledDisabled(value: unknown, field: string): 'ENABLED' | 'DISABLED' {
-  const val = typeof value === 'string' ? value.toUpperCase() : '';
+  const raw = typeof value === 'string' ? value : value;
+  const val = typeof raw === 'string' ? raw.toUpperCase() : '';
   if (val !== 'ENABLED' && val !== 'DISABLED') {
-    throw callingError(400, 100, `(#100) ${field} must be ENABLED or DISABLED`);
+    throw callSchemaEnumError(field, ENABLED_DISABLED_ENUM, raw);
   }
   return val;
 }
@@ -149,7 +160,7 @@ function applyPermissionMode(
 ): boolean {
   const val = typeof rawMode === 'string' ? rawMode.toUpperCase() : '';
   if (val !== 'ALLOW_APPROVED_PERMISSION_ONLY' && val !== 'ALLOW_UNLESS_PERMISSION_REVOKED') {
-    throw callingError(400, 100, '(#100) Invalid call_permission_mode');
+    throw callSchemaEnumError('calling.call_permission_mode', PERMISSION_MODE_ENUM, rawMode);
   }
   if (val === 'ALLOW_UNLESS_PERMISSION_REVOKED') {
     const restrictedBic = getActiveRestrictions(ctx, next).some((r) => r.type === 'RESTRICTED_BUSINESS_INITIATED_CALLING');
@@ -182,7 +193,7 @@ function applyCallingUpdate(
   if (patch.call_icon_visibility !== undefined) {
     const val = typeof patch.call_icon_visibility === 'string' ? patch.call_icon_visibility.toUpperCase() : '';
     if (val !== 'DEFAULT' && val !== 'DISABLE_ALL') {
-      throw callingError(400, 100, '(#100) calling.call_icon_visibility must be DEFAULT or DISABLE_ALL');
+      throw callSchemaEnumError('calling.call_icon_visibility', ICON_VISIBILITY_ENUM, patch.call_icon_visibility);
     }
     notify ||= val !== next.call_icon_visibility;
     next.call_icon_visibility = val;
@@ -216,7 +227,7 @@ function applyCallingUpdate(
   if (patch.srtp_key_exchange_protocol !== undefined) {
     const val = typeof patch.srtp_key_exchange_protocol === 'string' ? patch.srtp_key_exchange_protocol.toUpperCase() : '';
     if (val !== 'DTLS-SRTP' && val !== 'SDES') {
-      throw callingError(400, 100, '(#100) srtp_key_exchange_protocol must be DTLS-SRTP or SDES');
+      throw callSchemaEnumError('calling.srtp_key_exchange_protocol', SRTP_PROTOCOL_ENUM, patch.srtp_key_exchange_protocol);
     }
     notify ||= val !== next.srtp_key_exchange_protocol;
     next.srtp_key_exchange_protocol = val;
@@ -277,7 +288,7 @@ export async function handleUpdateSettings(
     for (const key of knownNonCallingKeys) {
       if (body[key] !== undefined) { envelope[key] = body[key]; sawKnown = true; }
     }
-    if (!sawKnown) throw missingParameter('calling');
+    if (!sawKnown) throw callingError(400, 100, '(#100) One feature setting must be specified');
   }
 
   savePhoneSettingsEnvelope(ctx, phone, envelope);

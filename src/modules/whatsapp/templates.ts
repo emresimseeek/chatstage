@@ -3,11 +3,17 @@
 // docs: business-messaging/whatsapp/templates/components.md
 // docs: business-messaging/whatsapp/templates/template-library.md
 // docs: business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api.md
-import { invalidParameter, missingParameter, missingPermission, unknownObject } from '../../core/errors.ts';
+import { invalidParameter, missingParameter, missingPermission, resolveLocale, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waExactError, waParamError } from './errors.ts';
+import {
+  VALID_CATEGORIES,
+  VALID_CATEGORY_LIST,
+  validateTemplateComponents,
+  validateTemplateCreateParams,
+} from './template-validate.ts';
 import {
   getSettings,
   getTemplate,
@@ -25,8 +31,6 @@ import {
   dispatchTemplateStatusWebhook,
 } from './webhooks.ts';
 
-const VALID_CATEGORY_LIST = ['UTILITY', 'MARKETING', 'AUTHENTICATION'] as const;
-const VALID_CATEGORIES = new Set<string>(VALID_CATEGORY_LIST);
 const VALID_STATUS_LIST = [
   'APPROVED',
   'IN_APPEAL',
@@ -51,8 +55,6 @@ const DEFAULT_TEMPLATE_FIELDS = [
   'disable_ios_autofill',
   'is_primary_device_delivery_only',
 ] as const;
-const VALID_NAME_RE = /^[a-z0-9_]+$/;
-const VALID_LANG_RE = /^[a-z]{2,3}(?:_[A-Z]{2})?$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function assertWaba(ctx: RequestContext, wabaId: string): void {
@@ -74,60 +76,6 @@ function parseFilterArray(raw: string | null): string[] {
     }
   }
   return trimmed.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
-}
-
-function validateButtonsGrouping(buttons: Array<Record<string, unknown>>): void {
-  if (buttons.length > 10) {
-    throw waParamError('Templates can have at most 10 buttons.');
-  }
-  let transitions = 0;
-  let prevIsQuick: boolean | null = null;
-  for (const btn of buttons) {
-    const isQuick = String(btn.type ?? '').toUpperCase() === 'QUICK_REPLY';
-    if (prevIsQuick !== null && isQuick !== prevIsQuick) {
-      transitions += 1;
-    }
-    prevIsQuick = isQuick;
-  }
-  if (transitions > 1) {
-    throw waParamError('Invalid button grouping: QUICK_REPLY buttons must be grouped together.');
-  }
-}
-
-function validateComponents(components: unknown): WaTemplateComponent[] {
-  if (!Array.isArray(components) || components.length === 0) {
-    throw waParamError('components must be a non-empty array.');
-  }
-  const normalized: WaTemplateComponent[] = [];
-  for (const raw of components) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw waParamError('Each template component must be an object.');
-    }
-    const comp = raw as WaTemplateComponent;
-    const type = String(comp.type ?? '').toUpperCase();
-    if (!type) throw waParamError('Template component is missing type.');
-    if (type === 'HEADER' && String(comp.format ?? 'TEXT').toUpperCase() === 'TEXT') {
-      if (typeof comp.text === 'string' && comp.text.length > 60) {
-        throw waParamError('Header text exceeds 60 characters.');
-      }
-    }
-    if (type === 'BODY') {
-      if (typeof comp.text !== 'string' || comp.text.length === 0) {
-        throw waParamError('BODY component requires text.');
-      }
-      if (comp.text.length > 1024) {
-        throw waParamError('BODY text exceeds 1024 characters.');
-      }
-    }
-    if (type === 'FOOTER' && typeof comp.text === 'string' && comp.text.length > 60) {
-      throw waParamError('FOOTER text exceeds 60 characters.');
-    }
-    if (type === 'BUTTONS' && Array.isArray(comp.buttons)) {
-      validateButtonsGrouping(comp.buttons);
-    }
-    normalized.push({ ...comp, type });
-  }
-  return normalized;
 }
 
 export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | null): Record<string, unknown> {
@@ -210,27 +158,11 @@ export async function handleCreateTemplate(
 ): Promise<OutgoingResponse> {
   const wabaId = pathParams.wabaId ?? '';
   assertWaba(ctx, wabaId);
-  const name = typeof ctx.req.params.name === 'string' ? ctx.req.params.name.trim() : '';
-  const language = typeof ctx.req.params.language === 'string' ? ctx.req.params.language.trim() : '';
-  const rawCategory = typeof ctx.req.params.category === 'string' ? ctx.req.params.category.trim() : '';
-  const category = rawCategory.toUpperCase();
-  if (!name) throw waExactError('(#100) The parameter name is required.');
-  if (!language) throw waExactError('(#100) The parameter language is required.');
-  if (!rawCategory) throw waExactError('(#100) The parameter category is required.');
-  if (!VALID_CATEGORIES.has(category)) {
-    throw waExactError(`(#100) Param category must be one of {${VALID_CATEGORY_LIST.join(', ')}} - got "${rawCategory}".`);
-  }
-  if (name.length > 512 || !VALID_NAME_RE.test(name)) {
-    throw waParamError('Template name can only contain lowercase alphanumeric characters and underscores.');
-  }
-  if (!VALID_LANG_RE.test(language)) {
-    throw waParamError(`Unsupported or invalid language code '${language}'.`);
-  }
+  const { name, language, category, libraryName } = validateTemplateCreateParams(ctx.req.params, resolveLocale(ctx.req));
   const existing = listTemplates(ctx, wabaId).find((t) => t.name === name && t.language === language);
   if (existing) {
     throw waParamError('Content in This Language Already Exists', 100, 2388024);
   }
-  const libraryName = typeof ctx.req.params.library_template_name === 'string' ? ctx.req.params.library_template_name.trim() : '';
   let components: WaTemplateComponent[];
   if (libraryName) {
     const lib = TEMPLATE_LIBRARY.find((l) => l.name === libraryName);
@@ -238,7 +170,7 @@ export async function handleCreateTemplate(
     components = [{ type: 'BODY', text: lib.body }];
     if (lib.buttons.length > 0) components.push({ type: 'BUTTONS', buttons: lib.buttons });
   } else {
-    components = validateComponents(ctx.req.params.components);
+    components = validateTemplateComponents(ctx.req.params.components);
   }
 
   const settings = getSettings(ctx);
@@ -350,7 +282,7 @@ export async function handleEditTemplate(ctx: RequestContext, templateId: string
     next.edit_timestamps = [...last30d, now];
   }
   if (ctx.req.params.components !== undefined) {
-    next.components = validateComponents(ctx.req.params.components);
+    next.components = validateTemplateComponents(ctx.req.params.components);
   }
   if (typeof ctx.req.params.message_send_ttl_seconds === 'number') {
     next.message_send_ttl_seconds = ctx.req.params.message_send_ttl_seconds;

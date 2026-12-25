@@ -1,6 +1,7 @@
 // Validation helpers for calling settings (call_hours, sip, voicemail, audio).
 // docs: business-messaging/whatsapp/calling/call-settings.md
 import type { SimContext } from '../../core/types.ts';
+import { callSchemaEnumError } from './schema.ts';
 import {
   ALLOWED_ADDITIONAL_CODECS,
   ALLOWED_DAYS,
@@ -19,6 +20,7 @@ import {
   type WeeklyOperatingHour,
 } from './types.ts';
 
+const ENABLED_DISABLED_ENUM: readonly (string | null)[] = ['ENABLED', 'DISABLED', null];
 const HHMM_RE = /^(?:[01]\d|2[0-3])[0-5]\d$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -123,7 +125,7 @@ export function parseCallHours(raw: unknown, nowMs: number): CallHoursSettings {
   const rec = raw as Record<string, unknown>;
   const status = typeof rec.status === 'string' ? rec.status.toUpperCase() : '';
   if (status !== 'ENABLED' && status !== 'DISABLED') {
-    throw callingError(400, 100, '(#100) call_hours.status must be ENABLED or DISABLED');
+    throw callSchemaEnumError('calling.call_hours.status', ENABLED_DISABLED_ENUM, rec.status);
   }
   if (status === 'DISABLED') return { status: 'DISABLED' };
   const timezoneId = isNonEmptyString(rec.timezone_id) ? rec.timezone_id.trim() : '';
@@ -143,7 +145,7 @@ export function parseSipSettings(raw: unknown, existing: SipSettings, ctx: SimCo
   const rec = raw as Record<string, unknown>;
   const status = typeof rec.status === 'string' ? rec.status.toUpperCase() : existing.status;
   if (status !== 'ENABLED' && status !== 'DISABLED') {
-    throw callingError(400, 100, '(#100) sip.status must be ENABLED or DISABLED');
+    throw callSchemaEnumError('calling.sip.status', ENABLED_DISABLED_ENUM, rec.status);
   }
   let servers: SipServerConfig[] = existing.servers;
   if (rec.servers !== undefined) {
@@ -184,7 +186,7 @@ export function parseVoicemailSettings(raw: unknown, existing: VoicemailSettings
   const rec = raw as Record<string, unknown>;
   const status = typeof rec.status === 'string' ? rec.status.toUpperCase() : existing.status;
   if (status !== 'ENABLED' && status !== 'DISABLED') {
-    throw callingError(400, 100, '(#100) voicemail.status must be ENABLED or DISABLED');
+    throw callSchemaEnumError('calling.voicemail.status', ENABLED_DISABLED_ENUM, rec.status);
   }
   const triggersRaw = rec.triggers ?? existing.triggers;
   let triggers: Array<'REJECT' | 'TIMEOUT'> | undefined;

@@ -113,7 +113,7 @@ function seedDefaultHelloWorldTemplate(ctx: SimContext, wabaId: string, now: num
     quality_score: { score: 'GREEN', date: Math.floor(now / 1000) },
     rejected_reason: 'NONE',
     components: [
-      { type: 'HEADER', format: 'TEXT', text: 'Hello World' },
+      { type: 'HEADER', format: 'TEXT' },
       {
         type: 'BODY',
         text: 'Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by Meta. Thank you for taking the time to test with us.',
