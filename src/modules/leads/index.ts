@@ -10,6 +10,7 @@ import type { GraphObject, OutgoingResponse, Params, RequestContext, SimModule }
 import { seedLeads } from './seed.ts';
 import {
   assertLeadsRetrieval,
+  assertPagesManageAds,
   buildLeadgenWebhookPayload,
   FORM_STATUSES,
   matchesLeadFilters,
@@ -261,7 +262,11 @@ const leadsModule: SimModule = {
   ],
   hooks: {
     'Page/leadgen_forms': {
+      beforeRead(ctx: RequestContext): void {
+        assertPagesManageAds(ctx);
+      },
       beforeCreate(ctx: RequestContext, params: Params): Params {
+        assertPagesManageAds(ctx);
         const pageId = ctx.req.segments[0] ?? '';
         const validated = validateLeadFormParams(params);
         return { ...validated, page_id: pageId };
@@ -282,7 +287,9 @@ const leadsModule: SimModule = {
       beforeUpdate(_ctx: RequestContext, _obj: GraphObject, params: Params): Params {
         if (params.status !== undefined) {
           const st = String(params.status).toUpperCase();
-          if (!FORM_STATUSES.has(st)) throw invalidParameter(`Invalid LeadgenForm status: ${st}`, 'status');
+          if (!FORM_STATUSES.has(st)) {
+            throw invalidParameter(`Param status must be one of {${[...FORM_STATUSES].join(', ')}} - got "${st}".`, 'status');
+          }
           return { ...params, status: st };
         }
         return params;

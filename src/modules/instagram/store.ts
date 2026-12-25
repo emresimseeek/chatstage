@@ -57,28 +57,37 @@ export function saveIgSettings(ctx: SimContext, patch: Partial<IgSettings>): IgS
   return next;
 }
 
+function readContact(obj: GraphObject | null): IgContactRecord | null {
+  const rec = readRecord<IgContactRecord>(obj);
+  if (!rec) return null;
+  // Preserve unprefixed contact.id even though the store key uses `igc_`.
+  return { ...rec, id: String(rec.id).replace(/^igc_/, '') };
+}
+
 export function getIgContact(ctx: SimContext, id: string): IgContactRecord | null {
-  return readRecord<IgContactRecord>(ctx.store.getObject(`igc_${id}`));
+  return readContact(ctx.store.getObject(`igc_${id}`));
 }
 
 export function listIgContacts(ctx: SimContext): IgContactRecord[] {
   return ctx.store
     .listObjects(TYPE_CONTACT, 500)
-    .map((o) => readRecord<IgContactRecord>(o))
+    .map((o) => readContact(o))
     .filter((c): c is IgContactRecord => c !== null);
 }
 
 export function saveIgContact(ctx: SimContext, contact: IgContactRecord): IgContactRecord {
-  putRecord(ctx, `igc_${contact.id}`, TYPE_CONTACT, contact);
+  const unprefixed = contact.id.replace(/^igc_/, '');
+  const stored: IgContactRecord = { ...contact, id: unprefixed };
+  putRecord(ctx, `igc_${unprefixed}`, TYPE_CONTACT, stored);
   // Mirror as a Graph IGUser-compatible lookup node under contact.id only if absent.
-  if (!ctx.store.getObject(contact.id)) {
-    putRecord(ctx, contact.id, 'User', {
-      name: contact.name,
-      username: contact.handle,
-      profile_pic: contact.picture,
+  if (!ctx.store.getObject(unprefixed)) {
+    putRecord(ctx, unprefixed, 'User', {
+      name: stored.name,
+      username: stored.handle,
+      profile_pic: stored.picture,
     });
   }
-  return contact;
+  return stored;
 }
 
 export function makeConversationId(business: string, contact: string): string {

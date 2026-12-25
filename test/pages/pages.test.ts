@@ -91,8 +91,28 @@ describe('pages module', () => {
           headers: { authorization: 'Bearer sim-msg-only-token' },
         }),
       );
-      assert.equal(denied.status, 403);
-      assert.equal((denied.body as { error: { code: number } }).error.code, 200);
+      assert.equal(denied.status, 400);
+      assert.equal((denied.body as { error: { code: number } }).error.code, 100);
+
+      const deniedDefault = await sim.server.router.handle(
+        makeReq({
+          method: 'GET',
+          path: `/v27.0/${SEED_IDS.pageId}`,
+          headers: { authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+        }),
+      );
+      assert.equal(deniedDefault.status, 400);
+      assert.equal((deniedDefault.body as { error: { code: number } }).error.code, 100);
+
+      const deniedFeed = await sim.server.router.handle(
+        makeReq({
+          method: 'GET',
+          path: `/v27.0/${SEED_IDS.pageId}/feed`,
+          headers: { authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+        }),
+      );
+      assert.equal(deniedFeed.status, 400);
+      assert.equal((deniedFeed.body as { error: { code: number } }).error.code, 10);
 
       const allowed = await sim.server.router.handle(
         makeReq({

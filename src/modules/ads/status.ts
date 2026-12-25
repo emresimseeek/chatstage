@@ -222,7 +222,7 @@ export function assertStatusAllowedForUpdate(status: string): void {
   if (status !== 'ACTIVE' && status !== 'PAUSED' && status !== 'ARCHIVED' && status !== 'DELETED') {
     throw adsError({
       code: 100,
-      message: `(#100) status must be one of ACTIVE, PAUSED, ARCHIVED, DELETED (got ${status})`,
+      message: `(#100) Param status must be one of {ACTIVE, PAUSED, ARCHIVED, DELETED} - got "${status}".`,
       userTitle: 'Invalid status',
       userMessage: 'Specify ACTIVE, PAUSED, ARCHIVED, or DELETED.',
       blame: [['status']],

@@ -280,7 +280,7 @@ function handleShareAdAccounts(ctx: RequestContext, pathParams: Record<string, s
 
   const permissions = typeof ctx.req.params.permissions === 'string' ? ctx.req.params.permissions : 'targeting_and_insights';
   if (permissions !== 'targeting' && permissions !== 'targeting_and_insights') {
-    throw invalidParameter('permissions must be targeting or targeting_and_insights', 'permissions');
+    throw invalidParameter(`Param permissions must be one of {targeting, targeting_and_insights} - got "${permissions}".`, 'permissions');
   }
   if (ctx.req.params.replace === true || ctx.req.params.replace === 'true') {
     state.sharedAccounts = [];

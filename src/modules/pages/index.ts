@@ -23,6 +23,7 @@ import {
 } from './manage.ts';
 import {
   ALL_PAGE_TASKS,
+  assertCanReadPage,
   assertCanReadPageField,
   assertPageAccess,
 } from './permissions.ts';
@@ -105,6 +106,9 @@ const pagesModule: SimModule = {
   ],
   hooks: {
     Page: {
+      beforeRead: (ctx, obj) => {
+        assertCanReadPage(ctx, obj);
+      },
       beforeUpdate: (ctx, obj, params) => {
         assertPageAccess(ctx, obj, {
           requirePageToken: true,

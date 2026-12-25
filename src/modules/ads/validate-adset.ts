@@ -109,7 +109,7 @@ function validateAdSetBudgetAndBid(
   const bidAmount = params.bid_amount !== undefined ? asInteger(params.bid_amount) : asInteger(existing?.fields.bid_amount);
   const bidStrategy = asString(params.bid_strategy) ?? asString(existing?.fields.bid_strategy) ?? asString(campaign?.fields.bid_strategy) ?? 'LOWEST_COST_WITHOUT_CAP';
   if (params.bid_strategy !== undefined && !BID_STRATEGIES.has(bidStrategy)) {
-    throw adsError({ code: 100, message: `(#100) Invalid bid_strategy: ${bidStrategy}`, userTitle: 'Invalid bid strategy', userMessage: 'Use a supported bid_strategy.', blame: [['bid_strategy']] });
+    throw adsError({ code: 100, message: `(#100) Param bid_strategy must be one of {${[...BID_STRATEGIES].join(', ')}} - got "${bidStrategy}".`, userTitle: 'Invalid bid strategy', userMessage: 'Use a supported bid_strategy.', blame: [['bid_strategy']] });
   }
   if (MANUAL_BID_STRATEGIES.has(bidStrategy) && (bidAmount === undefined || bidAmount <= 0)) {
     throw adsError({ code: 1885204, message: `(#1885204) bid_amount is required for bid_strategy ${bidStrategy}.`, userTitle: 'Missing bid amount', userMessage: 'Set bid_amount or switch bid_strategy.', blame: [['bid_amount'], ['bid_strategy']] });
@@ -141,13 +141,13 @@ function validateObjectiveAndSchedule(
   if (objective && optGoal) {
     const allowedGoals = OBJECTIVE_OPTIMIZATION_GOALS[objective];
     if (allowedGoals && !allowedGoals.includes(optGoal)) {
-      throw adsError({ code: 100, message: `(#100) optimization_goal '${optGoal}' is incompatible with campaign objective '${objective}'.`, userTitle: 'Incompatible optimization goal', userMessage: `Allowed goals for ${objective}: ${allowedGoals.join(', ')}.`, blame: [['optimization_goal']] });
+      throw adsError({ code: 100, message: `(#100) Param optimization_goal must be one of {${allowedGoals.join(', ')}} - got "${optGoal}".`, userTitle: 'Incompatible optimization goal', userMessage: `Allowed goals for ${objective}: ${allowedGoals.join(', ')}.`, blame: [['optimization_goal']] });
     }
   }
   if (objective && billingEvent) {
     const allowedBilling = OBJECTIVE_BILLING_EVENTS[objective];
     if (allowedBilling && !allowedBilling.includes(billingEvent)) {
-      throw adsError({ code: 100, message: `(#100) billing_event '${billingEvent}' is incompatible with campaign objective '${objective}'.`, userTitle: 'Incompatible billing event', userMessage: `Allowed billing events for ${objective}: ${allowedBilling.join(', ')}.`, blame: [['billing_event']] });
+      throw adsError({ code: 100, message: `(#100) Param billing_event must be one of {${allowedBilling.join(', ')}} - got "${billingEvent}".`, userTitle: 'Incompatible billing event', userMessage: `Allowed billing events for ${objective}: ${allowedBilling.join(', ')}.`, blame: [['billing_event']] });
     }
   }
   const startMs = params.start_time !== undefined ? parseTimeMs(params.start_time) : parseTimeMs(existing?.fields.start_time);

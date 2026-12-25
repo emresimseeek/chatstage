@@ -8,6 +8,7 @@ import {
   invalidAttachmentId,
   invalidProductId,
   mediaTemplateError,
+  messengerEnumError,
   messengerInvalidParam,
   productTemplateVersionUnsupported,
 } from './errors.ts';
@@ -15,6 +16,9 @@ import { getReusableAttachment } from './state.ts';
 import {
   DEPRECATED_MESSAGE_TAGS,
   MESSENGER_LIMITS,
+  MESSAGING_TYPES_LIST,
+  NOTIFICATION_TYPES_LIST,
+  SENDER_ACTIONS_LIST,
   SUPPORTED_MESSAGE_TAGS,
   SUPPORTED_MESSAGING_TYPES,
   SUPPORTED_NOTIFICATION_TYPES,
@@ -53,7 +57,8 @@ export interface ValidatedRecipient {
 export function validateRecipient(raw: unknown): ValidatedRecipient {
   const rec = parseJsonObject(raw, 'recipient');
   if (!rec) {
-    throw messengerInvalidParam('The parameter recipient is required', undefined, 'recipient');
+    // Observed on the real API, December 2026: missing recipient has no error_data.
+    throw messengerInvalidParam('The parameter recipient is required');
   }
   const present: ValidatedRecipient[] = [];
   if (asNonEmptyString(rec.id)) present.push({ kind: 'psid', id: String(rec.id).trim() });
@@ -79,16 +84,24 @@ export function validateRecipient(raw: unknown): ValidatedRecipient {
   return present[0]!;
 }
 
+/**
+ * Validates messaging_type enum first, matching real API check order (observed December 2026).
+ */
+export function validateMessagingTypeEnum(params: Record<string, unknown>): string {
+  const rawType = asNonEmptyString(params.messaging_type);
+  const messagingType = rawType ?? (params.tag ? 'MESSAGE_TAG' : 'RESPONSE');
+  if (!SUPPORTED_MESSAGING_TYPES.has(messagingType)) {
+    throw messengerEnumError('messaging_type', MESSAGING_TYPES_LIST, messagingType);
+  }
+  return messagingType;
+}
+
 export function validateMessagingTypeAndTag(params: Record<string, unknown>): {
   messagingType: string;
   tag?: string;
   notificationType: string;
 } {
-  const rawType = asNonEmptyString(params.messaging_type);
-  const messagingType = rawType ?? (params.tag ? 'MESSAGE_TAG' : 'RESPONSE');
-  if (!SUPPORTED_MESSAGING_TYPES.has(messagingType)) {
-    throw messengerInvalidParam(`Invalid messaging_type: ${messagingType}`, undefined, 'messaging_type');
-  }
+  const messagingType = validateMessagingTypeEnum(params);
   const tag = asNonEmptyString(params.tag);
   if (tag) {
     if (DEPRECATED_MESSAGE_TAGS.has(tag)) {
@@ -99,7 +112,7 @@ export function validateMessagingTypeAndTag(params: Record<string, unknown>): {
       );
     }
     if (!SUPPORTED_MESSAGE_TAGS.has(tag)) {
-      throw messengerInvalidParam(`Invalid message tag: ${tag}`, undefined, 'tag');
+      throw messengerEnumError('tag', [...SUPPORTED_MESSAGE_TAGS].filter((t) => !DEPRECATED_MESSAGE_TAGS.has(t)), tag);
     }
     if (messagingType !== 'MESSAGE_TAG') {
       throw messengerInvalidParam('messaging_type must be MESSAGE_TAG when tag is supplied', undefined, 'messaging_type');
@@ -109,7 +122,7 @@ export function validateMessagingTypeAndTag(params: Record<string, unknown>): {
   }
   const notificationType = asNonEmptyString(params.notification_type) ?? 'REGULAR';
   if (!SUPPORTED_NOTIFICATION_TYPES.has(notificationType)) {
-    throw messengerInvalidParam(`Invalid notification_type: ${notificationType}`, undefined, 'notification_type');
+    throw messengerEnumError('notification_type', NOTIFICATION_TYPES_LIST, notificationType);
   }
   return { messagingType, ...(tag ? { tag } : {}), notificationType };
 }
@@ -120,7 +133,7 @@ export function validateSenderAction(action: string, params: Record<string, unkn
   reaction?: string;
 } {
   if (!SUPPORTED_SENDER_ACTIONS.has(action)) {
-    throw messengerInvalidParam(`Invalid sender_action: ${action}`, undefined, 'sender_action');
+    throw messengerEnumError('sender_action', SENDER_ACTIONS_LIST, action);
   }
   if (params.message !== undefined) {
     throw messengerInvalidParam('sender_action cannot be combined with message', undefined, 'sender_action');
@@ -153,7 +166,7 @@ export function validateButtons(raw: unknown, allowedTypes?: ReadonlySet<string>
     if (!isRecord(item)) throw messengerInvalidParam('Each button must be an object', undefined, 'message');
     const type = asNonEmptyString(item.type);
     if (!type || !validTypes.has(type)) {
-      throw messengerInvalidParam(`Invalid button type: ${String(item.type)}`, undefined, 'message');
+      throw messengerEnumError('button.type', [...validTypes], String(item.type));
     }
     if (type !== 'account_link' && type !== 'account_unlink' && !asNonEmptyString(item.title)) {
       throw messengerInvalidParam(`Button type ${type} requires title`, undefined, 'message');
@@ -170,7 +183,7 @@ export function validateButtons(raw: unknown, allowedTypes?: ReadonlySet<string>
     if (item.webview_height_ratio !== undefined) {
       const ratio = String(item.webview_height_ratio);
       if (ratio !== 'compact' && ratio !== 'tall' && ratio !== 'full') {
-        throw messengerInvalidParam(`Invalid webview_height_ratio: ${ratio}`, undefined, 'message');
+        throw messengerEnumError('webview_height_ratio', ['compact', 'tall', 'full'], ratio);
       }
     }
     out.push(item);
@@ -190,7 +203,7 @@ export function validateQuickReplies(raw: unknown): Array<Record<string, unknown
     if (!isRecord(item)) throw messengerInvalidParam('Each quick reply must be an object', undefined, 'message');
     const contentType = asNonEmptyString(item.content_type);
     if (contentType !== 'text' && contentType !== 'user_phone_number' && contentType !== 'user_email' && contentType !== 'location') {
-      throw messengerInvalidParam(`Invalid quick_reply content_type: ${String(item.content_type)}`, undefined, 'message');
+      throw messengerEnumError('quick_reply.content_type', ['text', 'user_phone_number', 'user_email', 'location'], String(item.content_type));
     }
     if (contentType === 'text') {
       const title = typeof item.title === 'string' ? item.title : '';

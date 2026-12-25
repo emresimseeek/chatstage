@@ -55,8 +55,23 @@ const WRITABLE_PROFILE_FIELDS = new Set([
   'persistent_menu',
   'whitelisted_domains',
   'account_linking_url',
+  'home_url',
+  'description',
   'commands',
 ]);
+
+// Order matches real API error response (observed December 2026).
+const PROFILE_REQUIRED_ONE_OF = [
+  'get_started',
+  'persistent_menu',
+  'whitelisted_domains',
+  'account_linking_url',
+  'home_url',
+  'ice_breakers',
+  'platform',
+  'description',
+  'commands',
+] as const;
 
 const READABLE_PROFILE_FIELDS = new Set([
   ...WRITABLE_PROFILE_FIELDS,
@@ -207,9 +222,8 @@ export function handleMessengerProfile(
     const patch: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(ctx.req.params)) {
       if (key === 'access_token' || key === 'appsecret_proof' || key === 'platform') continue;
-      if (!WRITABLE_PROFILE_FIELDS.has(key)) {
-        throw messengerInvalidParam(`Unsupported messenger_profile property: ${key}`, undefined, key);
-      }
+      // Observed on the real API, December 2026: unknown top-level parameters are ignored.
+      if (!WRITABLE_PROFILE_FIELDS.has(key)) continue;
       if (key === 'persistent_menu') patch.persistent_menu = validatePersistentMenu(val);
       else if (key === 'ice_breakers') patch.ice_breakers = validateIceBreakers(val);
       else if (key === 'whitelisted_domains') patch.whitelisted_domains = validateWhitelistedDomains(val);
@@ -223,6 +237,9 @@ export function handleMessengerProfile(
       } else {
         patch[key] = val;
       }
+    }
+    if (Object.keys(patch).length === 0) {
+      throw messengerInvalidParam(`Requires one of the params: ${PROFILE_REQUIRED_ONE_OF.join(',')}`);
     }
     saveMessengerProfile(ctx, page.id, patch);
     return { status: 200, body: { result: 'success' } };

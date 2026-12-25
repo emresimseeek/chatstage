@@ -62,16 +62,14 @@ export function resolvePage(ctx: RequestContext, idOrMe: string): GraphObject {
 
 export function assertMessagingAccess(ctx: RequestContext, page: GraphObject): void {
   const token = ctx.token;
-  if (!token) {
+  // Observed on the real API, December 2026: Page messaging edges require a Page Access Token.
+  if (!token || token.type !== 'page') {
     throw pageAccessTokenRequired();
   }
-  if (token.type !== 'page' && token.type !== 'system_user' && token.type !== 'app') {
-    throw pageAccessTokenRequired();
-  }
-  if (token.type === 'page' && token.pageId && token.pageId !== page.id) {
+  if (token.pageId && token.pageId !== page.id) {
     throw messengerPermissionDenied('pages_messaging');
   }
-  if (token.type !== 'app' && !token.scopes.includes('*') && !token.scopes.includes('pages_messaging')) {
+  if (!token.scopes.includes('*') && !token.scopes.includes('pages_messaging')) {
     throw messengerPermissionDenied('pages_messaging');
   }
 }

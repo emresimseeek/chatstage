@@ -14,6 +14,8 @@ export const DEDUP_WINDOW_SECONDS = 48 * 60 * 60;
 export const FUTURE_TOLERANCE_SECONDS = 5 * 60;
 
 export const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
+// facebook-nodejs-business-sdk v27.0 (capi-param-builder-nodejs) appends a base64 metadata tag after `.` to SHA-256 hashes.
+export const SHA256_CAPI_RE = /^[a-f0-9]{64}(?:\.[A-Za-z0-9+/=_-]{4,32})?$/;
 export const ISO_CURRENCY_RE = /^[A-Za-z]{3}$/;
 
 export const ACTION_SOURCES = new Set([
@@ -108,7 +110,7 @@ function validateUserData(
       const vals = toStringValues(raw);
       if (vals.length === 0) continue;
       for (const v of vals) {
-        if (!SHA256_HEX_RE.test(v)) {
+        if (!SHA256_CAPI_RE.test(v)) {
           hadPii = true;
           return {
             error: `user_data.${key} must be SHA-256 hashed (64 lowercase hex characters)`,

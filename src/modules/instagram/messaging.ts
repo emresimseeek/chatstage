@@ -11,9 +11,11 @@ import { invalidParameter, missingParameter } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { assertMessagesScope, resolveIgTarget } from './auth.ts';
 import {
+  igEnumParamError,
   igInvalidMediaUrl,
   igMediaNotFound,
   igOutsideMessagingWindow,
+  igParamError,
   igPrivateReplyUnavailable,
 } from './errors.ts';
 import {
@@ -55,20 +57,12 @@ const REACTION_TO_EMOJI: Record<string, string> = {
 };
 
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
-  }
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
+  if (typeof raw === 'string' && raw.trim()) {
     try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      return null;
-    }
+      const parsed = JSON.parse(raw.trim()) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch { return null; }
   }
   return null;
 }
@@ -85,6 +79,9 @@ function isValidUrl(url: string): boolean {
     return false;
   }
 }
+
+const IG_MESSAGING_TYPES = ['RESPONSE', 'UPDATE', 'MESSAGE_TAG', 'UTILITY'] as const;
+const IG_SENDER_ACTIONS = ['mark_seen', 'typing_on', 'typing_off', 'react', 'unreact'] as const;
 
 function checkMessagingWindow(ctx: RequestContext, igUserId: string, recipientId: string, tag?: string): void {
   const conv = getOrCreateConversation(ctx, igUserId, recipientId);
@@ -234,7 +231,7 @@ function handleSenderAction(
     ctx.events.emit('chat.message', toPublicMessage(msg));
     return { status: 200, body: { recipient_id: recipientId } };
   }
-  throw invalidParameter(`Unsupported sender_action: ${action}`, 'sender_action');
+  throw igEnumParamError('sender_action', IG_SENDER_ACTIONS, action);
 }
 
 function handlePrivateReplyTarget(ctx: RequestContext, commentId: string): string {
@@ -380,14 +377,25 @@ export async function handleSendMessage(
 ): Promise<OutgoingResponse> {
   const target = resolveIgTarget(ctx, pathParams.id ?? 'me');
   assertMessagesScope(ctx, target.loginMode);
+  // Real API order (observed December 2026): messaging_type enum -> recipient -> valid ID -> message/sender_action.
+  const rawMessagingType = asNonEmptyString(ctx.req.params.messaging_type);
+  if (rawMessagingType && !(IG_MESSAGING_TYPES as readonly string[]).includes(rawMessagingType)) {
+    throw igEnumParamError('messaging_type', IG_MESSAGING_TYPES, rawMessagingType);
+  }
   const recipientObj = parseJsonObject(ctx.req.params.recipient);
-  if (!recipientObj) throw missingParameter('recipient');
+  if (!recipientObj) throw igParamError('The parameter recipient is required');
 
   const senderAction = asNonEmptyString(ctx.req.params.sender_action);
   const recipientIdRaw = asNonEmptyString(recipientObj.id);
   const commentId = asNonEmptyString(recipientObj.comment_id);
+  if (recipientIdRaw && !commentId) {
+    const knownContact = ctx.store.getObject(`igc_${recipientIdRaw}`) ?? ctx.store.getObject(recipientIdRaw);
+    if ((!knownContact || knownContact.type === 'Page' || knownContact.type === 'WhatsAppBusinessAccount' || knownContact.type === 'WhatsAppBusinessPhoneNumber') && !/^\d{5,}$/.test(recipientIdRaw)) {
+      throw igParamError('Parameter error: You cannot send messages to this id');
+    }
+  }
   if (senderAction) {
-    if (!recipientIdRaw) throw missingParameter('recipient.id');
+    if (!recipientIdRaw) throw igParamError('The parameter recipient is required');
     return handleSenderAction(ctx, target.igUser.id, recipientIdRaw, senderAction);
   }
 
@@ -401,7 +409,7 @@ export async function handleSendMessage(
     recipientId = recipientIdRaw;
     checkMessagingWindow(ctx, target.igUser.id, recipientId, tag);
   } else {
-    throw missingParameter('recipient.id');
+    throw igParamError('The parameter recipient is required');
   }
 
   const msgObj = parseJsonObject(ctx.req.params.message);

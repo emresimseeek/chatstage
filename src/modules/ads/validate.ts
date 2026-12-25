@@ -101,7 +101,7 @@ function validateSpecialAdCategories(params: Params, existing?: GraphObject): st
     if (!SPECIAL_AD_CATEGORIES.has(cat)) {
       throw adsError({
         code: 100,
-        message: `(#100) Invalid special_ad_categories value: ${cat}`,
+        message: `(#100) Param special_ad_categories must be one of {${[...SPECIAL_AD_CATEGORIES].join(', ')}} - got "${cat}".`,
         userTitle: 'Invalid special ad category',
         userMessage: `Category '${cat}' is not a valid Special Ad Category.`,
         blame: [['special_ad_categories']],
@@ -160,13 +160,25 @@ export function validateCampaignParams(ctx: RequestContext, account: GraphObject
   const specialCategories = validateSpecialAdCategories(params, existing);
   const objective = asString(params.objective) ?? asString(existing?.fields.objective);
   if (params.objective !== undefined && (!objective || !VALID_OBJECTIVES.has(objective))) {
-    throw adsError({ code: 100, message: `(#100) Invalid campaign objective: ${String(params.objective)}`, userTitle: 'Invalid objective', userMessage: 'Choose a valid Marketing API campaign objective.', blame: [['objective']] });
+    throw adsError({
+      code: 100,
+      message: `(#100) Param objective must be one of {${[...VALID_OBJECTIVES].join(', ')}} - got "${String(params.objective)}".`,
+      userTitle: 'Invalid objective',
+      userMessage: 'Choose a valid Marketing API campaign objective.',
+      blame: [['objective']],
+    });
   }
   validateCampaignBudgets(account, params, existing);
   if (params.bid_strategy !== undefined) {
     const bs = asString(params.bid_strategy);
     if (!bs || !BID_STRATEGIES.has(bs)) {
-      throw adsError({ code: 100, message: `(#100) Invalid bid_strategy: ${String(params.bid_strategy)}`, userTitle: 'Invalid bid strategy', userMessage: 'Use a supported bid_strategy value.', blame: [['bid_strategy']] });
+      throw adsError({
+        code: 100,
+        message: `(#100) Param bid_strategy must be one of {${[...BID_STRATEGIES].join(', ')}} - got "${String(params.bid_strategy)}".`,
+        userTitle: 'Invalid bid strategy',
+        userMessage: 'Use a supported bid_strategy value.',
+        blame: [['bid_strategy']],
+      });
     }
   }
   if (params.stop_time !== undefined) {

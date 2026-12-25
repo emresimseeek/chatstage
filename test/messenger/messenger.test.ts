@@ -429,4 +429,47 @@ describe('messenger module', () => {
       await sim.server.close();
     }
   });
+
+  it('matches real API Send API check order, profile empty, thread_owner and token errors', async () => {
+    const sim = await createTestSim();
+    try {
+      const badType = await sim.server.router.handle(makeReq({
+        method: 'POST', path: `/v27.0/${SEED_IDS.pageId}/messages`,
+        params: { recipient: { id: '1' }, messaging_type: 'NOPE', message: { text: 'x' } },
+      }));
+      assert.equal(badType.status, 400);
+      assert.equal((badType.body as { error: { message: string } }).error.message, '(#100) Param messaging_type must be one of {RESPONSE, UPDATE, MESSAGE_TAG, UTILITY} - got "NOPE".');
+
+      const emptySend = await sim.server.router.handle(makeReq({ method: 'POST', path: `/v27.0/${SEED_IDS.pageId}/messages`, params: {} }));
+      assert.equal(emptySend.status, 400);
+      assert.equal((emptySend.body as { error: { message: string } }).error.message, '(#100) The parameter recipient is required');
+      assert.equal((emptySend.body as { error: { error_data?: unknown } }).error.error_data, undefined);
+
+      const badPsid = await sim.server.router.handle(makeReq({
+        method: 'POST', path: `/v27.0/${SEED_IDS.pageId}/messages`, params: { recipient: { id: '1' }, message: { text: 'x' } },
+      }));
+      assert.equal(badPsid.status, 400);
+      assert.equal((badPsid.body as { error: { message: string } }).error.message, '(#100) Parameter error: You cannot send messages to this id');
+
+      const emptyProfile = await sim.server.router.handle(makeReq({ method: 'POST', path: `/v27.0/${SEED_IDS.pageId}/messenger_profile`, params: {} }));
+      assert.equal(emptyProfile.status, 400);
+      assert.equal((emptyProfile.body as { error: { code: number } }).error.code, 100);
+
+      const badOwner = await sim.server.router.handle(makeReq({
+        method: 'GET', path: `/v27.0/${SEED_IDS.pageId}/thread_owner`, query: new URLSearchParams({ recipient: '1' }),
+      }));
+      assert.equal(badOwner.status, 400);
+      assert.equal((badOwner.body as { error: { message: string } }).error.message, '(#100) Param recipient is not a valid PSID/live_chat_id/IGSID ID');
+
+      const badTok = await sim.server.router.handle(makeReq({
+        method: 'GET', path: `/v27.0/${SEED_IDS.pageId}/conversations`,
+        headers: { authorization: `Bearer ${SEED_SECRETS.systemToken}` },
+      }));
+      assert.equal(badTok.status, 400);
+      assert.equal((badTok.body as { error: { code: number } }).error.code, 190);
+      assert.equal((badTok.body as { error: { error_subcode?: number } }).error.error_subcode, undefined);
+    } finally {
+      await sim.server.close();
+    }
+  });
 });

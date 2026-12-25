@@ -219,6 +219,19 @@ describe('conversions module', () => {
         ],
       }));
       assert.equal(msgOk.status, 200);
+
+      // Official SDK v27.0 appends a base64 metadata tag after `.` to SHA-256 PII digests.
+      const sdkTagOk = await h.router.handle(makeReq('POST', `/${PIXEL_ID}/events`, {
+        data: [
+          {
+            event_name: 'Lead',
+            event_time: now - 5,
+            action_source: 'chat',
+            user_data: { em: [`${sha256('buyer@example.invalid')}.AQQCAQMC`] },
+          },
+        ],
+      }));
+      assert.equal(sdkTagOk.status, 200);
     } finally {
       h.close();
     }

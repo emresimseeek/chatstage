@@ -76,6 +76,13 @@ export function assertLeadsRetrieval(ctx: RequestContext): void {
   }
 }
 
+export function assertPagesManageAds(ctx: RequestContext): void {
+  // Observed on the real API, December 2026: /{page}/leadgen_forms requires pages_manage_ads (403 #200).
+  if (!ctx.token || (!ctx.token.scopes.includes('*') && !ctx.token.scopes.includes('pages_manage_ads'))) {
+    throw missingPermission('pages_manage_ads');
+  }
+}
+
 export function validateLeadFormParams(params: Params): Params {
   const name = typeof params.name === 'string' ? params.name.trim() : '';
   if (!name) throw invalidParameter('name is required for LeadgenForm', 'name');
@@ -92,7 +99,7 @@ export function validateLeadFormParams(params: Params): Params {
     const rec = q as Record<string, unknown>;
     const qType = typeof rec.type === 'string' ? rec.type.trim().toUpperCase() : '';
     if (!qType || !QUESTION_TYPES.has(qType)) {
-      throw invalidParameter(`Unsupported question type '${qType}' at questions[${i}]`, 'questions');
+      throw invalidParameter(`Param questions[${i}].type must be one of {${[...QUESTION_TYPES].join(', ')}} - got "${qType}".`, 'questions');
     }
     if (qType === 'CUSTOM' && typeof rec.label !== 'string') {
       throw invalidParameter(`questions[${i}].label is required for CUSTOM question`, 'questions');
@@ -101,7 +108,7 @@ export function validateLeadFormParams(params: Params): Params {
   }
   const status = typeof params.status === 'string' ? params.status.toUpperCase() : 'ACTIVE';
   if (!FORM_STATUSES.has(status)) {
-    throw invalidParameter(`Invalid LeadgenForm status: ${status}`, 'status');
+    throw invalidParameter(`Param status must be one of {${[...FORM_STATUSES].join(', ')}} - got "${status}".`, 'status');
   }
   return {
     ...params,
@@ -193,7 +200,7 @@ export function matchesLeadFilters(lead: GraphObject, rules: readonly LeadFilter
         if (!(createdSec >= target)) return false;
         break;
       default:
-        throw invalidParameter(`Unsupported filtering operator: ${rule.operator}`, 'filtering');
+        throw invalidParameter(`Param filtering.operator must be one of {LESS_THAN, LESS_THAN_OR_EQUAL, GREATER_THAN, GREATER_THAN_OR_EQUAL} - got "${rule.operator}".`, 'filtering');
     }
   }
   return true;

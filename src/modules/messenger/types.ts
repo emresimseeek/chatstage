@@ -64,27 +64,33 @@ export const SUPPORTED_MESSAGE_TAGS = new Set([
   'POST_PURCHASE_UPDATE',
 ]);
 
-export const SUPPORTED_MESSAGING_TYPES = new Set([
+// Order matches real API error response (observed December 2026).
+export const MESSAGING_TYPES_LIST = [
   'RESPONSE',
   'UPDATE',
   'MESSAGE_TAG',
-  'NON_PROMOTIONAL_SUBSCRIPTION',
   'UTILITY',
-]);
+] as const;
 
-export const SUPPORTED_SENDER_ACTIONS = new Set([
+export const SUPPORTED_MESSAGING_TYPES = new Set<string>(MESSAGING_TYPES_LIST);
+
+export const SENDER_ACTIONS_LIST = [
   'mark_seen',
   'typing_on',
   'typing_off',
   'react',
   'unreact',
-]);
+] as const;
 
-export const SUPPORTED_NOTIFICATION_TYPES = new Set([
+export const SUPPORTED_SENDER_ACTIONS = new Set<string>(SENDER_ACTIONS_LIST);
+
+export const NOTIFICATION_TYPES_LIST = [
   'REGULAR',
   'SILENT_PUSH',
   'NO_PUSH',
-]);
+] as const;
+
+export const SUPPORTED_NOTIFICATION_TYPES = new Set<string>(NOTIFICATION_TYPES_LIST);
 
 export const LIKE_STICKER_ID = 369239263222822;
 export const PAGE_INBOX_APP_ID = '26390203743090';

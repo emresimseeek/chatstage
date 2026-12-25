@@ -185,6 +185,14 @@ export function igPrivateReplyUnavailable(reason: string): GraphError {
   });
 }
 
+export function igParamError(message: string): GraphError {
+  return igError({ status: 400, code: 100, message: message.startsWith('(#100)') ? message : `(#100) ${message}` });
+}
+
+export function igEnumParamError(param: string, allowed: readonly string[], got: string): GraphError {
+  return igParamError(`Param ${param} must be one of {${allowed.join(', ')}} - got "${got}".`);
+}
+
 export function igFacebookLoginOnly(feature: string): GraphError {
   return igError({
     status: 400,

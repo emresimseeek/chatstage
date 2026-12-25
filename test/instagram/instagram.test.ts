@@ -410,6 +410,23 @@ describe('instagram module', () => {
       assert.equal(okTag.status, 200);
       const hashtagId = (okTag.body.data as Array<{ id: string }>)[0]?.id;
       assert.equal(typeof hashtagId, 'string');
+
+      // Contacts list returns unprefixed contact IDs (no igc_ prefix leak).
+      const contactsRes = await req('GET', '/_sim/instagram/contacts');
+      assert.equal(contactsRes.status, 200);
+      const contactsData = (contactsRes.body.data as Array<{ id: string }>);
+      assert.ok(contactsData.length > 0);
+      assert.equal(contactsData.some((c) => c.id.startsWith('igc_')), false);
+
+      // Send API checks messaging_type enum before recipient.
+      const badMt = await req(
+        'POST',
+        `/v27.0/${SEED_IDS.igUserId}/messages`,
+        { recipient: { id: '1' }, messaging_type: 'NOPE', message: { text: 'x' } },
+        { Authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+      );
+      assert.equal(badMt.status, 400);
+      assert.equal((badMt.body.error as { message: string }).message, '(#100) Param messaging_type must be one of {RESPONSE, UPDATE, MESSAGE_TAG, UTILITY} - got "NOPE".');
     } finally {
       await server.close();
     }

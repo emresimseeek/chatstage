@@ -33,7 +33,7 @@ export function validateFeedSchedule(raw: unknown, nowMs: number, fieldName = 's
   }
   const interval = typeof parsed.interval === 'string' ? parsed.interval.toUpperCase() : '';
   if (!FEED_INTERVALS.has(interval)) {
-    throw invalidParameter(`${fieldName}.interval must be HOURLY, DAILY, WEEKLY, or MONTHLY`, fieldName);
+    throw invalidParameter(`Param ${fieldName}.interval must be one of {${[...FEED_INTERVALS].join(', ')}} - got "${interval}".`, fieldName);
   }
   const url = typeof parsed.url === 'string' ? parsed.url.trim() : '';
   if (!url) {
@@ -57,7 +57,7 @@ export function validateFeedSchedule(raw: unknown, nowMs: number, fieldName = 's
   if (interval === 'WEEKLY') {
     const dow = typeof parsed.day_of_week === 'string' ? parsed.day_of_week.toUpperCase() : '';
     if (!DAYS_OF_WEEK.has(dow)) {
-      throw invalidParameter(`${fieldName}.day_of_week must be SUNDAY through SATURDAY`, fieldName);
+      throw invalidParameter(`Param ${fieldName}.day_of_week must be one of {${[...DAYS_OF_WEEK].join(', ')}} - got "${dow}".`, fieldName);
     }
     dayOfWeek = dow;
   }

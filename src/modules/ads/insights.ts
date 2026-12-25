@@ -62,7 +62,7 @@ function resolveDateRange(ctx: RequestContext): { since: string; until: string }
   if (!SUPPORTED_DATE_PRESETS.has(preset)) {
     throw adsError({
       code: 100,
-      message: `(#100) Unsupported date_preset: ${preset}`,
+      message: `(#100) Param date_preset must be one of {${[...SUPPORTED_DATE_PRESETS].join(', ')}} - got "${preset}".`,
       userTitle: 'Invalid date preset',
       userMessage: `Choose a valid date_preset instead of '${preset}'.`,
       blame: [['date_preset']],
@@ -103,7 +103,7 @@ function validateBreakdownsAndFields(fields: readonly string[], breakdowns: read
     if (!SUPPORTED_ACTION_BREAKDOWNS.has(ab)) {
       throw adsError({
         code: 100,
-        message: `(#100) Invalid action_breakdown '${ab}'.`,
+        message: `(#100) Param action_breakdowns must be one of {${[...SUPPORTED_ACTION_BREAKDOWNS].join(', ')}} - got "${ab}".`,
         userTitle: 'Invalid action breakdown',
         userMessage: `Action breakdown '${ab}' is not supported.`,
         blame: [['action_breakdowns']],

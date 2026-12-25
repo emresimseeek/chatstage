@@ -28,3 +28,15 @@
 
 9. **Local HTTP/HTTPS webhook callback URLs**
    - `reference/docs/business-messaging/messenger-platform/webhooks.md` requires public HTTPS callbacks with valid CA certificates. meta-sim allows local loopback HTTP/HTTPS callbacks for offline testing.
+
+10. **Send API validation order and error texts (observed on the real API, December 2026)**
+    - `messaging_type` enum is validated before `recipient`, with `{RESPONSE, UPDATE, MESSAGE_TAG, UTILITY}` and format `(#100) Param messaging_type must be one of {...} - got "X".` (no `error_data`).
+    - Missing `recipient` returns `(#100) The parameter recipient is required` with no `error_data`.
+    - Unknown or non-PSID `recipient.id` returns `(#100) Parameter error: You cannot send messages to this id`; `#551` is reserved for a known user who cannot be reached.
+    - `POST /{page}/messenger_profile` ignores unknown top-level parameters and rejects bodies with none of the known properties (`get_started,persistent_menu,whitelisted_domains,account_linking_url,home_url,ice_breakers,platform,description,commands`).
+    - `GET /{page}/thread_owner` with a non-PSID `recipient` returns `(#100) Param recipient is not a valid PSID/live_chat_id/IGSID ID`.
+    - Calling Page messaging edges (`conversations`, etc.) with a non-Page token returns `400 (#190) This method must be called with a Page Access Token` (no subcode).
+
+11. **Page read permissions (observed on the real API, December 2026)**
+    - `GET /{page}` (default fields or `id,name,category` or `instagram_business_account`) and `GET /me` with a Page token require `pages_read_engagement` (`400 #100`); `pages_manage_metadata` alone is refused.
+    - `GET /{page}/feed` without `pages_read_engagement` returns `400 #10` (not `403 #200`).

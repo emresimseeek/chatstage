@@ -9,7 +9,7 @@
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { messengerInvalidParam } from './errors.ts';
+import { messengerEnumError, messengerInvalidParam, messengerInvalidRecipientId } from './errors.ts';
 import {
   assertMessagingAccess,
   formatGraphTime,
@@ -45,7 +45,7 @@ export function handleGetConversations(
   assertMessagingAccess(ctx, page);
   const platform = asNonEmptyString(ctx.req.query.get('platform') ?? ctx.req.params.platform);
   if (platform && platform !== 'messenger' && platform !== 'instagram') {
-    throw messengerInvalidParam(`Invalid platform: ${platform}`, undefined, 'platform');
+    throw messengerEnumError('platform', ['messenger', 'instagram'], platform);
   }
   const userId = asNonEmptyString(ctx.req.query.get('user_id') ?? ctx.req.params.user_id);
   const threads = listThreadsForPage(ctx, page.id, platform, userId);
@@ -89,7 +89,12 @@ export function handleGetThreadOwner(
   assertMessagingAccess(ctx, page);
   const recipientId = asNonEmptyString(ctx.req.query.get('recipient') ?? ctx.req.params.recipient);
   if (!recipientId) {
-    throw messengerInvalidParam('recipient parameter is required', undefined, 'recipient');
+    throw messengerInvalidParam('The parameter recipient is required');
+  }
+  // Observed on the real API, December 2026: invalid/unknown non-PSID id returns #100.
+  const contact = ctx.store.getObject(recipientId);
+  if ((!contact || contact.type !== 'User') && !/^\d{5,}$/.test(recipientId)) {
+    throw messengerInvalidRecipientId();
   }
   const thread = getThread(ctx, page.id, recipientId, 'messenger');
   if (!thread || !thread.owner_app_id) {

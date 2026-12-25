@@ -5,6 +5,7 @@
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { handleSingleAttachment, handleUploadAttachment } from './attachments.ts';
 import {
+  messengerCannotSendToId,
   messengerInvalidParam,
   outsideMessagingWindow,
   personNotAvailable,
@@ -32,6 +33,7 @@ import {
 import {
   parseJsonObject,
   validateMessagingTypeAndTag,
+  validateMessagingTypeEnum,
   validateQuickReplies,
   validateRecipient,
   validateSenderAction,
@@ -238,30 +240,35 @@ function buildOutboundMessageFields(
   throw messengerInvalidParam('message must include text, attachment, attachments, or sticker_id', undefined, 'message');
 }
 
+function resolveSendRecipient(ctx: RequestContext, page: GraphObject, rec: ValidatedRecipient): { recipientId: string; isPrivateReply: boolean } {
+  const isPrivateReply = rec.kind === 'post_id' || rec.kind === 'comment_id';
+  const recipientId = isPrivateReply ? validatePrivateReply(ctx, page, rec) : rec.id;
+  const contact = ctx.store.getObject(recipientId);
+  if (rec.kind === 'psid') {
+    // Unknown ID or non-User node (e.g. "1" or a Page ID) returns #100 Parameter error, not #551.
+    // #551 is only for a known person who cannot be reached (blocked or unavailable).
+    if (!contact || contact.type !== 'User') throw messengerCannotSendToId();
+    if (contact.fields.messenger_blocked === true || contact.fields.messenger_unavailable === true) throw personNotAvailable(recipientId);
+  } else if (contact?.fields.messenger_blocked === true || contact?.fields.messenger_unavailable === true) {
+    throw personNotAvailable(recipientId);
+  } else if (!contact && (rec.kind === 'user_ref' || rec.kind === 'one_time_notif_token' || rec.kind === 'notification_messages_token' || isPrivateReply)) {
+    getOrCreateContact(ctx, recipientId);
+  } else if (!contact) {
+    throw messengerCannotSendToId();
+  }
+  return { recipientId, isPrivateReply };
+}
+
 export async function handleSendMessage(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): Promise<OutgoingResponse> {
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
+  // Real API order (observed December 2026): messaging_type enum -> recipient -> PSID validity -> message/sender_action.
+  validateMessagingTypeEnum(ctx.req.params);
   const rec = validateRecipient(ctx.req.params.recipient);
-
-  let recipientId = rec.id;
-  let isPrivateReply = false;
-  if (rec.kind === 'post_id' || rec.kind === 'comment_id') {
-    recipientId = validatePrivateReply(ctx, page, rec);
-    isPrivateReply = true;
-  }
-
-  const contact = ctx.store.getObject(recipientId);
-  if (contact?.fields.messenger_blocked === true || contact?.fields.messenger_unavailable === true) {
-    throw personNotAvailable(recipientId);
-  }
-  if (!contact && (rec.kind === 'user_ref' || rec.kind === 'one_time_notif_token' || rec.kind === 'notification_messages_token' || isPrivateReply)) {
-    getOrCreateContact(ctx, recipientId);
-  } else if (!contact) {
-    throw personNotAvailable(recipientId);
-  }
+  const { recipientId, isPrivateReply } = resolveSendRecipient(ctx, page, rec);
 
   const thread = getOrCreateThread(ctx, page.id, recipientId, 'messenger');
   const senderAction = asNonEmptyString(ctx.req.params.sender_action);

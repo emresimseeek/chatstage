@@ -17,6 +17,18 @@ export function messengerInvalidParam(message: string, subcode?: number, blameFi
   });
 }
 
+export function messengerEnumError(param: string, allowed: readonly string[], got: string): GraphError {
+  return messengerInvalidParam(`Param ${param} must be one of {${allowed.join(', ')}} - got "${got}".`);
+}
+
+export function messengerCannotSendToId(): GraphError {
+  return messengerInvalidParam('Parameter error: You cannot send messages to this id');
+}
+
+export function messengerInvalidRecipientId(): GraphError {
+  return messengerInvalidParam('Param recipient is not a valid PSID/live_chat_id/IGSID ID');
+}
+
 export function invalidAttachmentId(): GraphError {
   return messengerInvalidParam(
     'Possible invalid ID or you do not own the attachment.',
@@ -84,12 +96,12 @@ export function messengerPermissionDenied(permission = 'pages_messaging'): Graph
 }
 
 export function pageAccessTokenRequired(): GraphError {
+  // Observed on the real API, December 2026: calling Page messaging edges with a non-Page token returns 400 #190 without subcode.
   return new GraphError({
-    status: 401,
+    status: 400,
     code: 190,
-    subcode: 2069032,
     type: 'OAuthException',
-    message: 'A Page access token is required for this call.',
+    message: '(#190) This method must be called with a Page Access Token',
   });
 }
 

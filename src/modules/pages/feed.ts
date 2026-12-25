@@ -9,6 +9,9 @@ import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '
 import {
   assertPageAccess,
   commentAsUserError,
+  hasScope,
+  pageFeedReadEngagementRequiredError,
+  pageTokenRequiredError,
   resolvePageNode,
 } from './permissions.ts';
 
@@ -101,15 +104,21 @@ export async function emitPageFeedWebhook(
   }
 }
 
+function assertCanReadPageFeed(ctx: RequestContext, page: GraphObject): void {
+  if (!ctx.token) throw pageTokenRequiredError();
+  if (!hasScope(ctx, 'pages_read_engagement') && !hasScope(ctx, 'pages_read_user_engagement')) {
+    throw pageFeedReadEngagementRequiredError();
+  }
+  assertPageAccess(ctx, page, { anyScopes: ['pages_read_engagement', 'pages_read_user_engagement'] });
+}
+
 export async function handlePageFeed(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): Promise<OutgoingResponse> {
   const page = resolvePageNode(ctx, pathParams.id ?? 'me');
   if (ctx.req.method === 'GET') {
-    assertPageAccess(ctx, page, {
-      anyScopes: ['pages_read_engagement', 'pages_read_user_engagement'],
-    });
+    assertCanReadPageFeed(ctx, page);
     const includeHidden = ctx.req.query.get('include_hidden') === 'true';
     const rawFields = ctx.req.query.get('fields') ?? asNonEmptyString(ctx.req.params.fields) ?? null;
     const posts = ctx.store.listConnected(page.id, 'feed')
@@ -194,9 +203,7 @@ export async function handlePagePhotos(
 ): Promise<OutgoingResponse> {
   const page = resolvePageNode(ctx, pathParams.id ?? 'me');
   if (ctx.req.method === 'GET') {
-    assertPageAccess(ctx, page, {
-      anyScopes: ['pages_read_engagement', 'pages_read_user_engagement'],
-    });
+    assertCanReadPageFeed(ctx, page);
     const photos = ctx.store.listConnected(page.id, 'photos').filter((o) => o.type === 'Photo');
     const paging = parsePagingParams(ctx.req.query, ctx.req.params);
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
@@ -298,9 +305,7 @@ export async function handleCommentsEdge(
   if (!page) throw unknownObject(pageId);
 
   if (ctx.req.method === 'GET') {
-    assertPageAccess(ctx, page, {
-      anyScopes: ['pages_read_engagement', 'pages_read_user_engagement'],
-    });
+    assertCanReadPageFeed(ctx, page);
     const rawFields = ctx.req.query.get('fields') ?? asNonEmptyString(ctx.req.params.fields) ?? null;
     const comments = ctx.store.listConnected(target.id, 'comments')
       .filter((o) => o.type === 'Comment');

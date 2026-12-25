@@ -31,8 +31,9 @@ import {
 
 function pickResponseFields(obj: GraphObject, rawFields: string | null): Record<string, unknown> {
   const selections = parseFields(rawFields);
+  // Default response for Marketing API ad objects is `id` only.
   if (selections.length === 0) {
-    return { id: obj.id, ...(obj.fields.name ? { name: obj.fields.name } : {}) };
+    return { id: obj.id };
   }
   const out: Record<string, unknown> = { id: obj.id };
   for (const sel of selections) {
