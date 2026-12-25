@@ -1,6 +1,11 @@
 // Pre-recipient validation checks for Messenger Send API requests.
 // Order observed on real API (December 2026): recipient format -> tag/attachment type -> PSID validity.
-import { messengerInvalidParam } from './errors.ts';
+import {
+  messengerInvalidParam,
+  messengerOnlyOneMessageField,
+  messengerQuickReplyTitleRequired,
+  messengerTooManyQuickReplies,
+} from './errors.ts';
 import { DEPRECATED_MESSAGE_TAGS, MESSENGER_LIMITS, SUPPORTED_MESSAGE_TAGS } from './types.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -115,13 +120,27 @@ export function validateMessageAttachmentTypePrecheck(params: Record<string, unk
   if (typeof msg.text === 'string' && msg.text.length > MESSENGER_LIMITS.maxTextLength) {
     throw messengerInvalidParam(`Length of param message[text] must be less than or equal to ${MESSENGER_LIMITS.maxTextLength}`);
   }
+  const bodyFieldCount = [msg.text, msg.attachment, msg.dynamic_text].filter((v) => v !== undefined && v !== null).length;
+  if (bodyFieldCount > 1) {
+    throw messengerOnlyOneMessageField();
+  }
   if (Array.isArray(msg.quick_replies)) {
+    if (msg.quick_replies.length > MESSENGER_LIMITS.maxQuickReplies) {
+      throw messengerTooManyQuickReplies();
+    }
     for (let i = 0; i < msg.quick_replies.length; i += 1) {
       const qr = msg.quick_replies[i];
       if (!isRecord(qr)) continue;
       const ct = asNonEmptyString(qr.content_type);
       if (!ct || !VALID_QUICK_REPLY_TYPES.has(ct)) {
         throw messengerInvalidParam(`Param message[quick_replies][${i}][content_type] has an invalid value. Please check our developer doc for details.`);
+      }
+      if (ct === 'text') {
+        const title = typeof qr.title === 'string' ? qr.title : '';
+        const imageUrl = asNonEmptyString(qr.image_url);
+        if (!title && !imageUrl) {
+          throw messengerQuickReplyTitleRequired();
+        }
       }
     }
   }

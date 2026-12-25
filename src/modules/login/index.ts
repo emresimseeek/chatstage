@@ -17,7 +17,7 @@ import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { assertPageReadPermission } from '../../core/permissions.ts';
 import { nodeType } from '../../core/route-match.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
-import type { RequestContext, SimContext, SimModule } from '../../core/types.ts';
+import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 
 const VALID_SUBSCRIPTION_OBJECTS = new Set([
   'user',
@@ -316,6 +316,37 @@ function handleSubscribedApps(
   throw invalidParameter(`Unsupported method ${ctx.req.method}`);
 }
 
+function handlePicture(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
+  // docs: graph-api/reference/user/picture
+  const rawId = pathParams.id ?? 'me';
+  const obj = rawId === 'me' ? resolveMeObject(ctx) : ctx.store.getObject(rawId);
+  if (!obj) {
+    if (ctx.token?.type === 'app' && rawId === 'me') throw appTokenMeError();
+    throw unknownObject(rawId);
+  }
+  const typeSizes: Record<string, number> = { small: 50, normal: 100, large: 200, square: 50 };
+  const picType = asString(ctx.req.query.get('type') ?? ctx.req.params.type)?.toLowerCase() ?? 'square';
+  const defaultSize = typeSizes[picType] ?? 50;
+  const parseDim = (v: unknown) => {
+    const n = Number.parseInt(String(v ?? ''), 10);
+    return Number.isFinite(n) && n > 0 ? n : defaultSize;
+  };
+  const width = parseDim(ctx.req.query.get('width') ?? ctx.req.params.width);
+  const height = parseDim(ctx.req.query.get('height') ?? ctx.req.params.height);
+  const baseUrl = ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl;
+  const storedPic = asString(obj.fields.picture) ?? asString(obj.fields.profile_pic);
+  const isSilhouette = !storedPic;
+  const url = storedPic
+    ? (/^https?:\/\//i.test(storedPic) ? storedPic : `${baseUrl}${storedPic.startsWith('/') ? '' : '/'}${storedPic}`)
+    : `${baseUrl}/_sim/media/${encodeURIComponent(obj.id)}-silhouette`;
+  const redirectRaw = String(ctx.req.query.get('redirect') ?? ctx.req.params.redirect ?? 'true').toLowerCase();
+  const redirect = redirectRaw !== '0' && redirectRaw !== 'false';
+  if (!redirect) {
+    return { status: 200, body: { data: { height, is_silhouette: isSilhouette, url, width } } };
+  }
+  return { status: 302, headers: { Location: url }, body: null, raw: Buffer.alloc(0), contentType: 'text/plain' };
+}
+
 function handleAppTestUsers(
   ctx: RequestContext,
   pathParams: Record<string, string>,
@@ -352,6 +383,22 @@ const loginModule: SimModule = {
       pattern: '/me/accounts',
       coverage: ['User/accounts'],
       handler: handleMeAccounts,
+    },
+    {
+      method: 'GET',
+      pattern: '/me/picture',
+      coverage: ['User/picture', 'Page/picture'],
+      handler: handlePicture,
+    },
+    {
+      method: 'GET',
+      pattern: '/:id/picture',
+      match: (ctx, p) => {
+        const t = nodeType(ctx, p.id ?? '');
+        return t === 'User' || t === 'Page';
+      },
+      coverage: ['User/picture', 'Page/picture'],
+      handler: handlePicture,
     },
     {
       method: 'GET',

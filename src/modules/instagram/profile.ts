@@ -5,10 +5,10 @@
 // docs: business-messaging/instagram-messaging/features/persistent-menu.md
 // docs: instagram-platform/instagram-api-with-instagram-login/welcome-message-ads.md
 // docs: business-messaging/instagram-messaging/features/user-profile.md
-import { invalidParameter, missingParameter, unknownObject } from '../../core/errors.ts';
+import { invalidParameter, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { assertBasicScope, assertMessagesScope, resolveIgTarget } from './auth.ts';
-import { igUserConsentRequired } from './errors.ts';
+import { assertBasicScope, assertMessagesScope, findLinkedIgUser, resolveIgTarget } from './auth.ts';
+import { igPageNotLinked, igUserConsentRequired } from './errors.ts';
 import {
   deleteWelcomeFlow,
   getConversationById,
@@ -64,7 +64,14 @@ export function handleGetConversations(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): OutgoingResponse {
-  const target = resolveIgTarget(ctx, pathParams.id ?? 'me');
+  const rawId = pathParams.id ?? 'me';
+  if (rawId !== 'me') {
+    const obj = ctx.store.getObject(rawId);
+    if (obj?.type === 'Page' && (!findLinkedIgUser(ctx, obj) || obj.fields.instagram_professional === false)) {
+      throw igPageNotLinked(resolveLocale(ctx.req));
+    }
+  }
+  const target = resolveIgTarget(ctx, rawId);
   assertMessagesScope(ctx, target.loginMode);
   const userIdFilter = asNonEmptyString(ctx.req.query.get('user_id') ?? ctx.req.params.user_id);
   let convs = listConversationsForBusiness(ctx, target.igUser.id);

@@ -6,11 +6,19 @@
 // docs: business-messaging/messenger-platform/reference/conversation-routing-request-thread-control-api.md
 // docs: business-messaging/messenger-platform/reference/conversation-routing-release-thread-control-api.md
 // docs: business-messaging/messenger-platform/reference/conversation-routing-extend-thread-control-api.md
+import { resolveLocale } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
-import { messengerCannotSendToId, messengerInvalidParam, messengerInvalidRecipientId } from './errors.ts';
+import {
+  isWellFormedPsid,
+  messengerCannotSendToId,
+  messengerInvalidParam,
+  messengerInvalidRecipientId,
+  messengerServiceUnavailable,
+  messengerUnexpectedInternalError,
+} from './errors.ts';
 import {
   assertMessagingAccess,
   formatGraphTime,
@@ -48,6 +56,12 @@ export function handleGetConversations(
   const platformRaw = asNonEmptyString(ctx.req.query.get('platform') ?? ctx.req.params.platform);
   const platform = platformRaw ? platformRaw.toLowerCase() : undefined;
   const userId = asNonEmptyString(ctx.req.query.get('user_id') ?? ctx.req.params.user_id);
+  if (userId) {
+    const userObj = ctx.store.getObject(userId);
+    if (!userObj || userObj.type !== 'User') {
+      throw messengerServiceUnavailable();
+    }
+  }
   const threads = listThreadsForPage(ctx, page.id, platform, userId);
   const rawFields = ctx.req.query.get('fields') ?? asNonEmptyString(ctx.req.params.fields);
   const selections = parseFields(rawFields);
@@ -91,9 +105,9 @@ export function handleGetThreadOwner(
   if (!recipientId) {
     throw messengerInvalidParam('The parameter recipient is required');
   }
-  // Observed on the real API, December 2026: invalid/unknown non-PSID id returns #100.
+  // Observed on the real API, December 2026: unknown or non-User recipient returns #100.
   const contact = ctx.store.getObject(recipientId);
-  if ((!contact || contact.type !== 'User') && !/^\d{5,}$/.test(recipientId)) {
+  if (!contact || contact.type !== 'User') {
     throw messengerInvalidRecipientId();
   }
   const thread = getThread(ctx, page.id, recipientId, 'messenger');
@@ -109,9 +123,11 @@ export function handleGetThreadOwner(
 
 function requireValidPsid(ctx: RequestContext, psid: string): void {
   const contact = ctx.store.getObject(psid);
-  if (!contact || contact.type !== 'User') {
-    throw messengerCannotSendToId();
+  if (contact && contact.type === 'User') return;
+  if (!contact && isWellFormedPsid(psid)) {
+    throw messengerUnexpectedInternalError(resolveLocale(ctx.req));
   }
+  throw messengerCannotSendToId();
 }
 
 export async function handlePassThreadControl(

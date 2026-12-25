@@ -2,7 +2,7 @@
 // docs: instagram-platform/instagram-graph-api/reference/error-codes.md
 // docs: instagram-platform/reference/instagram-media/insights.md
 // docs: business-messaging/instagram-messaging/features/send-message.md
-import { GraphError } from '../../core/errors.ts';
+import { GraphError, type ErrorLocale } from '../../core/errors.ts';
 
 export function igError(options: {
   status?: number;
@@ -198,5 +198,17 @@ export function igFacebookLoginOnly(feature: string): GraphError {
     status: 400,
     code: 100,
     message: `(#100) ${feature} is only available for the Instagram API with Facebook Login.`,
+  });
+}
+
+export function igPageNotLinked(locale: ErrorLocale = 'en'): GraphError {
+  // Observed on real API, December 2026: conversations?platform=instagram on an unlinked Page returns (#100)/2534013.
+  return igError({
+    status: 400,
+    code: 100,
+    subcode: 2534013,
+    message: locale === 'tr'
+      ? '(#100) Sayfa bir Instagram hesabına bağlı değil veya bağlı IG hesabı, profesyonel hesap değil'
+      : '(#100) The Page is not linked to an Instagram account or the linked IG account is not a professional account',
   });
 }

@@ -171,7 +171,16 @@ export class GraphRouter {
         ctx.app = softAuth?.app ?? null;
         if (!entry.route.match(ctx, matched)) continue;
       }
-      const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, !entry.route.public);
+      let auth: { token: typeof ctx.token; app: typeof ctx.app } = { token: null, app: null };
+      if (entry.route.public) {
+        try {
+          auth = resolveAuth(req, this.#sim.store, this.#sim.clock, false);
+        } catch {
+          auth = { token: null, app: null };
+        }
+      } else {
+        auth = resolveAuth(req, this.#sim.store, this.#sim.clock, true);
+      }
       ctx.token = auth.token;
       ctx.app = auth.app;
       assertScopes(auth.token, entry.route.scopes);

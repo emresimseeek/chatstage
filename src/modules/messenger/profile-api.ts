@@ -19,7 +19,7 @@ import {
   saveMessengerProfile,
   userSettingsObjectId,
 } from './state.ts';
-import { MESSENGER_LIMITS } from './types.ts';
+import { MESSENGER_LIMITS, SUPPORTED_GREETING_LOCALES } from './types.ts';
 import { validateButtons } from './validate-message.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,6 +50,7 @@ function parseStringList(raw: unknown): string[] {
 
 const WRITABLE_PROFILE_FIELDS = new Set([
   'get_started',
+  'greeting',
   'ice_breakers',
   'persistent_menu',
   'whitelisted_domains',
@@ -229,6 +230,19 @@ export function handleMessengerProfile(
       else if (key === 'ice_breakers') patch.ice_breakers = validateIceBreakers(val);
       else if (key === 'whitelisted_domains') patch.whitelisted_domains = validateWhitelistedDomains(val);
       else if (key === 'commands') patch.commands = validateCommands(val);
+      else if (key === 'greeting') {
+        // docs: business-messaging/messenger-platform/reference/messenger-profile-api.md
+        // Observed on real API, December 2026: entries without text / unknown locale are dropped;
+        // if no valid greeting remains, the request fails with missing required profile param.
+        const valid = Array.isArray(val)
+          ? val.filter((e): e is { locale: string; text: string } => (
+            isRecord(e)
+            && typeof e.locale === 'string' && SUPPORTED_GREETING_LOCALES.has(e.locale)
+            && typeof e.text === 'string' && e.text.trim().length > 0
+          )).map((e) => ({ locale: e.locale, text: e.text }))
+          : [];
+        if (valid.length > 0) patch.greeting = valid;
+      }
       else if (key === 'get_started') {
         if (!isRecord(val) || !asNonEmptyString(val.payload)) {
           throw messengerInvalidParam('The parameter get_started[payload] is required');

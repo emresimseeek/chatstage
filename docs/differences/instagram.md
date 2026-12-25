@@ -38,3 +38,6 @@ Contradictions found inside `reference/docs/` and how `meta-sim` resolves them:
 8. **Image attachment formats between Messaging and Publishing.**
    - `send-message.md` / `attachment-upload.md` allow PNG/JPEG (and GIF on upload) for messaging attachments, while `content-publishing.md` allows JPEG only for published feed/carousel/story posts.
    - Resolution: messaging attachment uploads accept standard image types up to 8 MiB; publishing containers follow `content-publishing.md`.
+
+9. **Unlinked Page conversations (observed on the real API, December 2026).**
+   - `GET /{page}/conversations?platform=instagram` on a Page without a linked Instagram professional account returns `400` code `100`, subcode `2534013` (localized).

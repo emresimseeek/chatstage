@@ -7,12 +7,13 @@
 // docs: facebook-login/guides/permissions/request-revoke.md
 // docs: facebook-login/facebook-login-for-business.md
 // docs: development/create-an-app/app-dashboard/data-deletion-callback.md
-import { buildDebugTokenData, extractAppSecretProof } from '../../core/auth.ts';
+import { buildDebugTokenData, extractAccessToken, extractAppSecretProof, resolveAuth } from '../../core/auth.ts';
 import {
   GraphError,
   incorrectSignature,
   invalidParameter,
   localizedErrorText,
+  missingAccessToken,
   missingParameter,
   missingPermission,
   resolveLocale,
@@ -98,11 +99,10 @@ function handleExchangeToken(ctx: RequestContext): OutgoingResponse {
   const clientSecret = asString(ctx.req.params.client_secret);
   const exchangeToken = asString(ctx.req.params.fb_exchange_token);
   if (!clientId) throw missingParameter('client_id');
-  if (!clientSecret) throw missingParameter('client_secret');
   if (!exchangeToken) throw missingParameter('fb_exchange_token');
   const app = ctx.store.getApp(clientId);
   if (!app) throw invalidParameter('Invalid client_id');
-  if (app.secret !== clientSecret) {
+  if (!clientSecret || app.secret !== clientSecret) {
     throw new GraphError({ status: 400, code: 1, type: 'OAuthException', message: 'Error validating client secret.' });
   }
   const existing = ctx.store.getToken(exchangeToken);
@@ -187,7 +187,8 @@ function handleCodeExchange(ctx: RequestContext): OutgoingResponse {
   }
   const record = getOAuthCode(ctx.store, code);
   if (!record) {
-    throw invalidParameter('Invalid verification code format.', 'code');
+    // Observed on real API, December 2026: no (#100) prefix.
+    throw new GraphError({ status: 400, code: 100, type: 'OAuthException', message: 'Invalid verification code format.' });
   }
   if (!record.is_client_code) {
     if (!clientSecret) throw missingParameter('client_secret');
@@ -277,6 +278,20 @@ function handleClientCode(ctx: RequestContext): OutgoingResponse {
 }
 
 function handleDebugToken(ctx: RequestContext): OutgoingResponse {
+  if (!extractAccessToken(ctx.req)) {
+    throw missingAccessToken();
+  }
+  try {
+    const auth = resolveAuth(ctx.req, ctx.store, ctx.clock, true);
+    ctx.token = auth.token;
+    ctx.app = auth.app;
+  } catch (err) {
+    if (err instanceof GraphError && err.code === 190 && err.message === 'Invalid OAuth access token - Cannot parse access token') {
+      // Observed on real API, December 2026: debug_token returns 400 (not 401) for an unparsable access_token.
+      throw new GraphError({ status: 400, code: 190, type: 'OAuthException', message: err.message });
+    }
+    throw err;
+  }
   const inputToken = asString(ctx.req.query.get('input_token') ?? ctx.req.params.input_token);
   if (!inputToken) throw missingParameter('input_token', { field: 'debug_token' });
   const base = buildDebugTokenData(inputToken, ctx.store, ctx.clock);
@@ -320,7 +335,7 @@ function handleGetPermissions(ctx: RequestContext, pathParams: Record<string, st
     for (const s of ctx.token.scopes) merged[s] = 'granted';
   }
   const statusFilter = asString(ctx.req.query.get('status'));
-  const permFilter = asString(ctx.req.query.get('permission'));
+  const permFilter = pathParams.permission ?? asString(ctx.req.query.get('permission'));
   const data = Object.entries(merged)
     .filter(([perm, status]) => (!statusFilter || status === statusFilter) && (!permFilter || perm === permFilter))
     .map(([permission, status]) => ({ permission, status }));
@@ -456,11 +471,13 @@ const oauthModule: SimModule = {
     { method: 'GET', pattern: '/oauth/access_token', public: true, handler: handleOauthAccessToken },
     { method: 'POST', pattern: '/oauth/access_token', public: true, handler: handleOauthAccessToken },
     { method: 'GET', pattern: '/oauth/client_code', handler: handleClientCode },
-    { method: 'GET', pattern: '/debug_token', handler: handleDebugToken },
+    { method: 'GET', pattern: '/debug_token', public: true, handler: handleDebugToken },
     { method: 'GET', pattern: '/me/permissions', coverage: ['User/permissions'], handler: handleGetPermissions },
+    { method: 'GET', pattern: '/me/permissions/:permission', coverage: ['User/permissions'], handler: handleGetPermissions },
     { method: 'DELETE', pattern: '/me/permissions', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'DELETE', pattern: '/me/permissions/:permission', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'GET', pattern: '/:userId/permissions', match: (ctx, p) => nodeType(ctx, p.userId ?? '') === 'User', coverage: ['User/permissions'], handler: handleGetPermissions },
+    { method: 'GET', pattern: '/:userId/permissions/:permission', match: (ctx, p) => nodeType(ctx, p.userId ?? '') === 'User', coverage: ['User/permissions'], handler: handleGetPermissions },
     { method: 'DELETE', pattern: '/:userId/permissions', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'DELETE', pattern: '/:userId/permissions/:permission', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'POST', pattern: '/:businessId/system_user_access_tokens', coverage: ['Business/system_user_access_tokens'], handler: handleSystemUserAccessTokens },

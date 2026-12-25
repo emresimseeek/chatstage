@@ -7,8 +7,10 @@ import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/t
 import { validateEndpointParams } from '../../core/validate.ts';
 import { handleSingleAttachment, handleUploadAttachment } from './attachments.ts';
 import {
+  isWellFormedPsid,
   messengerCannotSendToId,
   messengerInvalidParam,
+  messengerUnexpectedInternalError,
   outsideMessagingWindow,
   personNotAvailable,
 } from './errors.ts';
@@ -275,10 +277,13 @@ function resolveSendRecipient(ctx: RequestContext, page: GraphObject, rec: Valid
   const recipientId = isPrivateReply ? validatePrivateReply(ctx, page, rec) : rec.id;
   const contact = ctx.store.getObject(recipientId);
   if (rec.kind === 'psid') {
-    // Unknown ID or non-User node (e.g. "1" or a Page ID) returns #100 Parameter error, not #551.
-    // #551 is only for a known person who cannot be reached (blocked or unavailable).
-    if (!contact || contact.type !== 'User') throw messengerCannotSendToId();
-    if (contact.fields.messenger_blocked === true || contact.fields.messenger_unavailable === true) throw personNotAvailable(recipientId);
+    if (contact && contact.type === 'User') {
+      if (contact.fields.messenger_blocked === true || contact.fields.messenger_unavailable === true) throw personNotAvailable(recipientId);
+    } else if (!contact && isWellFormedPsid(rec.id)) {
+      throw messengerUnexpectedInternalError(resolveLocale(ctx.req));
+    } else {
+      throw messengerCannotSendToId();
+    }
   } else if (contact?.fields.messenger_blocked === true || contact?.fields.messenger_unavailable === true) {
     throw personNotAvailable(recipientId);
   } else if (!contact && (rec.kind === 'user_ref' || rec.kind === 'one_time_notif_token' || rec.kind === 'notification_messages_token' || isPrivateReply)) {

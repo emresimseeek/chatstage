@@ -10,6 +10,8 @@ import {
   mediaTemplateError,
   messengerEnumError,
   messengerInvalidParam,
+  messengerQuickReplyTitleRequired,
+  messengerTooManyQuickReplies,
   productTemplateVersionUnsupported,
 } from './errors.ts';
 import { getReusableAttachment } from './state.ts';
@@ -169,7 +171,7 @@ export function validateQuickReplies(raw: unknown): Array<Record<string, unknown
     throw messengerInvalidParam('quick_replies must be an array', undefined, 'message');
   }
   if (raw.length > MESSENGER_LIMITS.maxQuickReplies) {
-    throw messengerInvalidParam(`quick_replies exceeds maximum of ${MESSENGER_LIMITS.maxQuickReplies}`, undefined, 'message');
+    throw messengerTooManyQuickReplies();
   }
   const out: Array<Record<string, unknown>> = [];
   for (const item of raw) {
@@ -182,7 +184,7 @@ export function validateQuickReplies(raw: unknown): Array<Record<string, unknown
       const title = typeof item.title === 'string' ? item.title : '';
       const imageUrl = asNonEmptyString(item.image_url);
       if (!title && !imageUrl) {
-        throw messengerInvalidParam('text quick_reply requires title or image_url', undefined, 'message');
+        throw messengerQuickReplyTitleRequired();
       }
       if (title.length > MESSENGER_LIMITS.maxQuickReplyTitleLength) {
         throw messengerInvalidParam(`quick_reply title exceeds ${MESSENGER_LIMITS.maxQuickReplyTitleLength} characters`, undefined, 'message');

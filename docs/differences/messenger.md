@@ -44,10 +44,16 @@
 12. **Round 3 observations (real API, December 2026)**
     - `POST /{page}/messages` validates `notification_type` (`{REGULAR, SILENT_PUSH, NO_PUSH}` without `- got "..."`), `message.text` length (`<= 2000`), and `message.quick_replies[i].content_type` before recipient existence.
     - `recipient.phone_number` requires `pages_messaging_phone_number` (`403 #230`); invalid `comment_id` returns `400/100/1893060` with localized user title/message.
-    - `POST /{page}/messenger_profile` does not accept `greeting` alone (not in the endpoint's one-of list); missing `get_started.payload` and `persistent_menu[i].locale` omit the trailing period.
+    - `POST /{page}/messenger_profile` validates `greeting` entries against supported locales and non-empty text (dropping invalid entries); when no valid property remains, it returns `(#100) Requires one of the params: ...`. Missing `get_started.payload` and `persistent_menu[i].locale` omit the trailing period.
     - `pass_thread_control`, `release_thread_control`, `request_thread_control`, and `extend_thread_control` validate PSID existence (`#100 Parameter error: You cannot send messages to this id`).
     - `GET /{page}/custom_labels` and `POST /{page}/custom_labels` return `400/2/2018344` ("Privacy ToS not accepted") when `inbox_label_tos_accepted` is `false` on the Page object (defaults to `true` so label creation tests continue to work).
     - `GET /{page}/tabs` returns `400/200/2069033` (feature unavailable on New Pages Experience, localized).
     - `GET /{page}/ratings` returns `400/283` (`pages_read_user_content`).
     - `GET /{page}/insights?metric=<bad>` validates the metric name before checking permissions (`400 #100 The value must be a valid insights metric`).
     - `GET /t_<unknown>` returns `400/33/1893013` (localized invalid conversation ID).
+
+13. **Round 4 observations (real API, December 2026)**
+    - `POST /{page}/messages` checks `text` + `attachment` (`dynamic_text`) exclusivity (`100/2018191`), `quick_replies` max count (`105`), and text quick reply `title`/`image_url` presence (`100/2018098`) before recipient lookup.
+    - For a well-formed numeric PSID (`>= 10` digits) not known to the Page, `POST /{page}/messages` (and thread control handover calls) returns `400` code `-1`, subcode `2018012` (EN `(#-1) Unexpected internal error` / TR `(#-1) Beklenmeyen dahili hata`); non-PSID identifiers return `(#100) Parameter error: You cannot send messages to this id`.
+    - `GET /{page}/conversations?user_id=<unknown>` returns `400` code `2` (`is_transient: true`, `(#2) Service temporarily unavailable`).
+    - `GET /{page}/thread_owner?recipient=<unknown>` returns `(#100) Param recipient is not a valid PSID/live_chat_id/IGSID ID` even for well-formed numeric IDs not known to the Page.

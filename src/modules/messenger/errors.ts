@@ -4,7 +4,11 @@
 // docs: business-messaging/messenger-platform/send-messages/template/media.md
 // docs: business-messaging/messenger-platform/send-messages/template/product.md
 // docs: business-messaging/messenger-platform/identity/user-profile.md
-import { GraphError } from '../../core/errors.ts';
+import { GraphError, type ErrorLocale } from '../../core/errors.ts';
+
+export function isWellFormedPsid(id: string): boolean {
+  return /^\d{10,}$/.test(id);
+}
 
 export function messengerInvalidParam(message: string, subcode?: number, blameField?: string): GraphError {
   return new GraphError({
@@ -23,6 +27,54 @@ export function messengerEnumError(param: string, allowed: readonly string[], go
 
 export function messengerCannotSendToId(): GraphError {
   return messengerInvalidParam('Parameter error: You cannot send messages to this id');
+}
+
+export function messengerUnexpectedInternalError(locale: ErrorLocale = 'en'): GraphError {
+  // Observed on real API, December 2026: well-formed but foreign PSID returns 400 (#-1)/2018012.
+  return new GraphError({
+    status: 400,
+    code: -1,
+    subcode: 2018012,
+    type: 'OAuthException',
+    message: locale === 'tr' ? '(#-1) Beklenmeyen dahili hata' : '(#-1) Unexpected internal error',
+  });
+}
+
+export function messengerOnlyOneMessageField(): GraphError {
+  // Observed on real API, December 2026: text + attachment together returns (#100)/2018191.
+  return messengerInvalidParam(
+    'Only one of the text, attachment, and dynamic_text fields can be specified',
+    2018191,
+  );
+}
+
+export function messengerQuickReplyTitleRequired(): GraphError {
+  // Observed on real API, December 2026: text quick reply without title returns (#100)/2018098.
+  return messengerInvalidParam(
+    'Title is required for this quick reply content type',
+    2018098,
+  );
+}
+
+export function messengerTooManyQuickReplies(): GraphError {
+  // Observed on real API, December 2026: >13 quick replies returns code 105.
+  return new GraphError({
+    status: 400,
+    code: 105,
+    type: 'OAuthException',
+    message: '(#105) param message[quick_replies] has too many elements.',
+  });
+}
+
+export function messengerServiceUnavailable(): GraphError {
+  // Observed on real API, December 2026: conversations?user_id=<unknown> returns code 2 transient error.
+  return new GraphError({
+    status: 400,
+    code: 2,
+    type: 'OAuthException',
+    isTransient: true,
+    message: '(#2) Service temporarily unavailable',
+  });
 }
 
 export function messengerInvalidRecipientId(): GraphError {

@@ -35,3 +35,11 @@ Differences observed on the real API, December 2026, compared to Meta's compiled
 - **Non-app token on `/{app}/subscriptions`**: returns HTTP 400, code `104`, `"An access token is required to request this resource."` without `www-authenticate`.
 - **`/oauth/access_token`**: unsupported `grant_type` returns `400/100` `"Invalid grant_type: '<val>'. Supported types: authorization_code, client_credentials"`; wrong `client_secret` returns `400/1` `"Error validating client secret."`.
 - **`/{asset}/assigned_users?business=<id>`**: invalid Business ID returns `(#100) Param business is not a valid business id ID`.
+
+## Round 4 observations (real API, December 2026)
+
+- **Nested edge expansion inside `fields=`**: selections such as `whatsapp_business_profile{about,vertical}`, `message_templates.limit(1){name,status}`, and `subscribed_apps` run the same route handler as calling the edge directly, including paging `next`/`previous` links.
+- **`GET /me/permissions/{permission}`** (and `/{user}/permissions/{permission}`): returns `{ data: [{ permission, status }] }` filtered to that permission.
+- **`GET /me/picture`** (and `/{user|page}/picture`): returns `{ data: { height, is_silhouette, url, width } }` when `redirect=0`/`false`, otherwise redirects with HTTP `302`.
+- **`GET /debug_token`**: an unparsable `access_token` returns HTTP `400` (not `401`) with code `190`.
+- **`GET /oauth/access_token`**: `grant_type=fb_exchange_token` without `client_secret` returns `400` code `1` (`Error validating client secret.`); invalid verification `code` returns `400` code `100` (`Invalid verification code format.`, without `(#100)` prefix).
