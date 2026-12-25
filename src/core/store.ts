@@ -460,6 +460,11 @@ export class SimStore {
   putMedia(m: MediaRecord): void {
     this.#db.prepare('INSERT INTO media (id, owner_id, mime_type, sha256, file_size, data, created_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(m.id, m.ownerId, m.mimeType, m.sha256, m.fileSize, m.data, m.createdAt, this.#realNow());
   }
+  updateMediaData(id: string, mimeType: string, sha256: string, fileSize: number, data: Buffer): boolean {
+    return Number(
+      this.#db.prepare('UPDATE media SET mime_type = ?, sha256 = ?, file_size = ?, data = ? WHERE id = ?').run(mimeType, sha256, fileSize, data, id).changes,
+    ) > 0;
+  }
   getMedia(id: string): MediaRecord | null {
     const row = this.#db.prepare('SELECT id, owner_id, mime_type, sha256, file_size, data, created_at FROM media WHERE id = ?').get(id) as SqlRow | undefined;
     return row ? { id: asStr(row, 'id'), ownerId: asStr(row, 'owner_id'), mimeType: asStr(row, 'mime_type'), sha256: asStr(row, 'sha256'), fileSize: asNum(row, 'file_size'), data: asBuf(row, 'data'), createdAt: asNum(row, 'created_at') } : null;

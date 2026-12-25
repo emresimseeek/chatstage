@@ -1,7 +1,7 @@
 // Seed data for Marketing API: account defaults (minimal & full) plus one active campaign,
-// one ad set, two creatives with generated SVG banners, two ads and 7 days of deterministic insights.
+// one ad set, two creatives with raster banner images, two ads and 7 days of deterministic insights.
 // Dispatches zero webhooks.
-import { putSeedSvg, renderSceneSvg } from '../../../seed/assets.ts';
+import { loadSceneAsset, putSeedScene, upgradeSeedSvgMedia } from '../../../seed/assets.ts';
 import { isMinimalSeed } from '../../../seed/mode.ts';
 import type { GraphObject, SimContext } from '../../core/types.ts';
 import { seedAdsDefaults } from './control.ts';
@@ -145,8 +145,8 @@ function seedCreativesAndAds(
   startMs: number,
   now: number,
 ): [GraphObject, GraphObject] {
-  const bannerOne = putSeedSvg(ctx, 'seed_ad_banner_autumn', account.id, renderSceneSvg('banner_autumn'));
-  const bannerTwo = putSeedSvg(ctx, 'seed_ad_banner_brew', account.id, renderSceneSvg('banner_brew'));
+  const bannerOne = putSeedScene(ctx, 'seed_ad_banner_autumn', account.id, 'banner_autumn');
+  const bannerTwo = putSeedScene(ctx, 'seed_ad_banner_brew', account.id, 'banner_brew');
 
   const creativeOne = putNode(ctx, ADS_SEED_IDS.creativeOneId, 'AdCreative', {
     account_id: account.id,
@@ -215,6 +215,11 @@ function seedCreativesAndAds(
     ctx.store.connect(adset.id, 'ads', ad.id);
   }
   return [adOne, adTwo];
+}
+
+export function upgradeAdsSeedMedia(ctx: SimContext): void {
+  upgradeSeedSvgMedia(ctx, 'seed_ad_banner_autumn', loadSceneAsset('banner_autumn'));
+  upgradeSeedSvgMedia(ctx, 'seed_ad_banner_brew', loadSceneAsset('banner_brew'));
 }
 
 export function seedAds(ctx: SimContext): void {

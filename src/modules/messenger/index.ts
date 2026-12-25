@@ -28,7 +28,7 @@ import {
   readThreadIsOwner,
 } from './routing-api.ts';
 import { handleSendMessage, handleUploadAttachment } from './send.ts';
-import { seedMessenger } from './seed.ts';
+import { seedMessenger, upgradeMessengerSeedMedia } from './seed.ts';
 
 function isInstagramHost(host: string): boolean {
   const normalized = host.split(':')[0]?.toLowerCase() ?? '';
@@ -163,6 +163,7 @@ const messengerModule: SimModule = {
     },
   },
   control: messengerControlRoutes,
+  init: upgradeMessengerSeedMedia,
   seed: seedMessenger,
 };
 

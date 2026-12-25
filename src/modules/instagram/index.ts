@@ -33,7 +33,7 @@ import {
   handleMessengerProfile,
   handleWelcomeMessageFlows,
 } from './profile.ts';
-import { seedInstagram } from './seed.ts';
+import { seedInstagram, upgradeInstagramSeedMedia } from './seed.ts';
 
 function recipientIdFromParams(ctx: RequestContext): string | undefined {
   let rec: unknown = ctx.req.params.recipient;
@@ -132,6 +132,7 @@ const instagramModule: SimModule = {
     IGComment: igCommentHooks,
   },
   control: instagramControlRoutes,
+  init: upgradeInstagramSeedMedia,
   seed: seedInstagram,
 };
 

@@ -4,7 +4,7 @@ import { nodeType } from '../../core/route-match.ts';
 import type { GraphObject, NodeHooks, Params, RequestContext, SimModule } from '../../core/types.ts';
 import { adsError } from './constants.ts';
 import { adsControlRoutes } from './control.ts';
-import { seedAds } from './seed.ts';
+import { seedAds, upgradeAdsSeedMedia } from './seed.ts';
 import {
   handleAccountAdSets,
   handleAccountAds,
@@ -262,6 +262,7 @@ const adsModule: SimModule = {
     AdReportRun: reportRunHooks(),
   },
   control: adsControlRoutes,
+  init: upgradeAdsSeedMedia,
   seed: seedAds,
 };
 

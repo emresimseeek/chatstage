@@ -4,17 +4,21 @@
 import { createHash } from 'node:crypto';
 import {
   generateVoiceWav,
+  loadBusinessLogoAsset,
+  loadPortraitAsset,
+  loadSceneAsset,
+  putSeedBusinessLogo,
   putSeedMedia,
-  putSeedSvg,
-  renderBusinessLogoSvg,
-  renderPortraitSvg,
-  renderSceneSvg,
+  putSeedPortrait,
+  upgradeSeedSvgMedia,
 } from '../../../seed/assets.ts';
 import { isMinimalSeed } from '../../../seed/mode.ts';
 import type { SimContext } from '../../core/types.ts';
 import {
   chatObjectId,
   CUSTOMER_SERVICE_WINDOW_MS,
+  getMediaMeta,
+  getMessage,
   makeBsuid,
   makeIdentityHash,
   makeParentBsuid,
@@ -82,7 +86,7 @@ function seedBaselineContacts(ctx: SimContext): void {
   for (const user of users) {
     if (typeof user.fields.wa_id !== 'string' || user.fields.wa_id.length === 0) continue;
     const waId = normalizeDigits(user.fields.wa_id);
-    const picUrl = putSeedSvg(ctx, `seed_wa_base_${waId}`, waId, renderPortraitSvg(idx + 1));
+    const picUrl = putSeedPortrait(ctx, `seed_wa_base_${waId}`, waId, idx + 1);
     const contact: WaContactRecord = {
       id: waId,
       wa_id: waId,
@@ -357,6 +361,46 @@ function seedLastThreeChats(
   finishChat(ctx, phoneId, '15550100106', 'wamid.seed_wa_06_4', danielBase, 0);
 }
 
+export function upgradeWhatsappSeedMedia(ctx: SimContext): void {
+  upgradeSeedSvgMedia(ctx, 'seed_biz_wa', loadBusinessLogoAsset('whatsapp'));
+  const users = ctx.store.listObjects('User', 100);
+  let idx = 0;
+  for (const user of users) {
+    if (typeof user.fields.wa_id !== 'string' || user.fields.wa_id.length === 0) continue;
+    upgradeSeedSvgMedia(ctx, `seed_wa_base_${normalizeDigits(user.fields.wa_id)}`, loadPortraitAsset(idx + 1));
+    idx += 1;
+  }
+  for (const c of WA_CUSTOMERS) {
+    upgradeSeedSvgMedia(ctx, `seed_wa_avatar_${c.waId}`, loadPortraitAsset(c.portraitIdx));
+  }
+  const upgrades: ReadonlyArray<[string, string, 'storefront' | 'parcel', string]> = [
+    ['seed_wa_img_storefront', 'wamid.seed_wa_03_1', 'storefront', 'pickup-entrance.jpg'],
+    ['seed_wa_img_parcel', 'wamid.seed_wa_05_2', 'parcel', 'parcel-arrived.jpg'],
+  ];
+  for (const [mediaId, msgId, scene, filename] of upgrades) {
+    const asset = loadSceneAsset(scene);
+    const replaced = upgradeSeedSvgMedia(ctx, mediaId, asset);
+    if (!replaced) continue;
+    const meta = getMediaMeta(ctx, mediaId);
+    if (meta && meta.mime_type === 'image/svg+xml') {
+      saveMediaMeta(ctx, {
+        ...meta,
+        mime_type: asset.mimeType,
+        sha256: createHash('sha256').update(asset.data).digest('base64'),
+        file_size: asset.data.length,
+        filename,
+      });
+    }
+    const msg = getMessage(ctx, msgId);
+    if (msg?.media?.id === mediaId && msg.media.mime_type === 'image/svg+xml') {
+      saveMessage(ctx, {
+        ...msg,
+        media: { ...msg.media, mime_type: asset.mimeType, filename, size: asset.data.length },
+      });
+    }
+  }
+}
+
 export function seedWhatsapp(ctx: SimContext): void {
   seedBaselineContacts(ctx);
   const phone = ctx.store.listObjects(TYPE_PHONE, 1)[0];
@@ -368,7 +412,7 @@ export function seedWhatsapp(ctx: SimContext): void {
   if (isMinimalSeed(ctx)) return;
   if (!phone) return;
 
-  const bizPic = putSeedSvg(ctx, 'seed_biz_wa', phone.id, renderBusinessLogoSvg('whatsapp'));
+  const bizPic = putSeedBusinessLogo(ctx, 'seed_biz_wa', phone.id, 'whatsapp');
   ctx.store.putObject({
     ...phone,
     fields: { ...phone.fields, picture: bizPic, id: phone.id },
@@ -380,7 +424,7 @@ export function seedWhatsapp(ctx: SimContext): void {
   }
 
   for (const c of WA_CUSTOMERS) {
-    const picture = putSeedSvg(ctx, `seed_wa_avatar_${c.waId}`, c.waId, renderPortraitSvg(c.portraitIdx));
+    const picture = putSeedPortrait(ctx, `seed_wa_avatar_${c.waId}`, c.waId, c.portraitIdx);
     saveContact(ctx, {
       id: c.waId,
       wa_id: c.waId,
@@ -394,8 +438,10 @@ export function seedWhatsapp(ctx: SimContext): void {
     });
   }
 
-  const storefrontMedia = storeWaMedia(ctx, 'seed_wa_img_storefront', phone.id, 'image/svg+xml', Buffer.from(renderSceneSvg('storefront'), 'utf8'), 'pickup-entrance.svg');
-  const parcelMedia = storeWaMedia(ctx, 'seed_wa_img_parcel', phone.id, 'image/svg+xml', Buffer.from(renderSceneSvg('parcel'), 'utf8'), 'parcel-arrived.svg');
+  const storefront = loadSceneAsset('storefront');
+  const parcel = loadSceneAsset('parcel');
+  const storefrontMedia = storeWaMedia(ctx, 'seed_wa_img_storefront', phone.id, storefront.mimeType, storefront.data, 'pickup-entrance.jpg');
+  const parcelMedia = storeWaMedia(ctx, 'seed_wa_img_parcel', phone.id, parcel.mimeType, parcel.data, 'parcel-arrived.jpg');
   const voiceMedia = storeWaMedia(ctx, 'seed_wa_voice_01', phone.id, 'audio/wav', generateVoiceWav(2.4, 1), 'voice-note.wav');
 
   seedFirstThreeChats(ctx, phone.id, now, storefrontMedia, voiceMedia);

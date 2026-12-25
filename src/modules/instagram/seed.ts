@@ -1,18 +1,22 @@
 // Seed data for Instagram: baseline profile/media/contacts (minimal & full) plus 6 lively DM chats
-// (3 TR, 3 EN) with SVG portraits, image, voice note, story reply, reply_to, reactions and 2 post comments.
+// (3 TR, 3 EN) with raster portraits, image, voice note, story reply, reply_to, reactions and 2 post comments.
 // Dispatches zero webhooks.
 import {
   generateVoiceWav,
+  loadBusinessLogoAsset,
+  loadPortraitAsset,
+  loadSceneAsset,
+  putSeedBusinessLogo,
   putSeedMedia,
-  putSeedSvg,
-  renderBusinessLogoSvg,
-  renderPortraitSvg,
-  renderSceneSvg,
+  putSeedPortrait,
+  putSeedScene,
+  upgradeSeedSvgMedia,
 } from '../../../seed/assets.ts';
 import { isMinimalSeed } from '../../../seed/mode.ts';
 import type { SimContext } from '../../core/types.ts';
 import {
   getIgContact,
+  getIgMessage,
   getOrCreateConversation,
   saveConversation,
   saveIgContact,
@@ -63,9 +67,9 @@ function storeIgMedia(
 }
 
 function seedBaseline(ctx: SimContext, igUserId: string, username: string, now: number): { postUrl: string; storyUrl: string } {
-  const bizPic = putSeedSvg(ctx, 'seed_biz_ig', igUserId, renderBusinessLogoSvg('instagram'));
-  const postUrl = putSeedSvg(ctx, 'seed_ig_post_1', igUserId, renderSceneSvg('ig_post'));
-  const storyUrl = putSeedSvg(ctx, 'seed_ig_story_1', igUserId, renderSceneSvg('ig_story'));
+  const bizPic = putSeedBusinessLogo(ctx, 'seed_biz_ig', igUserId, 'instagram');
+  const postUrl = putSeedScene(ctx, 'seed_ig_post_1', igUserId, 'ig_post');
+  const storyUrl = putSeedScene(ctx, 'seed_ig_story_1', igUserId, 'ig_story');
 
   const igUser = ctx.store.getObject(igUserId);
   if (igUser) {
@@ -143,7 +147,7 @@ function seedBaseline(ctx: SimContext, igUserId: string, username: string, now: 
     ['100000000092', 'Sample Customer Two', 'customer_two', false, 4],
   ] as const) {
     if (!getIgContact(ctx, id)) {
-      const pic = putSeedSvg(ctx, `seed_ig_base_${id}`, id, renderPortraitSvg(pIdx));
+      const pic = putSeedPortrait(ctx, `seed_ig_base_${id}`, id, pIdx);
       saveIgContact(ctx, {
         id,
         name,
@@ -340,6 +344,27 @@ function seedComments(ctx: SimContext, mediaId: string, now: number): void {
   });
 }
 
+export function upgradeInstagramSeedMedia(ctx: SimContext): void {
+  upgradeSeedSvgMedia(ctx, 'seed_biz_ig', loadBusinessLogoAsset('instagram'));
+  upgradeSeedSvgMedia(ctx, 'seed_ig_post_1', loadSceneAsset('ig_post'));
+  upgradeSeedSvgMedia(ctx, 'seed_ig_story_1', loadSceneAsset('ig_story'));
+  upgradeSeedSvgMedia(ctx, 'seed_ig_base_100000000091', loadPortraitAsset(1));
+  upgradeSeedSvgMedia(ctx, 'seed_ig_base_100000000092', loadPortraitAsset(4));
+  for (const c of IG_CUSTOMERS) {
+    upgradeSeedSvgMedia(ctx, `seed_ig_avatar_${c.id}`, loadPortraitAsset(c.portraitIdx));
+  }
+  const tote = loadSceneAsset('tote');
+  if (upgradeSeedSvgMedia(ctx, 'seed_ig_img_tote', tote)) {
+    const msg = getIgMessage(ctx, 'ig_seed_01_2');
+    if (msg?.media?.id === 'seed_ig_img_tote' && msg.media.mime_type === 'image/svg+xml') {
+      saveIgMessage(ctx, {
+        ...msg,
+        media: { ...msg.media, mime_type: tote.mimeType, filename: 'canvas-tote.jpg', size: tote.data.length },
+      });
+    }
+  }
+}
+
 export function seedInstagram(ctx: SimContext): void {
   saveIgSettings(ctx, DEFAULT_IG_SETTINGS);
   const igUser = ctx.store.listObjects('IGUser', 1)[0];
@@ -351,7 +376,7 @@ export function seedInstagram(ctx: SimContext): void {
   if (isMinimalSeed(ctx)) return;
 
   for (const c of IG_CUSTOMERS) {
-    const picture = putSeedSvg(ctx, `seed_ig_avatar_${c.id}`, c.id, renderPortraitSvg(c.portraitIdx));
+    const picture = putSeedPortrait(ctx, `seed_ig_avatar_${c.id}`, c.id, c.portraitIdx);
     saveIgContact(ctx, {
       id: c.id,
       name: c.name,
@@ -367,7 +392,8 @@ export function seedInstagram(ctx: SimContext): void {
     });
   }
 
-  const toteMedia = storeIgMedia(ctx, 'seed_ig_img_tote', igUser.id, 'image/svg+xml', Buffer.from(renderSceneSvg('tote'), 'utf8'), 'canvas-tote.svg', { caption: 'Organic cotton tote bag' });
+  const tote = loadSceneAsset('tote');
+  const toteMedia = storeIgMedia(ctx, 'seed_ig_img_tote', igUser.id, tote.mimeType, tote.data, 'canvas-tote.jpg', { caption: 'Organic cotton tote bag' });
   const voiceMedia = storeIgMedia(ctx, 'seed_ig_voice_01', igUser.id, 'audio/wav', generateVoiceWav(2.0, 3), 'voice-reply.wav', { voice: true });
 
   seedFirstThreeDms(ctx, igUser.id, now, storyUrl, toteMedia, voiceMedia);

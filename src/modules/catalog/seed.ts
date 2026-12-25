@@ -1,6 +1,6 @@
 // Seed data for Catalog: preserves ProductCatalog 100000000401, ProductSet 100000000411 and
-// SKU-1001/SKU-1002 (minimal & full). Full mode attaches generated SVG product images and adds 4 items.
-import { putSeedSvg, renderSceneSvg } from '../../../seed/assets.ts';
+// SKU-1001/SKU-1002 (minimal & full). Full mode attaches raster product images and adds 4 items.
+import { loadSceneAsset, putSeedScene, upgradeSeedSvgMedia } from '../../../seed/assets.ts';
 import { isMinimalSeed } from '../../../seed/mode.ts';
 import type { SimContext } from '../../core/types.ts';
 import { upsertProductItem } from './feeds.ts';
@@ -13,7 +13,7 @@ function seedExtraProducts(ctx: SimContext, catalogId: string): void {
       description: 'Wheel-thrown stoneware mug glazed in sand beige.',
       price: '28.00 USD',
       link: 'https://example.invalid/products/pour-over-mug',
-      image_link: putSeedSvg(ctx, 'seed_cat_mug', catalogId, renderSceneSvg('mug')),
+      image_link: putSeedScene(ctx, 'seed_cat_mug', catalogId, 'mug'),
       product_type: 'Kitchen > Drinkware',
     },
     {
@@ -22,7 +22,7 @@ function seedExtraProducts(ctx: SimContext, catalogId: string): void {
       description: 'Stonewashed olive linen apron with deep front pockets.',
       price: '42.00 USD',
       link: 'https://example.invalid/products/linen-apron',
-      image_link: putSeedSvg(ctx, 'seed_cat_apron', catalogId, renderSceneSvg('apron')),
+      image_link: putSeedScene(ctx, 'seed_cat_apron', catalogId, 'apron'),
       product_type: 'Kitchen > Textiles',
     },
     {
@@ -31,7 +31,7 @@ function seedExtraProducts(ctx: SimContext, catalogId: string): void {
       description: 'Small-batch medium roast coffee beans, 3 x 250g pack.',
       price: '34.50 USD',
       link: 'https://example.invalid/products/bean-sampler',
-      image_link: putSeedSvg(ctx, 'seed_cat_beans', catalogId, renderSceneSvg('beans')),
+      image_link: putSeedScene(ctx, 'seed_cat_beans', catalogId, 'beans'),
       product_type: 'Pantry > Coffee',
     },
     {
@@ -40,7 +40,7 @@ function seedExtraProducts(ctx: SimContext, catalogId: string): void {
       description: 'Double-wall stainless steel tumbler in slate blue.',
       price: '29.00 USD',
       link: 'https://example.invalid/products/travel-tumbler',
-      image_link: putSeedSvg(ctx, 'seed_cat_tumbler', catalogId, renderSceneSvg('tumbler')),
+      image_link: putSeedScene(ctx, 'seed_cat_tumbler', catalogId, 'tumbler'),
       product_type: 'Accessories > Drinkware',
     },
   ];
@@ -57,6 +57,15 @@ function seedExtraProducts(ctx: SimContext, catalogId: string): void {
       product_type: item.product_type,
     });
   }
+}
+
+export function upgradeCatalogSeedMedia(ctx: SimContext): void {
+  upgradeSeedSvgMedia(ctx, 'seed_cat_tote', loadSceneAsset('tote'));
+  upgradeSeedSvgMedia(ctx, 'seed_cat_socks', loadSceneAsset('socks'));
+  upgradeSeedSvgMedia(ctx, 'seed_cat_mug', loadSceneAsset('mug'));
+  upgradeSeedSvgMedia(ctx, 'seed_cat_apron', loadSceneAsset('apron'));
+  upgradeSeedSvgMedia(ctx, 'seed_cat_beans', loadSceneAsset('beans'));
+  upgradeSeedSvgMedia(ctx, 'seed_cat_tumbler', loadSceneAsset('tumbler'));
 }
 
 export function seedCatalog(ctx: SimContext): void {
@@ -77,8 +86,8 @@ export function seedCatalog(ctx: SimContext): void {
   if (business) ctx.store.connect(business.id, 'owned_product_catalogs', catalogId);
 
   const minimal = isMinimalSeed(ctx);
-  const toteImg = minimal ? 'https://example.invalid/images/tote-bag.jpg' : putSeedSvg(ctx, 'seed_cat_tote', catalogId, renderSceneSvg('tote'));
-  const socksImg = minimal ? 'https://example.invalid/images/crew-socks.jpg' : putSeedSvg(ctx, 'seed_cat_socks', catalogId, renderSceneSvg('socks'));
+  const toteImg = minimal ? 'https://example.invalid/images/tote-bag.jpg' : putSeedScene(ctx, 'seed_cat_tote', catalogId, 'tote');
+  const socksImg = minimal ? 'https://example.invalid/images/crew-socks.jpg' : putSeedScene(ctx, 'seed_cat_socks', catalogId, 'socks');
 
   upsertProductItem(ctx, catalogId, 'SKU-1001', {
     title: 'Canvas Tote Bag',

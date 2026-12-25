@@ -163,6 +163,28 @@ function handleGetChatMessages(ctx: RequestContext, pathParams: Record<string, s
   return { status: 200, body: { data: msgs.map((m) => toContractMessage(m, ctx)), next: null } };
 }
 
+function buildStickerAttachment(
+  ctx: RequestContext,
+  params: Record<string, unknown>,
+): { media: StoredMediaInfo; attachment: StoredAttachment } {
+  const stickerId = typeof params.sticker_id === 'number' ? params.sticker_id : 369239263222822;
+  const rawUrl = params.url;
+  const hasCustomUrl = typeof rawUrl === 'string';
+  const stickerUrl = hasCustomUrl
+    ? toRelativeSimMediaUrl(rawUrl)
+    : `/_sim/media/sticker_${stickerId}`;
+  const storedSticker = !hasCustomUrl ? ctx.store.getMedia(`sticker_${stickerId}`) : null;
+  return {
+    media: {
+      id: `sticker_${stickerId}`,
+      url: stickerUrl,
+      mime_type: storedSticker?.mimeType ?? 'image/png',
+      size: storedSticker?.fileSize ?? 0,
+    },
+    attachment: { type: 'sticker', payload: { sticker_id: stickerId, url: stickerUrl } },
+  };
+}
+
 async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
   const business = pathParams.business ?? '';
   const contact = pathParams.contact ?? '';
@@ -188,12 +210,9 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
     const attType = type === 'document' ? 'file' : type;
     attachments.push({ type: attType, payload: { url } });
   } else if (type === 'sticker') {
-    const stickerId = typeof ctx.req.params.sticker_id === 'number' ? ctx.req.params.sticker_id : 369239263222822;
-    const stickerUrl = typeof ctx.req.params.url === 'string'
-      ? toRelativeSimMediaUrl(ctx.req.params.url)
-      : `/_sim/media/sticker_${stickerId}`;
-    media = { id: `sticker_${stickerId}`, url: stickerUrl, mime_type: 'image/png', size: 0 };
-    attachments.push({ type: 'sticker', payload: { sticker_id: stickerId, url: stickerUrl } });
+    const built = buildStickerAttachment(ctx, ctx.req.params);
+    media = built.media;
+    attachments.push(built.attachment);
   } else if (type === 'location' && isRecord(ctx.req.params.location)) {
     const lat = Number(ctx.req.params.location.latitude);
     const lng = Number(ctx.req.params.location.longitude);

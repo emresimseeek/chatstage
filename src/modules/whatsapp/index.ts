@@ -13,7 +13,7 @@ import {
 } from './analytics.ts';
 import { buildWhatsappControlRoutes } from './control.ts';
 import { buildWhatsappManageControlRoutes } from './manage-control.ts';
-import { seedWhatsapp } from './seed.ts';
+import { seedWhatsapp, upgradeWhatsappSeedMedia } from './seed.ts';
 import {
   buildMediaInfoPayload,
   handleDeleteMediaById,
@@ -227,6 +227,7 @@ const whatsappModule: SimModule = {
     },
   },
   control: [...buildWhatsappControlRoutes(), ...buildWhatsappManageControlRoutes()],
+  init: upgradeWhatsappSeedMedia,
   seed: seedWhatsapp,
 };
 

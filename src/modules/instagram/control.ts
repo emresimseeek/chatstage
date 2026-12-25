@@ -1,6 +1,6 @@
 // Control API for Instagram under /_sim/instagram/* matching docs/control-api.md
 // plus story mention, story reply, comments, mentions and container status controls.
-import { putSeedSvg, renderSceneSvg } from '../../../seed/assets.ts';
+import { putSeedScene } from '../../../seed/assets.ts';
 import { controlError as err, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
 import { toRelativeSimMediaUrl } from '../../core/url.ts';
@@ -57,7 +57,7 @@ function parseMediaUpload(ctx: RequestContext, ownerId: string, raw: unknown): I
 
 function defaultStoryMediaUrl(ctx: RequestContext, ownerId: string): string {
   const igUserId = ownerId || ctx.store.listObjects('IGUser', 1)[0]?.id || 'story';
-  return putSeedSvg(ctx, 'seed_ig_story_1', igUserId, renderSceneSvg('ig_story'));
+  return putSeedScene(ctx, 'seed_ig_story_1', igUserId, 'ig_story');
 }
 
 function listBusinesses(ctx: RequestContext): OutgoingResponse {

@@ -1,17 +1,20 @@
-// Seed data for Messenger: business portrait, 6 invented customers (3 TR, 3 EN) with SVG portraits
-// and realistic chats spread over the last two days (full mode only). Dispatches zero webhooks.
+// Seed data for Messenger: built-in like sticker, business portrait, 6 invented customers (3 TR, 3 EN)
+// with raster portraits and realistic chats spread over the last two days (full mode only). Dispatches zero webhooks.
 import {
   generateVoiceWav,
+  loadBusinessLogoAsset,
+  loadPortraitAsset,
+  loadSceneAsset,
+  putSeedBusinessLogo,
   putSeedMedia,
-  putSeedSvg,
-  renderBusinessLogoSvg,
-  renderPortraitSvg,
-  renderSceneSvg,
+  putSeedPortrait,
+  putSeedSticker,
+  upgradeSeedSvgMedia,
 } from '../../../seed/assets.ts';
 import { isMinimalSeed } from '../../../seed/mode.ts';
 import type { SimContext } from '../../core/types.ts';
-import { getOrCreateContact, getOrCreateThread, saveMessage, saveThread } from './state.ts';
-import { MESSENGER_LIMITS, type MessengerMessageRecord, type StoredMediaInfo } from './types.ts';
+import { getMessage, getOrCreateContact, getOrCreateThread, saveMessage, saveThread } from './state.ts';
+import { LIKE_STICKER_ID, MESSENGER_LIMITS, type MessengerMessageRecord, type StoredMediaInfo } from './types.ts';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -217,13 +220,40 @@ function seedLastThree(
   finalizeThread(ctx, pageId, '200000000106', base6, base6, 0, base6 - 6 * MIN);
 }
 
+export function upgradeMessengerSeedMedia(ctx: SimContext): void {
+  const page = ctx.store.listObjects('Page', 1)[0];
+  if (page) {
+    putSeedSticker(ctx, page.id, LIKE_STICKER_ID);
+  }
+  upgradeSeedSvgMedia(ctx, 'seed_biz_msgr', loadBusinessLogoAsset('messenger'));
+  for (const c of MSGR_CUSTOMERS) {
+    upgradeSeedSvgMedia(ctx, `seed_msgr_avatar_${c.id}`, loadPortraitAsset(c.portraitIdx));
+  }
+  const upgrades: ReadonlyArray<[string, string, 'apron' | 'giftwrap', string]> = [
+    ['seed_msgr_img_apron', 'm_seed_msgr_01_1', 'apron', 'linen-apron.jpg'],
+    ['seed_msgr_img_gift', 'm_seed_msgr_04_2', 'giftwrap', 'gift-wrap.jpg'],
+  ];
+  for (const [mediaId, msgId, scene, filename] of upgrades) {
+    const asset = loadSceneAsset(scene);
+    if (!upgradeSeedSvgMedia(ctx, mediaId, asset)) continue;
+    const msg = getMessage(ctx, msgId);
+    if (msg?.media?.id === mediaId && msg.media.mime_type === 'image/svg+xml') {
+      saveMessage(ctx, {
+        ...msg,
+        media: { ...msg.media, mime_type: asset.mimeType, filename, size: asset.data.length },
+      });
+    }
+  }
+}
+
 export function seedMessenger(ctx: SimContext): void {
-  if (isMinimalSeed(ctx)) return;
   const page = ctx.store.listObjects('Page', 1)[0];
   if (!page) return;
+  putSeedSticker(ctx, page.id, LIKE_STICKER_ID);
+  if (isMinimalSeed(ctx)) return;
   const now = ctx.clock.nowMs();
 
-  const bizPic = putSeedSvg(ctx, 'seed_biz_msgr', page.id, renderBusinessLogoSvg('messenger'));
+  const bizPic = putSeedBusinessLogo(ctx, 'seed_biz_msgr', page.id, 'messenger');
   ctx.store.putObject({
     ...page,
     fields: { ...page.fields, picture: bizPic, id: page.id },
@@ -231,7 +261,7 @@ export function seedMessenger(ctx: SimContext): void {
   });
 
   for (const c of MSGR_CUSTOMERS) {
-    const pic = putSeedSvg(ctx, `seed_msgr_avatar_${c.id}`, c.id, renderPortraitSvg(c.portraitIdx));
+    const pic = putSeedPortrait(ctx, `seed_msgr_avatar_${c.id}`, c.id, c.portraitIdx);
     getOrCreateContact(ctx, c.id, {
       name: `${c.firstName} ${c.lastName}`,
       first_name: c.firstName,
@@ -243,8 +273,10 @@ export function seedMessenger(ctx: SimContext): void {
     });
   }
 
-  const apronMedia = storeMsgrMedia(ctx, 'seed_msgr_img_apron', page.id, 'image/svg+xml', Buffer.from(renderSceneSvg('apron'), 'utf8'), 'linen-apron.svg', { caption: 'Olive green linen apron' });
-  const giftMedia = storeMsgrMedia(ctx, 'seed_msgr_img_gift', page.id, 'image/svg+xml', Buffer.from(renderSceneSvg('giftwrap'), 'utf8'), 'gift-wrap.svg', { caption: 'Complimentary gift wrapping' });
+  const apron = loadSceneAsset('apron');
+  const gift = loadSceneAsset('giftwrap');
+  const apronMedia = storeMsgrMedia(ctx, 'seed_msgr_img_apron', page.id, apron.mimeType, apron.data, 'linen-apron.jpg', { caption: 'Olive green linen apron' });
+  const giftMedia = storeMsgrMedia(ctx, 'seed_msgr_img_gift', page.id, gift.mimeType, gift.data, 'gift-wrap.jpg', { caption: 'Complimentary gift wrapping' });
   const voiceMedia = storeMsgrMedia(ctx, 'seed_msgr_voice_01', page.id, 'audio/wav', generateVoiceWav(2.2, 2), 'voice-note.wav', { voice: true });
 
   seedFirstThree(ctx, page.id, now, apronMedia, voiceMedia);

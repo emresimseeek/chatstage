@@ -9,7 +9,7 @@ import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { GraphObject, OutgoingResponse, Params, RequestContext, SimModule } from '../../core/types.ts';
-import { seedCatalog } from './seed.ts';
+import { seedCatalog, upgradeCatalogSeedMedia } from './seed.ts';
 import {
   catalogControlRoutes,
   findProductByRetailerId,
@@ -222,6 +222,7 @@ function handleGetProducts(ctx: RequestContext, pathParams: Record<string, strin
 
 const catalogModule: SimModule = {
   name: 'catalog',
+  init: upgradeCatalogSeedMedia,
   seed: seedCatalog,
   routes: [
     { method: 'POST', pattern: '/:id/items_batch', coverage: ['ProductCatalog/items_batch'], handler: handleItemsBatch },
