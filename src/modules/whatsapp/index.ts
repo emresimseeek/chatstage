@@ -49,6 +49,7 @@ import {
   deleteMediaMeta,
   getMediaMeta,
   getTemplate,
+  TYPE_FLOW,
   TYPE_MEDIA,
   TYPE_PHONE,
   TYPE_TEMPLATE,
@@ -63,13 +64,20 @@ import {
   handleListTemplates,
 } from './templates.ts';
 
+const isPhone = (ctx: Parameters<typeof nodeType>[0], p: Record<string, string>): boolean =>
+  nodeType(ctx, p.phoneId ?? '') === TYPE_PHONE;
+const isWaba = (ctx: Parameters<typeof nodeType>[0], p: Record<string, string>): boolean =>
+  nodeType(ctx, p.wabaId ?? '') === TYPE_WABA;
+const isFlow = (ctx: Parameters<typeof nodeType>[0], p: Record<string, string>): boolean =>
+  nodeType(ctx, p.flowId ?? '') === TYPE_FLOW;
+
 const whatsappModule: SimModule = {
   name: 'whatsapp',
   routes: [
     // Messages
-    { method: 'POST', pattern: '/:phoneId/messages', match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber', coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
+    { method: 'POST', pattern: '/:phoneId/messages', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
     // Media upload, download and resumable uploads
-    { method: 'POST', pattern: '/:phoneId/media', match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber', coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
+    { method: 'POST', pattern: '/:phoneId/media', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
     { method: 'GET', pattern: '/whatsapp_media/download', handler: handleDownloadMedia },
     { method: 'GET', pattern: '/whatsapp_business/attachments', handler: handleDownloadMedia },
     { method: 'POST', pattern: '/:appId/uploads', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', handler: handleStartResumableUpload },
@@ -80,37 +88,37 @@ const whatsappModule: SimModule = {
     { method: 'POST', pattern: '/:id', match: (ctx, p) => nodeType(ctx, p.id ?? '') === TYPE_TEMPLATE, handler: (ctx, p) => handleEditTemplate(ctx, p.id ?? '') },
     // Templates
     { method: 'GET', pattern: '/message_template_library', handler: handleGetTemplateLibrary },
-    { method: 'GET', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleListTemplates },
-    { method: 'POST', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleCreateTemplate },
-    { method: 'DELETE', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleDeleteTemplates },
+    { method: 'GET', pattern: '/:wabaId/message_templates', match: isWaba, coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleListTemplates },
+    { method: 'POST', pattern: '/:wabaId/message_templates', match: isWaba, coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleCreateTemplate },
+    { method: 'DELETE', pattern: '/:wabaId/message_templates', match: isWaba, coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleDeleteTemplates },
     // Phone numbers & account
-    { method: 'GET', pattern: '/:wabaId/phone_numbers', coverage: ['WhatsAppBusinessAccount/phone_numbers'], handler: handleListPhoneNumbers },
-    { method: 'GET', pattern: '/:wabaId/conversation_analytics', match: (ctx, p) => nodeType(ctx, p.wabaId ?? '') === TYPE_WABA, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'conversation_analytics') },
-    { method: 'GET', pattern: '/:wabaId/pricing_analytics', match: (ctx, p) => nodeType(ctx, p.wabaId ?? '') === TYPE_WABA, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'pricing_analytics') },
-    { method: 'GET', pattern: '/:wabaId/template_analytics', match: (ctx, p) => nodeType(ctx, p.wabaId ?? '') === TYPE_WABA, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'template_analytics') },
-    { method: 'POST', pattern: '/:phoneId/register', coverage: ['WhatsAppBusinessPhoneNumber/register'], handler: handleRegisterPhone },
-    { method: 'POST', pattern: '/:phoneId/deregister', coverage: ['WhatsAppBusinessPhoneNumber/deregister'], handler: handleDeregisterPhone },
-    { method: 'POST', pattern: '/:phoneId/request_code', coverage: ['WhatsAppBusinessPhoneNumber/request_code'], handler: handleRequestCode },
-    { method: 'POST', pattern: '/:phoneId/verify_code', coverage: ['WhatsAppBusinessPhoneNumber/verify_code'], handler: handleVerifyCode },
-    { method: 'GET', pattern: '/:phoneId/whatsapp_business_profile', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
-    { method: 'POST', pattern: '/:phoneId/whatsapp_business_profile', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
-    { method: 'GET', pattern: '/:phoneId/whatsapp_commerce_settings', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
-    { method: 'POST', pattern: '/:phoneId/whatsapp_commerce_settings', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
-    { method: 'POST', pattern: '/:phoneId/conversational_automation', handler: handleConversationalAutomation },
-    { method: 'GET', pattern: '/:phoneId/block_users', coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
-    { method: 'POST', pattern: '/:phoneId/block_users', coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
-    { method: 'DELETE', pattern: '/:phoneId/block_users', coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
-    { method: 'GET', pattern: '/:phoneId/message_qrdls', handler: handleQrCodes },
-    { method: 'POST', pattern: '/:phoneId/message_qrdls', handler: handleQrCodes },
-    { method: 'GET', pattern: '/:phoneId/message_qrdls/:code', handler: handleQrCodes },
-    { method: 'DELETE', pattern: '/:phoneId/message_qrdls/:code', handler: handleQrCodes },
+    { method: 'GET', pattern: '/:wabaId/phone_numbers', match: isWaba, coverage: ['WhatsAppBusinessAccount/phone_numbers'], handler: handleListPhoneNumbers },
+    { method: 'GET', pattern: '/:wabaId/conversation_analytics', match: isWaba, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'conversation_analytics') },
+    { method: 'GET', pattern: '/:wabaId/pricing_analytics', match: isWaba, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'pricing_analytics') },
+    { method: 'GET', pattern: '/:wabaId/template_analytics', match: isWaba, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'template_analytics') },
+    { method: 'POST', pattern: '/:phoneId/register', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/register'], handler: handleRegisterPhone },
+    { method: 'POST', pattern: '/:phoneId/deregister', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/deregister'], handler: handleDeregisterPhone },
+    { method: 'POST', pattern: '/:phoneId/request_code', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/request_code'], handler: handleRequestCode },
+    { method: 'POST', pattern: '/:phoneId/verify_code', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/verify_code'], handler: handleVerifyCode },
+    { method: 'GET', pattern: '/:phoneId/whatsapp_business_profile', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
+    { method: 'POST', pattern: '/:phoneId/whatsapp_business_profile', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
+    { method: 'GET', pattern: '/:phoneId/whatsapp_commerce_settings', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
+    { method: 'POST', pattern: '/:phoneId/whatsapp_commerce_settings', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
+    { method: 'POST', pattern: '/:phoneId/conversational_automation', match: isPhone, handler: handleConversationalAutomation },
+    { method: 'GET', pattern: '/:phoneId/block_users', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
+    { method: 'POST', pattern: '/:phoneId/block_users', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
+    { method: 'DELETE', pattern: '/:phoneId/block_users', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
+    { method: 'GET', pattern: '/:phoneId/message_qrdls', match: isPhone, handler: handleQrCodes },
+    { method: 'POST', pattern: '/:phoneId/message_qrdls', match: isPhone, handler: handleQrCodes },
+    { method: 'GET', pattern: '/:phoneId/message_qrdls/:code', match: isPhone, handler: handleQrCodes },
+    { method: 'DELETE', pattern: '/:phoneId/message_qrdls/:code', match: isPhone, handler: handleQrCodes },
     // Flows
-    { method: 'GET', pattern: '/:wabaId/flows', coverage: ['WhatsAppBusinessAccount/flows'], handler: handleWabaFlows },
-    { method: 'POST', pattern: '/:wabaId/flows', coverage: ['WhatsAppBusinessAccount/flows'], handler: handleWabaFlows },
-    { method: 'GET', pattern: '/:flowId/assets', handler: (ctx, p) => handleFlowAction(ctx, p, 'assets') },
-    { method: 'POST', pattern: '/:flowId/assets', handler: (ctx, p) => handleFlowAction(ctx, p, 'assets') },
-    { method: 'POST', pattern: '/:flowId/publish', handler: (ctx, p) => handleFlowAction(ctx, p, 'publish') },
-    { method: 'POST', pattern: '/:flowId/deprecate', handler: (ctx, p) => handleFlowAction(ctx, p, 'deprecate') },
+    { method: 'GET', pattern: '/:wabaId/flows', match: isWaba, coverage: ['WhatsAppBusinessAccount/flows'], handler: handleWabaFlows },
+    { method: 'POST', pattern: '/:wabaId/flows', match: isWaba, coverage: ['WhatsAppBusinessAccount/flows'], handler: handleWabaFlows },
+    { method: 'GET', pattern: '/:flowId/assets', match: isFlow, handler: (ctx, p) => handleFlowAction(ctx, p, 'assets') },
+    { method: 'POST', pattern: '/:flowId/assets', match: isFlow, handler: (ctx, p) => handleFlowAction(ctx, p, 'assets') },
+    { method: 'POST', pattern: '/:flowId/publish', match: isFlow, handler: (ctx, p) => handleFlowAction(ctx, p, 'publish') },
+    { method: 'POST', pattern: '/:flowId/deprecate', match: isFlow, handler: (ctx, p) => handleFlowAction(ctx, p, 'deprecate') },
   ],
   hooks: {
     [TYPE_PHONE]: {

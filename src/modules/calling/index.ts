@@ -9,32 +9,37 @@ import { handleGetCallPermissions, recordPermissionRequest, resolveContactKey } 
 import { handleGetSettings, handleUpdateSettings } from './settings.ts';
 import { getPhoneObject } from './store.ts';
 
+const isPhone = (ctx: Parameters<typeof nodeType>[0], p: Record<string, string>): boolean =>
+  nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber';
+
 const callingModule: SimModule = {
   name: 'calling',
   routes: [
     {
       method: 'POST',
       pattern: '/:phoneId/calls',
+      match: isPhone,
       coverage: ['WhatsAppBusinessPhoneNumber/calls'],
       handler: handleCallsPost,
     },
     {
       method: 'GET',
       pattern: '/:phoneId/call_permissions',
+      match: isPhone,
       coverage: ['WhatsAppBusinessPhoneNumber/call_permissions'],
       handler: handleGetCallPermissions,
     },
     {
       method: 'GET',
       pattern: '/:phoneId/settings',
-      match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber',
+      match: isPhone,
       coverage: ['WhatsAppBusinessPhoneNumber/settings'],
       handler: handleGetSettings,
     },
     {
       method: 'POST',
       pattern: '/:phoneId/settings',
-      match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber',
+      match: isPhone,
       coverage: ['WhatsAppBusinessPhoneNumber/settings'],
       handler: handleUpdateSettings,
     },
