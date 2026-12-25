@@ -4,7 +4,7 @@
 // docs: business-messaging/whatsapp/calling/troubleshooting.md
 // docs: business-messaging/whatsapp/calling/user-call-permissions.md
 // docs: business-messaging/whatsapp/calling/call-settings.md
-import { GraphError } from '../../core/errors.ts';
+import { GraphError, localizedErrorText, type ErrorLocale } from '../../core/errors.ts';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const WEEK_MS = 7 * DAY_MS;
@@ -197,7 +197,7 @@ export function toPublicCall(call: StoredCall): PublicCall {
   };
 }
 
-export function callingNotEnabledError(): GraphError {
+export function callingNotEnabledError(locale: ErrorLocale = 'en'): GraphError {
   return new GraphError({
     status: 400,
     code: 138000,
@@ -209,8 +209,8 @@ export function callingNotEnabledError(): GraphError {
       messaging_product: 'whatsapp',
       details: 'WhatsApp Cloud API Calling not enabled for this phone number.',
     },
-    userTitle: 'Calling Not Enabled',
-    userMessage: 'WhatsApp Cloud API Calling is not enabled for this phone number.',
+    userTitle: localizedErrorText('calling_not_enabled_title', locale) ?? 'Calling Not Enabled',
+    userMessage: localizedErrorText('calling_not_enabled_msg', locale) ?? 'WhatsApp Cloud API Calling is not enabled for this phone number.',
     isTransient: false,
   });
 }

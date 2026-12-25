@@ -10,7 +10,8 @@ import type { OutgoingResponse, RequestContext, SimContext } from '../../core/ty
 import { waExactError, waParamError } from './errors.ts';
 import {
   VALID_CATEGORIES,
-  VALID_CATEGORY_LIST,
+  VALID_FILTER_CATEGORIES,
+  VALID_FILTER_CATEGORY_LIST,
   validateTemplateComponents,
   validateTemplateCreateParams,
 } from './template-validate.ts';
@@ -130,8 +131,8 @@ export function handleListTemplates(
   }
   for (let i = 0; i < categoryFilters.length; i += 1) {
     const cat = categoryFilters[i]!;
-    if (!VALID_CATEGORIES.has(cat)) {
-      throw waExactError(`(#100) Param category[${i}] must be one of {${VALID_CATEGORY_LIST.join(', ')}} - got "${cat}".`);
+    if (!VALID_FILTER_CATEGORIES.has(cat)) {
+      throw waExactError(`(#100) Param category[${i}] must be one of {${VALID_FILTER_CATEGORY_LIST.join(', ')}} - got "${cat}".`);
     }
   }
 
@@ -158,7 +159,8 @@ export async function handleCreateTemplate(
 ): Promise<OutgoingResponse> {
   const wabaId = pathParams.wabaId ?? '';
   assertWaba(ctx, wabaId);
-  const { name, language, category, libraryName } = validateTemplateCreateParams(ctx.req.params, resolveLocale(ctx.req));
+  const locale = resolveLocale(ctx.req);
+  const { name, language, category, libraryName } = validateTemplateCreateParams(ctx.req.params, locale);
   const existing = listTemplates(ctx, wabaId).find((t) => t.name === name && t.language === language);
   if (existing) {
     throw waParamError('Content in This Language Already Exists', 100, 2388024);
@@ -170,7 +172,7 @@ export async function handleCreateTemplate(
     components = [{ type: 'BODY', text: lib.body }];
     if (lib.buttons.length > 0) components.push({ type: 'BUTTONS', buttons: lib.buttons });
   } else {
-    components = validateTemplateComponents(ctx.req.params.components);
+    components = validateTemplateComponents(ctx.req.params.components, category, locale);
   }
 
   const settings = getSettings(ctx);

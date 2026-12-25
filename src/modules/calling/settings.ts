@@ -3,7 +3,7 @@
 // docs: business-messaging/whatsapp/calling/reference.md#configure-or-update-calling-settings
 import { unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { callSchemaEnumError } from './schema.ts';
+import { callSchemaEnumError, validateSettingsRequestBody } from './schema.ts';
 import {
   parseAdditionalCodecs,
   parseCallHours,
@@ -257,6 +257,7 @@ export async function handleUpdateSettings(
 
   const envelope = readPhoneSettingsEnvelope(phone);
   const body = ctx.req.params;
+  validateSettingsRequestBody(body);
   const knownNonCallingKeys = ['storage_configuration', 'payload_encryption', 'user_identity_change'];
   let updatedCalling: CallingSettings | null = null;
   let shouldNotify = false;

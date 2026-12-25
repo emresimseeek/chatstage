@@ -11,7 +11,7 @@ import { invalidEnum, missingParameter, unknownObject } from '../../core/errors.
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { waGraphError, waParamError } from './errors.ts';
+import { waExactError, waGraphError, waParamError } from './errors.ts';
 import { validateBlockUsersSchema } from './schema.ts';
 import {
   PHONE_DEFAULT_FIELDS,
@@ -90,20 +90,41 @@ export function handleListPhoneNumbers(ctx: RequestContext, pathParams: Record<s
   let phones = ctx.store.listConnected(wabaId, 'phone_numbers');
   const filteringRaw = ctx.req.query.get('filtering');
   if (filteringRaw) {
+    let parsed: unknown;
     try {
-      const filters = JSON.parse(filteringRaw) as Array<{ field?: string; operator?: string; value?: string }>;
-      for (const f of filters) {
-        if (f.field === 'account_mode' && f.operator === 'EQUAL' && f.value) {
-          phones = phones.filter((p) => p.fields.account_mode === f.value);
-        }
-      }
+      parsed = JSON.parse(filteringRaw);
     } catch {
-      throw waParamError('Invalid filtering JSON.');
+      throw waExactError('(#100) param filtering must be an array.');
+    }
+    if (!Array.isArray(parsed)) {
+      throw waExactError('(#100) param filtering must be an array.');
+    }
+    for (const rawFilter of parsed) {
+      const f = rawFilter && typeof rawFilter === 'object' && !Array.isArray(rawFilter)
+        ? (rawFilter as { field?: unknown; operator?: unknown; value?: unknown })
+        : {};
+      const field = typeof f.field === 'string' ? f.field : '';
+      const op = typeof f.operator === 'string' ? f.operator.toUpperCase() : '';
+      if (field !== 'account_mode' || op !== 'EQUAL') {
+        throw waExactError(`(#100) Filtering field '${field}' with operation '${op.toLowerCase()}' is not supported`);
+      }
+      if (typeof f.value === 'string' && f.value) {
+        phones = phones.filter((p) => p.fields.account_mode === f.value);
+      }
     }
   }
-  const sortRaw = ctx.req.query.get('sort') ?? '';
-  if (sortRaw.includes('last_onboarded_time_ascending')) {
-    phones = [...phones].sort((a, b) => a.created - b.created);
+  const sortRaw = (ctx.req.query.get('sort') ?? '').trim();
+  if (sortRaw) {
+    const normalized = sortRaw.endsWith('_ascending') || sortRaw.endsWith('_descending')
+      ? sortRaw
+      : `${sortRaw}_ascending`;
+    if (normalized === 'last_onboarded_time_ascending') {
+      phones = [...phones].sort((a, b) => a.created - b.created);
+    } else if (normalized === 'last_onboarded_time_descending') {
+      phones = [...phones].sort((a, b) => b.created - a.created);
+    } else {
+      throw waExactError(`(#100) Cannot sort by ${normalized}`);
+    }
   } else {
     phones = [...phones].sort((a, b) => b.created - a.created);
   }
@@ -135,6 +156,7 @@ export async function handleRegisterPhone(ctx: RequestContext, pathParams: Recor
     throw missingParameter('pin');
   }
   const pin = String(rawPin).trim();
+  if (pin.length !== 6) throw waExactError('(#100) Param pin must be 6 characters long.');
   if (!PIN_RE.test(pin)) throw waParamError('pin must be a 6-digit numeric string.');
   const now = ctx.clock.nowMs();
   const attempts = (Array.isArray(phone.fields.register_attempts) ? (phone.fields.register_attempts as number[]) : []).filter((t) => now - t < SEVENTY_TWO_HOURS_MS);
@@ -250,11 +272,17 @@ export function handleCommerceSettings(ctx: RequestContext, pathParams: Record<s
   if (ctx.req.method === 'GET') {
     return { status: 200, body: { data: stored ? [stored] : [] } };
   }
+  const isJson = (ctx.req.headers['content-type'] ?? '').toLowerCase().includes('application/json');
+  const parseStrictBool = (key: string, val: unknown): boolean => {
+    if (typeof val === 'boolean') return val;
+    if (!isJson && (val === 'true' || val === 'false')) return val === 'true';
+    throw waExactError(`(#100) Param ${key} must be a boolean`);
+  };
   const base = stored ?? { id: phone.id, is_cart_enabled: false, is_catalog_visible: false };
   const next = {
     ...base,
-    ...(ctx.req.params.is_cart_enabled !== undefined ? { is_cart_enabled: String(ctx.req.params.is_cart_enabled) === 'true' } : {}),
-    ...(ctx.req.params.is_catalog_visible !== undefined ? { is_catalog_visible: String(ctx.req.params.is_catalog_visible) === 'true' } : {}),
+    ...(ctx.req.params.is_cart_enabled !== undefined ? { is_cart_enabled: parseStrictBool('is_cart_enabled', ctx.req.params.is_cart_enabled) } : {}),
+    ...(ctx.req.params.is_catalog_visible !== undefined ? { is_catalog_visible: parseStrictBool('is_catalog_visible', ctx.req.params.is_catalog_visible) } : {}),
   };
   updatePhoneFields(ctx, phone, { commerce_settings: next });
   return { status: 200, body: { success: true } };
@@ -300,7 +328,7 @@ export function handleBlockUsers(ctx: RequestContext, pathParams: Record<string,
   for (const entry of entries) {
     const userPhone = typeof entry.user === 'string' ? entry.user.trim() : '';
     const userId = typeof entry.user_id === 'string' ? entry.user_id.trim() : '';
-    if (!userPhone && !userId) throw waParamError('Each block_users entry requires user or user_id.');
+    if (!userPhone && !userId) throw waExactError('Each entry must specify "user" or "user_id".');
     if (userPhone && isBsuid(userPhone)) throw waParamError('BSUID must be passed in user_id, not user.');
     const input = userPhone || userId;
     if (userPhone && normalizeDigits(userPhone) === ownDigits) {
@@ -338,6 +366,9 @@ export function handleBlockUsers(ctx: RequestContext, pathParams: Record<string,
 export function handleQrCodes(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
   const codeParam = pathParams.code;
+  if (codeParam !== undefined && codeParam.length !== 14) {
+    throw waExactError('(#100) Param code must be 14 characters long.');
+  }
   if (ctx.req.method === 'DELETE' && codeParam) {
     if (!deleteQrCode(ctx, phone.id, codeParam)) throw unknownObject(codeParam);
     return { status: 200, body: { success: true } };
@@ -361,6 +392,7 @@ export function handleQrCodes(ctx: RequestContext, pathParams: Record<string, st
     }
   }
   if (existingCode) {
+    if (existingCode.length !== 14) throw waExactError('(#100) Param code must be 14 characters long.');
     const found = listQrCodes(ctx, phone.id).find((q) => q.code === existingCode);
     if (!found) throw unknownObject(existingCode);
     const updated = saveQrCode(ctx, { ...found, prefilled_message: prefilled });

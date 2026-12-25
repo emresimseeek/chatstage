@@ -279,7 +279,7 @@ describe('whatsapp window, statuses, templates and faults', () => {
     const created = await h.graph({
       method: 'POST',
       path: `/${SEED_IDS.wabaId}/message_templates`,
-      params: { name: 'order_done', language: 'en_US', category: 'UTILITY', components: [{ type: 'BODY', text: 'Order {{1}} ready for {{2}}' }] },
+      params: { name: 'order_done', language: 'en_US', category: 'UTILITY', components: [{ type: 'BODY', text: 'Your order {{1}} is now ready for {{2}} pickup' }] },
     });
     assert.equal(created.status, 200);
     const tplId = (created.body as { id: string }).id;

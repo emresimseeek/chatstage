@@ -3,7 +3,7 @@
 // docs: business-messaging/whatsapp/calling/user-initiated-calls.md
 // docs: business-messaging/whatsapp/calling/business-initiated-calls.md
 // docs: business-messaging/whatsapp/calling/troubleshooting.md
-import { missingParameter, unknownObject } from '../../core/errors.ts';
+import { missingParameter, resolveLocale, unknownObject, type ErrorLocale } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import {
   checkBusinessCallPermission,
@@ -110,10 +110,10 @@ function extractSessionSdp(params: Record<string, unknown>, expectedType: 'offer
   throw missingParameter('session');
 }
 
-function ensurePhoneCallable(ctx: SimContext, phone: GraphObject, direction: 'in' | 'out'): void {
+function ensurePhoneCallable(ctx: SimContext, phone: GraphObject, direction: 'in' | 'out', locale: ErrorLocale = 'en'): void {
   const settings = getCallingSettings(phone);
   if (settings.status !== 'ENABLED') {
-    throw callingNotEnabledError();
+    throw callingNotEnabledError(locale);
   }
   if (settings.sip.status === 'ENABLED') {
     throw callingError(400, 131055, 'Method not allowed. Graph API calls are not allowed for SIP enabled numbers');
@@ -179,8 +179,8 @@ function isCallRecipientAllowed(phone: GraphObject, recipient: string): boolean 
   return allowedExact.has(recipient.trim()) || (digits.length > 0 && allowedDigits.has(digits));
 }
 
-async function handleConnectAction(ctx: RequestContext, phone: GraphObject): Promise<OutgoingResponse> {
-  ensurePhoneCallable(ctx, phone, 'out');
+async function handleConnectAction(ctx: RequestContext, phone: GraphObject, locale: ErrorLocale): Promise<OutgoingResponse> {
+  ensurePhoneCallable(ctx, phone, 'out', locale);
   const toRaw = isNonEmptyString(ctx.req.params.to) ? ctx.req.params.to : undefined;
   const recipientRaw = isNonEmptyString(ctx.req.params.recipient) ? ctx.req.params.recipient : undefined;
   if (!toRaw && !recipientRaw) throw missingParameter('to');
@@ -239,8 +239,8 @@ async function handleConnectAction(ctx: RequestContext, phone: GraphObject): Pro
   return { status: 200, body: { messaging_product: 'whatsapp', calls: [{ id: call.id }] } };
 }
 
-function handlePreAcceptAction(ctx: RequestContext, phone: GraphObject): OutgoingResponse {
-  ensurePhoneCallable(ctx, phone, 'in');
+function handlePreAcceptAction(ctx: RequestContext, phone: GraphObject, locale: ErrorLocale): OutgoingResponse {
+  ensurePhoneCallable(ctx, phone, 'in', locale);
   const call = requireCallForPhone(ctx, phone.id, ctx.req.params.call_id);
   if (call.direction !== 'in') {
     throw callingError(400, 100, '(#100) Cannot pre_accept a business-initiated call');
@@ -257,8 +257,8 @@ function handlePreAcceptAction(ctx: RequestContext, phone: GraphObject): Outgoin
   return { status: 200, body: { success: true } };
 }
 
-function handleAcceptAction(ctx: RequestContext, phone: GraphObject): OutgoingResponse {
-  ensurePhoneCallable(ctx, phone, 'in');
+function handleAcceptAction(ctx: RequestContext, phone: GraphObject, locale: ErrorLocale): OutgoingResponse {
+  ensurePhoneCallable(ctx, phone, 'in', locale);
   const call = requireCallForPhone(ctx, phone.id, ctx.req.params.call_id);
   if (call.direction !== 'in') {
     throw callingError(400, 100, '(#100) Cannot accept a business-initiated call');
@@ -293,7 +293,10 @@ function handleAcceptAction(ctx: RequestContext, phone: GraphObject): OutgoingRe
   return { status: 200, body: { success: true } };
 }
 
-async function handleRejectAction(ctx: RequestContext, phone: GraphObject): Promise<OutgoingResponse> {
+async function handleRejectAction(ctx: RequestContext, phone: GraphObject, locale: ErrorLocale): Promise<OutgoingResponse> {
+  if (getCallingSettings(phone).status !== 'ENABLED') {
+    throw callingNotEnabledError(locale);
+  }
   const call = requireCallForPhone(ctx, phone.id, ctx.req.params.call_id);
   if (call.direction !== 'in') {
     throw callingError(400, 100, '(#100) Cannot reject a business-initiated call');
@@ -314,7 +317,10 @@ async function handleRejectAction(ctx: RequestContext, phone: GraphObject): Prom
   return { status: 200, body: { success: true } };
 }
 
-async function handleTerminateAction(ctx: RequestContext, phone: GraphObject): Promise<OutgoingResponse> {
+async function handleTerminateAction(ctx: RequestContext, phone: GraphObject, locale: ErrorLocale): Promise<OutgoingResponse> {
+  if (getCallingSettings(phone).status !== 'ENABLED') {
+    throw callingNotEnabledError(locale);
+  }
   const call = requireCallForPhone(ctx, phone.id, ctx.req.params.call_id);
   if (call.state === 'ended') {
     throw callingError(400, 100, '(#100) Call has already been terminated');
@@ -343,12 +349,13 @@ export async function handleCallsPost(
   if (!phone) throw unknownObject(phoneId);
 
   const action = validateCallRequestBody(ctx.req.params);
+  const locale = resolveLocale(ctx.req);
 
-  if (action === 'connect') return handleConnectAction(ctx, phone);
-  if (action === 'pre_accept') return handlePreAcceptAction(ctx, phone);
-  if (action === 'accept') return handleAcceptAction(ctx, phone);
-  if (action === 'reject') return handleRejectAction(ctx, phone);
-  if (action === 'terminate') return handleTerminateAction(ctx, phone);
+  if (action === 'connect') return handleConnectAction(ctx, phone, locale);
+  if (action === 'pre_accept') return handlePreAcceptAction(ctx, phone, locale);
+  if (action === 'accept') return handleAcceptAction(ctx, phone, locale);
+  if (action === 'reject') return handleRejectAction(ctx, phone, locale);
+  if (action === 'terminate') return handleTerminateAction(ctx, phone, locale);
   throw callingError(400, 100, `(#100) Unsupported call action '${action}'. Expected connect, pre_accept, accept, reject, or terminate.`);
 }
 

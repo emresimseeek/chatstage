@@ -321,7 +321,9 @@ function resolveRecipient(
   params: Record<string, unknown>,
   phone: GraphObject,
 ): { recipientInput: string; sentToBsuid: boolean; sentToParent: boolean } {
-  const rawTo = typeof params.to === 'string' ? params.to.trim() : '';
+  const rawTo = typeof params.to === 'string'
+    ? params.to.trim()
+    : (typeof params.to === 'number' && Number.isFinite(params.to) ? String(params.to) : '');
   const rawRecipient = typeof params.recipient === 'string' ? params.recipient.trim() : '';
   const useTo = rawTo.length > 0;
   const recipientInput = useTo ? rawTo : rawRecipient;

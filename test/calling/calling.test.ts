@@ -378,4 +378,35 @@ describe('Calling API lifecycle and state machine', () => {
       await h.close();
     }
   });
+
+  it('validates calls/settings nested schemas before 138000 and localizes 138000', async () => {
+    const h = await createTestHarness();
+    try {
+      const badSession = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
+        messaging_product: 'whatsapp', to: '0', action: 'connect', session: { sdp_type: 'nope', sdp: 'x' },
+      });
+      assert.equal(badSession.status, 400);
+      assert.match((badSession.json.error as { message: string }).message, /session\.sdp_type.*expected : '\[answer, offer\]' but got 'nope'/);
+
+      const termDisabled = await h.req('POST', `/${SEED_IDS.phoneId}/calls?locale=tr_TR`, {
+        messaging_product: 'whatsapp', action: 'terminate', call_id: 'wacid.x',
+      });
+      assert.equal(termDisabled.status, 400);
+      assert.equal((termDisabled.json.error as { code: number }).code, 138000);
+      assert.equal((termDisabled.json.error as { error_user_title: string }).error_user_title, 'Arama Etkin Değil');
+
+      const badCallingType = await h.req('POST', `/${SEED_IDS.phoneId}/settings`, { calling: 'x' });
+      assert.equal(badCallingType.status, 400);
+      assert.ok((badCallingType.json.error as { message: string }).message.endsWith("expected : 'object'"));
+
+      const badCallingKey = await h.req('POST', `/${SEED_IDS.phoneId}/settings`, { calling: { nope: 1 } });
+      assert.equal((badCallingKey.json.error as { message: string }).message, 'Unexpected key "nope" on param "calling".');
+
+      const badHours = await h.req('POST', `/${SEED_IDS.phoneId}/settings`, { calling: { call_hours: { status: 'NOPE' } } });
+      const msg = (badHours.json.error as { message: string }).message;
+      assert.ok(msg.includes("missing : 'timezone_id'") && msg.includes("missing : 'weekly_operating_hours'") && msg.includes("expected : '[ENABLED, DISABLED]' but got 'NOPE'"));
+    } finally {
+      await h.close();
+    }
+  });
 });

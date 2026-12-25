@@ -2,7 +2,7 @@
 // docs: business-messaging/whatsapp/calling/user-call-permissions.md
 // docs: business-messaging/whatsapp/calling/reference.md#get-current-call-permission-state
 // docs: business-messaging/whatsapp/calling.md#limits--per-business---whatsapp-user-pair-
-import { missingParameter, unknownObject } from '../../core/errors.ts';
+import { missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { getActiveRestrictions } from './settings.ts';
 import {
@@ -110,7 +110,7 @@ export function handleGetCallPermissions(
 
   const settings = getCallingSettings(phone);
   if (settings.status !== 'ENABLED') {
-    throw callingNotEnabledError();
+    throw callingNotEnabledError(resolveLocale(ctx.req));
   }
   enforceCheckRateLimit(ctx, phoneId);
 

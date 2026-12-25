@@ -1,6 +1,6 @@
 // WhatsApp Cloud API module entry point (messages, media, templates, phone numbers, flows, control).
 // docs: business-messaging/whatsapp/about-the-platform.md
-import { unknownObject } from '../../core/errors.ts';
+import { GraphError, unknownObject } from '../../core/errors.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
 import { waParamError } from './errors.ts';
@@ -47,6 +47,7 @@ import {
 } from './phone.ts';
 import {
   deleteMediaMeta,
+  findBusinessForWaba,
   getMediaMeta,
   getTemplate,
   TYPE_FLOW,
@@ -63,6 +64,8 @@ import {
   handleGetTemplateLibrary,
   handleListTemplates,
 } from './templates.ts';
+
+const BSP_ONLY_WABA_FIELDS = new Set(['on_behalf_of_business_info', 'primary_funding_id', 'purchase_order_number']);
 
 const isPhone = (ctx: Parameters<typeof nodeType>[0], p: Record<string, string>): boolean =>
   nodeType(ctx, p.phoneId ?? '') === TYPE_PHONE;
@@ -124,12 +127,8 @@ const whatsappModule: SimModule = {
     [TYPE_PHONE]: {
       defaultFields: PHONE_DEFAULT_FIELDS,
       beforeUpdate: (_ctx, _obj, params) => {
-        if (params.pin !== undefined) {
-          const pin = String(params.pin).trim();
-          if (!/^\d{6}$/.test(pin)) {
-            throw waParamError('pin must be a 6-digit numeric string.');
-          }
-          return { ...params, pin, is_pin_enabled: true };
+        if (params.pin !== undefined && /^\d{6}$/.test(String(params.pin).trim())) {
+          return { ...params, pin: String(params.pin).trim(), is_pin_enabled: true };
         }
         return params;
       },
@@ -137,10 +136,26 @@ const whatsappModule: SimModule = {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'PHONE_NUMBER'),
         throughput: (_ctx, obj) => computePhoneThroughput(obj),
         webhook_configuration: (ctx, obj) => computePhoneWebhookConfig(ctx, obj),
+        is_pin_enabled: (_ctx, obj) => Boolean(obj.fields.is_pin_enabled),
+        new_name_status: (_ctx, obj) => (typeof obj.fields.new_name_status === 'string' ? obj.fields.new_name_status : 'NONE'),
+        search_visibility: (_ctx, obj) => (typeof obj.fields.search_visibility === 'string' ? obj.fields.search_visibility : 'VISIBLE'),
+        certificate: (_ctx, obj) => (typeof obj.fields.certificate === 'string' ? obj.fields.certificate : undefined),
+        conversational_automation: (_ctx, obj) => obj.fields.conversational_automation,
       },
     },
     [TYPE_WABA]: {
       defaultFields: WABA_DEFAULT_FIELDS,
+      beforeRead: (ctx, obj, fieldNames) => {
+        if (!fieldNames.some((f) => BSP_ONLY_WABA_FIELDS.has(f))) return;
+        const biz = findBusinessForWaba(ctx, obj.id);
+        if (biz?.fields.is_bsp === true) return;
+        throw new GraphError({
+          status: 400,
+          code: 10,
+          type: 'OAuthException',
+          message: 'You do not have permission to perform this action. This action requires that the Business that owns this App is a Business Solution Provider for WhatsApp.',
+        });
+      },
       read: {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'WABA'),
         account_review_status: (_ctx, obj) => computeWabaReviewStatus(obj),
