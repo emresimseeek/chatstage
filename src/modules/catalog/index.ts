@@ -8,7 +8,8 @@ import { invalidParameter, missingParameter, unknownObject } from '../../core/er
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { nodeType } from '../../core/route-match.ts';
-import type { GraphObject, OutgoingResponse, Params, RequestContext, SimContext, SimModule } from '../../core/types.ts';
+import type { GraphObject, OutgoingResponse, Params, RequestContext, SimModule } from '../../core/types.ts';
+import { seedCatalog } from './seed.ts';
 import {
   catalogControlRoutes,
   findProductByRetailerId,
@@ -220,53 +221,7 @@ function handleGetProducts(ctx: RequestContext, pathParams: Record<string, strin
 
 const catalogModule: SimModule = {
   name: 'catalog',
-  seed(ctx: SimContext): void {
-    if (ctx.store.listObjects('ProductCatalog', 1).length > 0) return;
-    const business = ctx.store.listObjects('Business', 1)[0];
-    const catalogId = '100000000401';
-    const setId = '100000000411';
-    const now = ctx.clock.nowMs();
-    ctx.store.putObject({
-      id: catalogId,
-      type: 'ProductCatalog',
-      fields: { id: catalogId, name: 'Example Retail Catalog', vertical: 'commerce', ...(business ? { business: business.id } : {}) },
-      created: now,
-      updated: now,
-      deleted: false,
-    });
-    if (business) ctx.store.connect(business.id, 'owned_product_catalogs', catalogId);
-    upsertProductItem(ctx, catalogId, 'SKU-1001', {
-      title: 'Canvas Tote Bag',
-      description: 'Durable organic cotton tote bag for everyday shopping.',
-      availability: 'in stock',
-      condition: 'new',
-      price: '24.99 USD',
-      brand: 'Example Goods',
-      link: 'https://example.invalid/products/tote-bag',
-      image_link: 'https://example.invalid/images/tote-bag.jpg',
-      product_type: 'Accessories > Bags',
-    });
-    upsertProductItem(ctx, catalogId, 'SKU-1002', {
-      title: 'Merino Crew Socks',
-      description: 'Breathable merino wool socks in neutral colors.',
-      availability: 'in stock',
-      condition: 'new',
-      price: '14.00 USD',
-      brand: 'Example Goods',
-      link: 'https://example.invalid/products/crew-socks',
-      image_link: 'https://example.invalid/images/crew-socks.jpg',
-      product_type: 'Apparel > Socks',
-    });
-    ctx.store.putObject({
-      id: setId,
-      type: 'ProductSet',
-      fields: { id: setId, name: 'All Products', product_catalog: catalogId, filter: {} },
-      created: now,
-      updated: now,
-      deleted: false,
-    });
-    ctx.store.connect(catalogId, 'product_sets', setId);
-  },
+  seed: seedCatalog,
   routes: [
     { method: 'POST', pattern: '/:id/items_batch', coverage: ['ProductCatalog/items_batch'], handler: handleItemsBatch },
     { method: 'GET', pattern: '/:id/check_batch_request_status', coverage: ['ProductCatalog/check_batch_request_status'], handler: handleCheckBatchStatus },

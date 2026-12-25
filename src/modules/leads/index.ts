@@ -6,7 +6,8 @@
 import { invalidParameter, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
-import type { GraphObject, OutgoingResponse, Params, RequestContext, SimContext, SimModule } from '../../core/types.ts';
+import type { GraphObject, OutgoingResponse, Params, RequestContext, SimModule } from '../../core/types.ts';
+import { seedLeads } from './seed.ts';
 import {
   assertLeadsRetrieval,
   buildLeadgenWebhookPayload,
@@ -252,37 +253,7 @@ function handleControlListSubmissions(ctx: RequestContext, pathParams: Record<st
 
 const leadsModule: SimModule = {
   name: 'leads',
-  seed(ctx: SimContext): void {
-    const existing = ctx.store.listObjects('LeadgenForm', 1);
-    if (existing.length > 0) return;
-    const page = ctx.store.listObjects('Page', 1)[0];
-    if (!page) return;
-    const formId = '100000000301';
-    const now = ctx.clock.nowMs();
-    ctx.store.putObject({
-      id: formId,
-      type: 'LeadgenForm',
-      fields: {
-        id: formId,
-        name: 'Example Retail Inquiry Form',
-        page_id: page.id,
-        status: 'ACTIVE',
-        locale: 'en_US',
-        privacy_policy_url: 'https://example.invalid/privacy',
-        questions: [
-          { type: 'FULL_NAME', key: 'full_name' },
-          { type: 'EMAIL', key: 'email' },
-          { type: 'PHONE', key: 'phone_number' },
-          { type: 'CUSTOM', key: 'preferred_product', label: 'Which product are you interested in?' },
-        ],
-        created_time: toIsoTimestamp(now),
-      },
-      created: now,
-      updated: now,
-      deleted: false,
-    });
-    ctx.store.connect(page.id, 'leadgen_forms', formId);
-  },
+  seed: seedLeads,
   routes: [
     { method: 'GET', pattern: '/:id/leads', coverage: ['LeadgenForm/leads', 'Ad/leads'], handler: handleGetLeads },
     { method: 'GET', pattern: '/:id/test_leads', coverage: ['LeadgenForm/test_leads'], handler: handleGetTestLeads },
