@@ -2,6 +2,9 @@
 // Uses FakeClock, SequentialIdSource, in-memory SQLite and an injected webhook transport (no network, no sleep).
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { buildDebugTokenData, computeAppSecretProof } from '../../src/core/auth.ts';
 import { FakeClock } from '../../src/core/clock.ts';
@@ -371,6 +374,20 @@ describe('faults and local TLS', () => {
     assert.equal(ca.ca, true);
     assert.equal(leaf.verify(ca.publicKey), true);
     assert.ok(leaf.subjectAltName?.includes('DNS:graph.facebook.com'));
+  });
+
+  it('keeps the certificate authority between starts, so that a product goes on trusting it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'meta-sim-ca-'));
+    try {
+      const first = createLocalTls(['localhost'], undefined, Date.now(), dir);
+      const second = createLocalTls(['localhost'], undefined, Date.now(), dir);
+      assert.equal(second.caPem, first.caPem);
+      assert.equal(new X509Certificate(second.certPem).verify(new X509Certificate(first.caPem).publicKey), true);
+      const inElevenAndAHalfMonths = Date.now() + 350 * 24 * 60 * 60 * 1000;
+      assert.notEqual(createLocalTls(['localhost'], undefined, inElevenAndAHalfMonths, dir).caPem, first.caPem);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

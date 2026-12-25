@@ -149,7 +149,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   let httpsPort = 0;
   let caPem: string | null = null;
   if (!opts.skipTls) {
-    const tls = createLocalTls(config.tlsNames, config.caOutPath, clock.nowMs());
+    const tls = createLocalTls(config.tlsNames, config.caOutPath, Date.now(), config.dataDir);
     caPem = tls.caPem;
     httpsServer = createHttpsServer({ cert: tls.certPem, key: tls.keyPem }, (req, res) => {
       void handleRequest(req, res, true);

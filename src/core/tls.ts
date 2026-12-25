@@ -1,9 +1,9 @@
-// Generates an ephemeral local X.509 v3 certificate authority and server certificate.
+// Makes a local X.509 v3 certificate authority, kept between starts, and a server certificate for each start.
 // Built solely from Node's node:crypto / node:net APIs and RFC 5280 DER encoding rules.
-import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, X509Certificate, type KeyObject } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isIPv4, isIPv6 } from 'node:net';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export interface TlsMaterial {
   caPem: string;
@@ -197,46 +197,87 @@ function signCertificate(input: {
   return toPem('CERTIFICATE', derSeq(tbs, ECDSA_SHA256_ALG, derBits(sig)));
 }
 
-export function createLocalTls(names: readonly string[], caOutPath?: string, nowMs = Date.now()): TlsMaterial {
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CA_LIFETIME_MS = 365 * DAY_MS;
+/** An authority with less time left than this is replaced at the start. */
+const CA_RENEW_MS = 31 * DAY_MS;
+
+interface Authority {
+  name: string;
+  pem: string;
+  privateKey: KeyObject;
+  ski: Buffer;
+}
+
+/** The authority of an earlier start, so that products which already trust it keep working; null when there is no usable one. */
+function readAuthority(certPath: string, keyPath: string, nowMs: number): Authority | null {
+  if (!existsSync(certPath) || !existsSync(keyPath)) return null;
+  const pem = readFileSync(certPath, 'utf8');
+  const cert = new X509Certificate(pem);
+  const privateKey = createPrivateKey(readFileSync(keyPath, 'utf8'));
+  if (Date.parse(cert.validTo) - nowMs < CA_RENEW_MS || !cert.checkPrivateKey(privateKey)) return null;
+  return { name: cert.subject.replace(/^CN=/, ''), pem, privateKey, ski: computeSki(cert.publicKey) };
+}
+
+function createAuthority(nowMs: number): Authority {
+  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const ski = computeSki(pair.publicKey);
+  const name = `meta-sim local CA ${randomBytes(4).toString('hex')}`;
+  const pem = signCertificate({
+    issuer: name,
+    subject: name,
+    notBefore: nowMs - 60 * 60 * 1000,
+    notAfter: nowMs + CA_LIFETIME_MS,
+    subjectKey: pair.publicKey,
+    issuerKey: pair.privateKey,
+    extensions: [
+      derExtension('2.5.29.19', true, derSeq(derBool(true))),
+      derExtension('2.5.29.15', true, derBits(Buffer.from([0x06]), 1)),
+      derExtension('2.5.29.14', false, derNode(TAG_OCTET_STRING, ski)),
+    ],
+  });
+  return { name, pem, privateKey: pair.privateKey, ski };
+}
+
+/** The authority kept in `dir` (`authority.pem`, `authority.key`), made at the first start; without `dir` a new one each time. */
+function authorityFor(dir: string | undefined, nowMs: number): Authority {
+  if (dir === undefined) return createAuthority(nowMs);
+  const certPath = join(dir, 'authority.pem');
+  const keyPath = join(dir, 'authority.key');
+  const kept = readAuthority(certPath, keyPath, nowMs);
+  if (kept) return kept;
+  const fresh = createAuthority(nowMs);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(keyPath, fresh.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), { encoding: 'utf8', mode: 0o600 });
+  writeFileSync(certPath, fresh.pem, 'utf8');
+  return fresh;
+}
+
+export function createLocalTls(names: readonly string[], caOutPath?: string, nowMs = Date.now(), authorityDir?: string): TlsMaterial {
   if (names.length === 0) {
     throw new Error('At least one TLS name or IP address is required');
   }
   const notBefore = nowMs - 60 * 60 * 1000;
-  const notAfter = nowMs + 30 * 24 * 60 * 60 * 1000;
-  const caPair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const notAfter = nowMs + 30 * DAY_MS;
+  const authority = authorityFor(authorityDir, nowMs);
+  const caPem = authority.pem;
   const leafPair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const caSki = computeSki(caPair.publicKey);
   const leafSki = computeSki(leafPair.publicKey);
-  const caCn = `meta-sim local CA ${randomBytes(4).toString('hex')}`;
-
-  const caPem = signCertificate({
-    issuer: caCn,
-    subject: caCn,
-    notBefore,
-    notAfter,
-    subjectKey: caPair.publicKey,
-    issuerKey: caPair.privateKey,
-    extensions: [
-      derExtension('2.5.29.19', true, derSeq(derBool(true))),
-      derExtension('2.5.29.15', true, derBits(Buffer.from([0x06]), 1)),
-      derExtension('2.5.29.14', false, derNode(TAG_OCTET_STRING, caSki)),
-    ],
-  });
 
   const certPem = signCertificate({
-    issuer: caCn,
+    issuer: authority.name,
     subject: names[0] ?? 'localhost',
     notBefore,
     notAfter,
     subjectKey: leafPair.publicKey,
-    issuerKey: caPair.privateKey,
+    issuerKey: authority.privateKey,
     extensions: [
       derExtension('2.5.29.19', true, derSeq()),
       derExtension('2.5.29.15', true, derBits(Buffer.from([0x80]), 7)),
       derExtension('2.5.29.37', false, derSeq(derOid('1.3.6.1.5.5.7.3.1'))),
       derExtension('2.5.29.17', false, encodeSanExtension(names)),
       derExtension('2.5.29.14', false, derNode(TAG_OCTET_STRING, leafSki)),
-      derExtension('2.5.29.35', false, derSeq(derNode(0x80, caSki))),
+      derExtension('2.5.29.35', false, derSeq(derNode(0x80, authority.ski))),
     ],
   });
 
