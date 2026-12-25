@@ -18,24 +18,13 @@ import { assertPageReadPermission } from '../../core/permissions.ts';
 import { nodeType } from '../../core/route-match.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
 import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
-
-const VALID_SUBSCRIPTION_OBJECTS = new Set([
-  'user',
-  'page',
-  'permissions',
-  'payments',
-  'instagram',
-  'whatsapp_business_account',
-  'ad_account',
-  'application',
-  'workplace_security',
-  'certificate_transparency',
-  'group',
-  'link',
-  'messenger_bot',
-  'threads',
-  'product_catalog',
-]);
+import {
+  assertValidSubscriptionFields,
+  handleAppUploadsAlias,
+  missingCallbackUrlError,
+  VALID_SUBSCRIPTION_OBJECTS,
+  wabaSubscribedAppsDeniedError,
+} from './subscriptions.ts';
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
@@ -186,7 +175,8 @@ async function handleAppSubscriptions(
   }
 
   if (ctx.req.method === 'GET') {
-    const subs = ctx.store.getSubscriptions(app.id);
+    const filterObj = asString(ctx.req.query.get('object') ?? ctx.req.params.object);
+    const subs = ctx.store.getSubscriptions(app.id, filterObj);
     return {
       status: 200,
       body: {
@@ -209,17 +199,18 @@ async function handleAppSubscriptions(
       throw internalError();
     }
     const callbackUrl = asString(ctx.req.params.callback_url);
+    const existing = ctx.store.getSubscriptions(app.id, object)[0];
+    const finalUrl = callbackUrl ?? existing?.callbackUrl;
+    if (!finalUrl) throw missingCallbackUrlError();
     const verifyToken = asString(ctx.req.params.verify_token) ?? '';
     const fields = parseFieldList(ctx.req.params.fields);
+    assertValidSubscriptionFields(object, fields);
     if (callbackUrl) {
       const check = await ctx.webhooks.verifyEndpoint(callbackUrl, verifyToken);
       if (!check.ok) {
         throw invalidParameter(`The URL couldn't be validated. Callback verification failed: ${check.error ?? 'unknown'}`, 'callback_url');
       }
     }
-    const existing = ctx.store.getSubscriptions(app.id, object)[0];
-    const finalUrl = callbackUrl ?? existing?.callbackUrl;
-    if (!finalUrl) throw missingParameter('callback_url');
     ctx.store.putSubscription({
       appId: app.id,
       object,
@@ -256,6 +247,9 @@ function handleSubscribedApps(
   const objectId = obj.id;
   if (obj.type === 'Page' && ctx.token?.type !== 'page' && ctx.token?.type !== 'app' && !ctx.token?.scopes.includes('*')) {
     throw pageTokenRequired(2069032);
+  }
+  if (obj.type === 'WhatsAppBusinessAccount' && ctx.token?.type === 'page') {
+    throw wabaSubscribedAppsDeniedError();
   }
   const appId = ctx.app?.id ?? ctx.token?.appId;
 
@@ -367,6 +361,11 @@ function handleAppTestUsers(
 const loginModule: SimModule = {
   name: 'login',
   routes: [
+    {
+      method: 'POST',
+      pattern: '/app/uploads',
+      handler: handleAppUploadsAlias,
+    },
     {
       method: 'GET',
       pattern: '/:appId/accounts/test-users',

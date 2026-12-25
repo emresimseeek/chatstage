@@ -6,7 +6,9 @@ import { GraphError, resolveLocale } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
 import { handleSingleAttachment, handleUploadAttachment } from './attachments.ts';
+import { runParamChecks } from '../../core/param-check.ts';
 import {
+  invalidPersonaIdError,
   isWellFormedPsid,
   messengerCannotSendToId,
   messengerInvalidParam,
@@ -14,6 +16,7 @@ import {
   outsideMessagingWindow,
   personNotAvailable,
 } from './errors.ts';
+import { MESSAGE_POSTCHECK_RULES } from './schemas.ts';
 import {
   assertMessagingAccess,
   getMessage,
@@ -202,11 +205,9 @@ function buildOutboundMessageFields(
   templateType?: string;
 } {
   let metadata: string | undefined;
+  runParamChecks({ message: rawMessage }, MESSAGE_POSTCHECK_RULES);
   if (rawMessage.metadata !== undefined) {
-    if (typeof rawMessage.metadata !== 'string' || rawMessage.metadata.length > MESSENGER_LIMITS.maxMetadataLength) {
-      throw messengerInvalidParam(`message.metadata must be a string (max ${MESSENGER_LIMITS.maxMetadataLength} chars)`, undefined, 'message');
-    }
-    metadata = rawMessage.metadata;
+    metadata = String(rawMessage.metadata);
   }
   const quickReplies = rawMessage.quick_replies !== undefined ? validateQuickReplies(rawMessage.quick_replies) : undefined;
   const text = typeof rawMessage.text === 'string' ? rawMessage.text : undefined;
@@ -307,6 +308,13 @@ export async function handleSendMessage(
   validateNotificationTypePrecheck(ctx.req.params);
   validateTagEnumPrecheck(ctx.req.params);
   validateMessageAttachmentTypePrecheck(ctx.req.params);
+  const personaId = asNonEmptyString(ctx.req.params.persona_id);
+  if (personaId) {
+    const persona = ctx.store.getObject(personaId);
+    if (!persona || persona.type !== 'Persona' || persona.fields.page_id !== page.id) {
+      throw invalidPersonaIdError();
+    }
+  }
   const { recipientId, isPrivateReply } = resolveSendRecipient(ctx, page, rec);
 
   const thread = getOrCreateThread(ctx, page.id, recipientId, 'messenger');
@@ -316,13 +324,6 @@ export async function handleSendMessage(
   }
 
   const meta = validateMessagingTypeAndTag(ctx.req.params);
-  const personaId = asNonEmptyString(ctx.req.params.persona_id);
-  if (personaId) {
-    const persona = ctx.store.getObject(personaId);
-    if (!persona || persona.type !== 'Persona' || persona.fields.page_id !== page.id) {
-      throw messengerInvalidParam(`Invalid persona_id: ${personaId}`, undefined, 'persona_id');
-    }
-  }
 
   const rawMessage = parseJsonObject(ctx.req.params.message, 'message');
   if (!rawMessage) {

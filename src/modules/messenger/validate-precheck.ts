@@ -1,16 +1,13 @@
 // Pre-recipient validation checks for Messenger Send API requests.
-// Order observed on real API (December 2026): recipient format -> tag/attachment type -> PSID validity.
+// Order observed on real API (December 2026): recipient format -> tag/notification -> exclusives -> message table -> persona_id -> PSID validity.
+import { isPlainObject, runExclusiveChecks, runParamChecks } from '../../core/param-check.ts';
+import { messengerInvalidParam } from './errors.ts';
 import {
-  messengerInvalidParam,
-  messengerOnlyOneMessageField,
-  messengerQuickReplyTitleRequired,
-  messengerTooManyQuickReplies,
-} from './errors.ts';
-import { DEPRECATED_MESSAGE_TAGS, MESSENGER_LIMITS, SUPPORTED_MESSAGE_TAGS } from './types.ts';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+  MESSAGE_BODY_EXCLUSIVES,
+  MESSAGE_PRECHECK_RULES,
+  SEND_TOP_LEVEL_EXCLUSIVES,
+} from './schemas.ts';
+import { DEPRECATED_MESSAGE_TAGS, SUPPORTED_MESSAGE_TAGS } from './types.ts';
 
 function asNonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
@@ -56,27 +53,16 @@ export function validateRecipient(raw: unknown): ValidatedRecipient {
     if (!trimmed) throw messengerInvalidParam('The parameter recipient is required');
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      if (!isRecord(parsed)) throw messengerInvalidParam('param recipient must be non-empty.');
+      if (!isPlainObject(parsed)) throw messengerInvalidParam('param recipient must be non-empty.');
       return validateRecipientObject(parsed);
     } catch (err) {
       if (err instanceof Error && err.name === 'GraphError') throw err;
       throw messengerInvalidParam('param recipient must be non-empty.');
     }
   }
-  if (!isRecord(raw)) throw messengerInvalidParam('param recipient must be non-empty.');
+  if (!isPlainObject(raw)) throw messengerInvalidParam('param recipient must be non-empty.');
   return validateRecipientObject(raw);
 }
-
-const SUPPORTED_ATTACHMENT_TYPES = new Set([
-  'image',
-  'video',
-  'audio',
-  'file',
-  'template',
-  'location',
-  'fallback',
-  'sticker',
-]);
 
 /** Pre-checks tag validity before recipient existence (observed on real API, December 2026). */
 export function validateTagEnumPrecheck(params: Record<string, unknown>): void {
@@ -100,53 +86,22 @@ export function validateNotificationTypePrecheck(params: Record<string, unknown>
   }
 }
 
-const VALID_QUICK_REPLY_TYPES = new Set(['text', 'user_phone_number', 'user_email', 'location']);
-
-/** Pre-checks message.text length, quick_replies content_type and attachment.type before recipient existence. */
+/** Runs table-driven Send API prechecks (exclusives, unknown keys, attachment.type, quick_replies, text length). */
 export function validateMessageAttachmentTypePrecheck(params: Record<string, unknown>): void {
+  runExclusiveChecks(params, SEND_TOP_LEVEL_EXCLUSIVES);
   const rawMessage = params.message;
   let msg: Record<string, unknown> | undefined;
-  if (isRecord(rawMessage)) {
+  if (isPlainObject(rawMessage)) {
     msg = rawMessage;
   } else if (typeof rawMessage === 'string') {
     try {
       const parsed = JSON.parse(rawMessage) as unknown;
-      if (isRecord(parsed)) msg = parsed;
+      if (isPlainObject(parsed)) msg = parsed;
     } catch {
       msg = undefined;
     }
   }
   if (!msg) return;
-  if (typeof msg.text === 'string' && msg.text.length > MESSENGER_LIMITS.maxTextLength) {
-    throw messengerInvalidParam(`Length of param message[text] must be less than or equal to ${MESSENGER_LIMITS.maxTextLength}`);
-  }
-  const bodyFieldCount = [msg.text, msg.attachment, msg.dynamic_text].filter((v) => v !== undefined && v !== null).length;
-  if (bodyFieldCount > 1) {
-    throw messengerOnlyOneMessageField();
-  }
-  if (Array.isArray(msg.quick_replies)) {
-    if (msg.quick_replies.length > MESSENGER_LIMITS.maxQuickReplies) {
-      throw messengerTooManyQuickReplies();
-    }
-    for (let i = 0; i < msg.quick_replies.length; i += 1) {
-      const qr = msg.quick_replies[i];
-      if (!isRecord(qr)) continue;
-      const ct = asNonEmptyString(qr.content_type);
-      if (!ct || !VALID_QUICK_REPLY_TYPES.has(ct)) {
-        throw messengerInvalidParam(`Param message[quick_replies][${i}][content_type] has an invalid value. Please check our developer doc for details.`);
-      }
-      if (ct === 'text') {
-        const title = typeof qr.title === 'string' ? qr.title : '';
-        const imageUrl = asNonEmptyString(qr.image_url);
-        if (!title && !imageUrl) {
-          throw messengerQuickReplyTitleRequired();
-        }
-      }
-    }
-  }
-  const att = isRecord(msg.attachment) ? msg.attachment : undefined;
-  const attType = att ? asNonEmptyString(att.type) : undefined;
-  if (attType && !SUPPORTED_ATTACHMENT_TYPES.has(attType)) {
-    throw messengerInvalidParam('Param message[attachment][type] is not supported. Please check developer docs for details');
-  }
+  runExclusiveChecks(msg, MESSAGE_BODY_EXCLUSIVES);
+  runParamChecks({ message: msg }, MESSAGE_PRECHECK_RULES);
 }

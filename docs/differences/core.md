@@ -43,3 +43,10 @@ Differences observed on the real API, December 2026, compared to Meta's compiled
 - **`GET /me/picture`** (and `/{user|page}/picture`): returns `{ data: { height, is_silhouette, url, width } }` when `redirect=0`/`false`, otherwise redirects with HTTP `302`.
 - **`GET /debug_token`**: an unparsable `access_token` returns HTTP `400` (not `401`) with code `190`.
 - **`GET /oauth/access_token`**: `grant_type=fb_exchange_token` without `client_secret` returns `400` code `1` (`Error validating client secret.`); invalid verification `code` returns `400` code `100` (`Invalid verification code format.`, without `(#100)` prefix).
+
+## Round 5 observations (real API, December 2026)
+
+- **`POST /app/uploads`**: accepts an empty body `{}` and returns `200 { "id": "upload:..." }`.
+- **`GET /{waba}/subscribed_apps` with Page token**: returns `403`, code `200`, `(#200) You do not have permission to access this field.`.
+- **`POST /{app}/subscriptions`**: missing `callback_url` returns `400`, code `100`, `"Missing callback_url"` (without `(#100)` prefix); invalid subscription `fields` returns `400`, code `1`, subcode `1929002`, `"An unknown error occurred"`, `error_user_title: "Invalid Permissions"`, `is_transient: false` before webhook endpoint verification.
+- **`GET /{app}/subscriptions?object=<type>`**: filters returned subscriptions by object.

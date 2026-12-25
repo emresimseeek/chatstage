@@ -128,7 +128,11 @@ export function shouldSendWwwAuthenticate(err: GraphError): boolean {
 
 export function buildWwwAuthenticate(err: GraphError): string {
   const kind = err.code === 190 ? 'invalid_token' : 'invalid_request';
-  const safeMsg = err.message.replace(/"/g, "'");
+  // HTTP header values must stay within visible ASCII/Latin-1; escape non-ASCII and control chars.
+  const safeMsg = err.message
+    .replace(/"/g, "'")
+    .replace(/[\r\n\t]/g, ' ')
+    .replace(/[^\x20-\x7e]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return `OAuth "Facebook Platform" "${kind}" "${safeMsg}"`;
 }
 

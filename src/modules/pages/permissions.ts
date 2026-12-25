@@ -75,6 +75,16 @@ export function pagePermissionError(permission: string): GraphError {
   });
 }
 
+export function pagePermission283Error(permission: string): GraphError {
+  // Observed on the real API, December 2026: POST /{page}/feed without pages_read_engagement returns 400 #283.
+  return new GraphError({
+    status: 400,
+    code: 283,
+    type: 'OAuthException',
+    message: `(#283) Requires ${permission} permission to manage the object`,
+  });
+}
+
 export function commentAsUserError(): GraphError {
   return new GraphError({
     status: 400,

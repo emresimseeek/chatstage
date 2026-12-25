@@ -8,10 +8,24 @@
 // docs: business-messaging/messenger-platform/reference/manage-custom-labels-for-a-page.md
 // docs: business-messaging/messenger-platform/reference/add-a-label-to-a-thread-for-a-messenger-page.md
 // docs: business-messaging/messenger-platform/identity/user-profile.md
-import { GraphError, unknownObject } from '../../core/errors.ts';
+import { GraphError, resolveLocale, unknownObject } from '../../core/errors.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
+import { runParamChecks } from '../../core/param-check.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { messengerInvalidParam, messengerPermissionDenied, noProfileAvailable } from './errors.ts';
+import {
+  iceBreakerSchemaError,
+  messengerInvalidParam,
+  messengerPermissionDenied,
+  noProfileAvailable,
+  personaMissingPictureError,
+} from './errors.ts';
+import {
+  PROFILE_ACCOUNT_LINKING_RULES,
+  PROFILE_COMMANDS_RULES,
+  PROFILE_GET_STARTED_RULES,
+  PROFILE_PERSISTENT_MENU_RULES,
+  PROFILE_WHITELIST_RULES,
+} from './schemas.ts';
 import {
   assertMessagingAccess,
   getMessengerProfile,
@@ -79,48 +93,33 @@ const READABLE_PROFILE_FIELDS = new Set([
 ]);
 
 function validatePersistentMenu(raw: unknown): Array<Record<string, unknown>> {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw messengerInvalidParam('persistent_menu must be a non-empty array', undefined, 'persistent_menu');
-  }
+  runParamChecks({ persistent_menu: raw }, PROFILE_PERSISTENT_MENU_RULES);
+  const arr = raw as Array<Record<string, unknown>>;
   let hasDefault = false;
-  const out: Array<Record<string, unknown>> = [];
-  for (let i = 0; i < raw.length; i += 1) {
-    const entry = raw[i];
-    if (!isRecord(entry) || !asNonEmptyString(entry.locale)) {
-      throw messengerInvalidParam(`The parameter persistent_menu[${i}][locale] is required`);
-    }
+  for (const entry of arr) {
     if (entry.locale === 'default') hasDefault = true;
     const actions = entry.call_to_actions;
     if (entry.composer_input_disabled === true && (!Array.isArray(actions) || actions.length === 0)) {
       throw messengerInvalidParam('call_to_actions is required when composer_input_disabled is true', undefined, 'persistent_menu');
     }
-    if (actions !== undefined) {
-      if (!Array.isArray(actions) || actions.length > MESSENGER_LIMITS.maxPersistentMenuItems) {
-        throw messengerInvalidParam(`persistent_menu allows at most ${MESSENGER_LIMITS.maxPersistentMenuItems} items`, undefined, 'persistent_menu');
-      }
-      const validated = validateButtons(actions, new Set(['web_url', 'postback']));
-      for (const btn of validated) {
-        if (typeof btn.title === 'string' && btn.title.length > MESSENGER_LIMITS.maxPersistentMenuTitleLength) {
-          throw messengerInvalidParam(`persistent_menu item title exceeds ${MESSENGER_LIMITS.maxPersistentMenuTitleLength} chars`, undefined, 'persistent_menu');
-        }
-      }
+    if (Array.isArray(actions)) {
+      validateButtons(actions, new Set(['web_url', 'postback']));
     }
-    out.push(entry);
   }
   if (!hasDefault) {
     throw messengerInvalidParam('persistent_menu must include locale "default"', undefined, 'persistent_menu');
   }
-  return out;
+  return arr;
 }
 
-function validateIceBreakers(raw: unknown): unknown[] {
+function validateIceBreakers(raw: unknown, locale: 'en' | 'tr'): unknown[] {
   if (!Array.isArray(raw) || raw.length === 0) {
-    throw messengerInvalidParam('ice_breakers must be a non-empty array', undefined, 'ice_breakers');
+    throw iceBreakerSchemaError(locale);
   }
-  const isLocalized = raw.every((item) => isRecord(item) && Array.isArray(item.call_to_actions));
-  const isLegacy = raw.every((item) => isRecord(item) && typeof item.question === 'string');
+  const isLocalized = raw.every((item) => isRecord(item) && typeof item.locale === 'string' && Array.isArray(item.call_to_actions));
+  const isLegacy = raw.every((item) => isRecord(item) && typeof item.question === 'string' && typeof item.payload === 'string');
   if (!isLocalized && !isLegacy) {
-    throw messengerInvalidParam('ice_breakers must use either localized format or legacy format, not mixed', undefined, 'ice_breakers');
+    throw iceBreakerSchemaError(locale);
   }
   if (isLegacy) {
     if (raw.length > MESSENGER_LIMITS.maxIceBreakers) {
@@ -136,6 +135,11 @@ function validateIceBreakers(raw: unknown): unknown[] {
     if (ctas.length > MESSENGER_LIMITS.maxIceBreakers) {
       throw messengerInvalidParam(`ice_breakers allows at most ${MESSENGER_LIMITS.maxIceBreakers} questions per locale`, undefined, 'ice_breakers');
     }
+    for (const cta of ctas) {
+      if (!isRecord(cta) || typeof cta.question !== 'string' || typeof cta.payload !== 'string') {
+        throw iceBreakerSchemaError(locale);
+      }
+    }
   }
   if (!hasDefault) {
     throw messengerInvalidParam('Localized ice_breakers must include locale "default"', undefined, 'ice_breakers');
@@ -144,55 +148,26 @@ function validateIceBreakers(raw: unknown): unknown[] {
 }
 
 function validateWhitelistedDomains(raw: unknown): string[] {
-  if (!Array.isArray(raw) || raw.length > MESSENGER_LIMITS.maxWhitelistedDomains) {
-    throw messengerInvalidParam(`whitelisted_domains must be an array (max ${MESSENGER_LIMITS.maxWhitelistedDomains})`, undefined, 'whitelisted_domains');
-  }
-  const out: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') throw messengerInvalidParam('whitelisted_domains entries must be strings', undefined, 'whitelisted_domains');
-    let parsed: URL;
-    try {
-      parsed = new URL(item);
-    } catch {
-      throw messengerInvalidParam(`Invalid domain URL: ${item}`, undefined, 'whitelisted_domains');
-    }
-    if (parsed.protocol !== 'https:' || parsed.hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(parsed.hostname)) {
-      throw messengerInvalidParam('whitelisted_domains must use HTTPS and a fully qualified domain name', undefined, 'whitelisted_domains');
-    }
-    out.push(item);
-  }
-  return out;
+  runParamChecks({ whitelisted_domains: raw }, PROFILE_WHITELIST_RULES);
+  return raw as string[];
 }
 
 function validateCommands(raw: unknown): Array<Record<string, unknown>> {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw messengerInvalidParam('commands must be a non-empty array', undefined, 'commands');
-  }
+  runParamChecks({ commands: raw }, PROFILE_COMMANDS_RULES);
+  const arr = raw as Array<Record<string, unknown>>;
   let hasDefault = false;
-  for (const entry of raw) {
-    if (!isRecord(entry) || !asNonEmptyString(entry.locale) || !Array.isArray(entry.commands)) {
-      throw messengerInvalidParam('Each commands entry requires locale and commands array', undefined, 'commands');
-    }
+  for (const entry of arr) {
     if (entry.locale === 'default') hasDefault = true;
-    if (entry.commands.length === 0 || entry.commands.length > MESSENGER_LIMITS.maxCommandsPerLocale) {
-      throw messengerInvalidParam('commands array must have 1 to 100 entries', undefined, 'commands');
-    }
-    for (const cmd of entry.commands) {
-      if (!isRecord(cmd)) throw messengerInvalidParam('Each command must be an object', undefined, 'commands');
-      const name = asNonEmptyString(cmd.name);
-      const desc = asNonEmptyString(cmd.description);
-      if (!name || name.startsWith('/') || name.length > MESSENGER_LIMITS.maxCommandNameLength) {
+    for (const cmd of entry.commands as Array<Record<string, unknown>>) {
+      if (typeof cmd.name === 'string' && cmd.name.trim().startsWith('/')) {
         throw messengerInvalidParam('command.name must be 1-32 chars and not start with "/"', undefined, 'commands');
-      }
-      if (!desc || desc.length > MESSENGER_LIMITS.maxCommandDescriptionLength) {
-        throw messengerInvalidParam('command.description must be 1-64 chars', undefined, 'commands');
       }
     }
   }
   if (!hasDefault) {
     throw messengerInvalidParam('commands must include locale "default"', undefined, 'commands');
   }
-  return raw as Array<Record<string, unknown>>;
+  return arr;
 }
 
 export function handleMessengerProfile(
@@ -227,7 +202,7 @@ export function handleMessengerProfile(
       // Observed on the real API, December 2026: unknown top-level parameters are ignored.
       if (!WRITABLE_PROFILE_FIELDS.has(key)) continue;
       if (key === 'persistent_menu') patch.persistent_menu = validatePersistentMenu(val);
-      else if (key === 'ice_breakers') patch.ice_breakers = validateIceBreakers(val);
+      else if (key === 'ice_breakers') patch.ice_breakers = validateIceBreakers(val, resolveLocale(ctx.req));
       else if (key === 'whitelisted_domains') patch.whitelisted_domains = validateWhitelistedDomains(val);
       else if (key === 'commands') patch.commands = validateCommands(val);
       else if (key === 'greeting') {
@@ -244,16 +219,11 @@ export function handleMessengerProfile(
         if (valid.length > 0) patch.greeting = valid;
       }
       else if (key === 'get_started') {
-        if (!isRecord(val) || !asNonEmptyString(val.payload)) {
-          throw messengerInvalidParam('The parameter get_started[payload] is required');
-        }
+        runParamChecks({ get_started: val }, PROFILE_GET_STARTED_RULES);
         patch.get_started = val;
       } else if (key === 'account_linking_url') {
-        const url = asNonEmptyString(val);
-        if (!url || !url.startsWith('https://')) {
-          throw messengerInvalidParam('account_linking_url must use https protocol', undefined, 'account_linking_url');
-        }
-        patch.account_linking_url = url;
+        runParamChecks({ account_linking_url: val }, PROFILE_ACCOUNT_LINKING_RULES);
+        patch.account_linking_url = asNonEmptyString(val);
       } else {
         patch[key] = val;
       }
@@ -356,7 +326,7 @@ export function handlePersonas(
       throw messengerInvalidParam(`name is required (max ${MESSENGER_LIMITS.maxPersonaNameLength} chars)`, undefined, 'name');
     }
     if (!picUrl) {
-      throw messengerInvalidParam('profile_picture_url is required', undefined, 'profile_picture_url');
+      throw personaMissingPictureError();
     }
     const id = ctx.ids.nextId();
     const now = ctx.clock.nowMs();

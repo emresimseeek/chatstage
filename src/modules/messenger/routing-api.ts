@@ -46,6 +46,88 @@ function extractRecipientId(raw: unknown): string {
   return id;
 }
 
+function buildParticipantList(ctx: RequestContext, ids: readonly string[]): { data: Array<Record<string, unknown>> } {
+  return {
+    data: ids.map((id) => {
+      const node = ctx.store.getObject(id);
+      return {
+        id,
+        ...(typeof node?.fields.name === 'string' ? { name: node.fields.name } : {}),
+        ...(typeof node?.fields.email === 'string' ? { email: node.fields.email } : {}),
+      };
+    }),
+  };
+}
+
+function readThreadField(
+  ctx: RequestContext,
+  page: GraphObject,
+  t: ReturnType<typeof listThreadsForPage>[number],
+  field: string,
+  callerAppId: string,
+): { found: boolean; value: unknown } {
+  const msgs = () => listMessagesForThread(ctx, t.id, MESSENGER_LIMITS.maxListLimit);
+  switch (field) {
+    case 'id':
+      return { found: true, value: t.id };
+    case 'updated_time':
+      return { found: true, value: formatGraphTime(t.updated_at) };
+    case 'unread_count':
+      return { found: true, value: t.unread };
+    case 'message_count':
+      return { found: true, value: msgs().length };
+    case 'can_reply': {
+      const now = ctx.clock.nowMs();
+      const open = t.last_customer_message_at === null
+        ? false
+        : now <= (t.window_open_until ?? (t.last_customer_message_at + MESSENGER_LIMITS.standardWindowMs));
+      return { found: true, value: open };
+    }
+    case 'is_owner':
+      return { found: true, value: t.owner_app_id === null || t.owner_app_id === callerAppId };
+    case 'is_subscribed':
+      return { found: true, value: true };
+    case 'folder':
+      return { found: true, value: t.folder };
+    case 'link':
+      return { found: true, value: `/${page.id}/inbox/${t.id}/` };
+    case 'linked_group':
+      return { found: true, value: null };
+    case 'name': {
+      const contact = ctx.store.getObject(t.contact_id);
+      return { found: true, value: typeof contact?.fields.name === 'string' ? contact.fields.name : '' };
+    }
+    case 'participants':
+      return { found: true, value: buildParticipantList(ctx, [t.contact_id, page.id]) };
+    case 'former_participants':
+      return { found: true, value: { data: [] } };
+    case 'senders': {
+      const senderIds = new Set<string>([t.contact_id, page.id]);
+      for (const m of msgs()) {
+        senderIds.add(m.direction === 'in' ? m.contact_id : m.page_id);
+      }
+      return { found: true, value: buildParticipantList(ctx, [...senderIds]) };
+    }
+    case 'scoped_thread_key':
+      return { found: true, value: t.id };
+    case 'snippet': {
+      const latest = msgs()[0];
+      return { found: true, value: latest?.text ?? '' };
+    }
+    case 'wallpaper':
+      return { found: true, value: '' };
+    case 'messages':
+      return {
+        found: true,
+        value: {
+          data: msgs().map((m) => ({ id: m.id, created_time: formatGraphTime(m.at) })),
+        },
+      };
+    default:
+      return { found: false, value: undefined };
+  }
+}
+
 export function handleGetConversations(
   ctx: RequestContext,
   pathParams: Record<string, string>,
@@ -73,16 +155,9 @@ export function handleGetConversations(
     }
     const row: Record<string, unknown> = { id: t.id };
     for (const sel of selections) {
-      if (sel.name === 'id') row.id = t.id;
-      else if (sel.name === 'updated_time') row.updated_time = formatGraphTime(t.updated_at);
-      else if (sel.name === 'is_owner') row.is_owner = t.owner_app_id === null || t.owner_app_id === callerAppId;
-      else if (sel.name === 'messages') {
-        const msgs = listMessagesForThread(ctx, t.id, MESSENGER_LIMITS.maxListLimit);
-        row.messages = {
-          data: msgs.map((m) => ({ id: m.id, created_time: formatGraphTime(m.at) })),
-        };
-      } else if (sel.name === 'participants') {
-        row.participants = { data: [{ id: page.id }, { id: t.contact_id }] };
+      const res = readThreadField(ctx, page, t, sel.name, callerAppId);
+      if (res.found) {
+        row[sel.name] = res.value;
       } else {
         throw messengerInvalidParam(`Tried accessing nonexisting field (${sel.name}) on node type (UnifiedThread)`, undefined, 'fields');
       }
@@ -250,6 +325,16 @@ export function readThreadIsOwner(ctx: RequestContext, obj: GraphObject): boolea
   const callerAppId = ctx.app?.id ?? ctx.token?.appId ?? '';
   const owner = typeof obj.fields.owner_app_id === 'string' ? obj.fields.owner_app_id : null;
   return owner === null || owner === callerAppId;
+}
+
+export function readThreadComputedField(ctx: RequestContext, obj: GraphObject, field: string): unknown {
+  const pageId = String(obj.fields.page_id ?? '');
+  const page = ctx.store.getObject(pageId);
+  if (!page) return undefined;
+  const t = listThreadsForPage(ctx, pageId).find((item) => item.id === obj.id);
+  if (!t) return undefined;
+  const callerAppId = ctx.app?.id ?? ctx.token?.appId ?? '';
+  return readThreadField(ctx, page, t, field, callerAppId).value;
 }
 
 export function readMessageFrom(ctx: RequestContext, obj: GraphObject): Record<string, unknown> {

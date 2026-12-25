@@ -11,6 +11,7 @@ import {
   commentAsUserError,
   hasScope,
   pageFeedReadEngagementRequiredError,
+  pagePermission283Error,
   pageTokenRequiredError,
   resolvePageNode,
 } from './permissions.ts';
@@ -133,6 +134,9 @@ export async function handlePageFeed(
   }
 
   if (ctx.req.method === 'POST') {
+    if (ctx.token && (ctx.token.type === 'page' || ctx.token.type === 'system_user') && !hasScope(ctx, 'pages_read_engagement')) {
+      throw pagePermission283Error('pages_read_engagement');
+    }
     assertPageAccess(ctx, page, {
       requirePageToken: true,
       anyScopes: ['pages_manage_posts'],
@@ -219,6 +223,9 @@ export async function handlePagePhotos(
   }
 
   if (ctx.req.method === 'POST') {
+    if (ctx.token && (ctx.token.type === 'page' || ctx.token.type === 'system_user') && !hasScope(ctx, 'pages_read_engagement')) {
+      throw pagePermission283Error('pages_read_engagement');
+    }
     assertPageAccess(ctx, page, {
       requirePageToken: true,
       anyScopes: ['pages_manage_posts'],

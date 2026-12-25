@@ -2,9 +2,9 @@
 // docs: business-messaging/messenger-platform/send-messages/saving-assets.md
 // docs: business-messaging/messenger-platform/send-messages.md
 import { createHash } from 'node:crypto';
-import { missingParameter } from '../../core/errors.ts';
+import { missingParameter, resolveLocale } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { attachmentUploadFailed, messengerInvalidParam } from './errors.ts';
+import { attachmentUploadFailed, messengerInvalidParam, wrongAttachmentFileCountError } from './errors.ts';
 import {
   assertMessagingAccess,
   getReusableAttachment,
@@ -218,7 +218,7 @@ export function handleUploadAttachment(
   }
   const url = asNonEmptyString(payload.url);
   if (!url) {
-    throw messengerInvalidParam('attachment.payload.url or filedata is required', undefined, 'message');
+    throw wrongAttachmentFileCountError(resolveLocale(ctx.req));
   }
   const attachmentId = ctx.ids.nextId();
   const now = ctx.clock.nowMs();

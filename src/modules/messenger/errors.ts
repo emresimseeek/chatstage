@@ -168,3 +168,47 @@ export function personNotAvailable(recipientId?: string): GraphError {
       : "(#551) This person isn't available right now.",
   });
 }
+
+export function iceBreakerSchemaError(locale: ErrorLocale = 'en'): GraphError {
+  // Observed on the real API, December 2026: invalid ice_breakers schema returns 400/100/2534058.
+  return new GraphError({
+    status: 400,
+    code: 100,
+    subcode: 2534058,
+    type: 'OAuthException',
+    message: 'Invalid parameter',
+    userTitle: locale === 'tr' ? 'Geçersiz Sohbet Başlatma Sorusu Şeması' : 'Invalid Icebreaker Schema',
+    userMessage: 'Icebreaker params keysets must be of the form (question, payload) or (call_to_actions, locale).  All icebreaker param keysets in a single request must be of the same form.',
+    isTransient: false,
+    errorData: { blame_field_specs: [['ice_breakers']] },
+  });
+}
+
+export function wrongAttachmentFileCountError(locale: ErrorLocale = 'en'): GraphError {
+  // Observed on the real API, December 2026: missing uploaded file/url returns 400/100/2018005.
+  return new GraphError({
+    status: 400,
+    code: 100,
+    subcode: 2018005,
+    type: 'OAuthException',
+    message: locale === 'tr'
+      ? '(#100) Yanlış sayıda dosya yüklendi. Tam olarak bir dosya yüklenmelidir.'
+      : '(#100) Incorrect number of files uploaded. Must upload exactly one file.',
+  });
+}
+
+export function invalidPersonaIdError(): GraphError {
+  // Observed on the real API, December 2026: unknown persona_id returns exact message before PSID lookup.
+  return messengerInvalidParam('Param persona_id is not a valid persona ID');
+}
+
+export function personaMissingPictureError(): GraphError {
+  // Observed on the real API, December 2026: exact message without (#100) prefix and without www-authenticate.
+  return new GraphError({
+    status: 400,
+    code: 100,
+    type: 'OAuthException',
+    message: 'profile_picture_url is required',
+    omitWwwAuthenticate: true,
+  });
+}

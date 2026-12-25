@@ -8,8 +8,15 @@
 // docs: business-messaging/instagram-messaging/features/private-replies.md
 import { createHash } from 'node:crypto';
 import { invalidParameter, missingParameter } from '../../core/errors.ts';
+import { runExclusiveChecks, runParamChecks } from '../../core/param-check.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { assertMessagesScope, resolveIgTarget } from './auth.ts';
+import {
+  IG_MESSAGE_PRECHECK_RULES,
+  IG_SEND_EXCLUSIVES,
+  validateIgButtons as validateButtons,
+  validateIgQuickReplies as validateQuickReplies,
+} from './schemas.ts';
 import {
   igEnumParamError,
   igInvalidMediaUrl,
@@ -32,14 +39,11 @@ import {
 } from './store.ts';
 import {
   MAX_ATTACHMENTS_PER_MESSAGE,
-  MAX_BUTTONS,
   MAX_BUTTON_TEXT_CHARS,
   MAX_GENERIC_ELEMENTS,
   MAX_GENERIC_TEXT_CHARS,
   MAX_IMAGE_BYTES,
   MAX_MEDIA_BYTES,
-  MAX_QUICK_REPLIES,
-  MAX_QUICK_REPLY_TITLE_CHARS,
   MAX_TEXT_BYTES,
   MS_7_DAYS,
   type IgMessageRecord,
@@ -90,59 +94,6 @@ function checkMessagingWindow(ctx: RequestContext, igUserId: string, recipientId
   if (until === null || ctx.clock.nowMs() > until) {
     throw igOutsideMessagingWindow(useHumanAgent ? '7-day HUMAN_AGENT window' : '24-hour standard window');
   }
-}
-
-function validateQuickReplies(raw: unknown): Array<Record<string, unknown>> | undefined {
-  if (raw === undefined) return undefined;
-  if (!Array.isArray(raw)) throw invalidParameter('quick_replies must be an array', 'message');
-  if (raw.length > MAX_QUICK_REPLIES) {
-    throw invalidParameter(`Maximum of ${String(MAX_QUICK_REPLIES)} quick replies are supported`, 'message');
-  }
-  return raw.map((item) => {
-    const obj = parseJsonObject(item);
-    if (!obj) throw invalidParameter('Each quick reply must be an object', 'message');
-    const contentType = asNonEmptyString(obj.content_type);
-    if (contentType === 'user_phone_number' || contentType === 'user_email') {
-      throw invalidParameter(`Quick reply content_type '${contentType}' is disabled for Instagram`, 'message');
-    }
-    if (contentType !== 'text') {
-      throw invalidParameter("Quick reply content_type must be 'text'", 'message');
-    }
-    const title = asNonEmptyString(obj.title);
-    if (!title) throw invalidParameter('Quick reply title is required', 'message');
-    return {
-      content_type: 'text',
-      title: title.slice(0, MAX_QUICK_REPLY_TITLE_CHARS),
-      payload: asNonEmptyString(obj.payload) ?? title,
-    };
-  });
-}
-
-function validateButtons(raw: unknown, allowEmpty = true): Array<Record<string, unknown>> {
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw)) throw invalidParameter('buttons must be an array', 'message');
-  if (!allowEmpty && raw.length === 0) throw invalidParameter('At least 1 button is required', 'message');
-  if (raw.length > MAX_BUTTONS) {
-    throw invalidParameter(`Maximum of ${String(MAX_BUTTONS)} buttons are supported`, 'message');
-  }
-  return raw.map((btn) => {
-    const obj = parseJsonObject(btn);
-    if (!obj) throw invalidParameter('Each button must be an object', 'message');
-    const btnType = asNonEmptyString(obj.type);
-    if (btnType !== 'web_url' && btnType !== 'postback') {
-      throw invalidParameter("Only 'web_url' and 'postback' buttons are supported on Instagram", 'message');
-    }
-    const title = asNonEmptyString(obj.title);
-    if (!title) throw invalidParameter('Button title is required', 'message');
-    if (btnType === 'web_url') {
-      const url = asNonEmptyString(obj.url);
-      if (!url || !isValidUrl(url)) throw invalidParameter('Button url must be a valid HTTP(S) URL', 'message');
-      return { type: 'web_url', title, url };
-    }
-    const payload = asNonEmptyString(obj.payload);
-    if (!payload) throw invalidParameter('Postback button payload is required', 'message');
-    return { type: 'postback', title, payload };
-  });
 }
 
 function validateTemplateAttachment(payload: Record<string, unknown>): Record<string, unknown> {
@@ -384,6 +335,11 @@ export async function handleSendMessage(
   }
   const recipientObj = parseJsonObject(ctx.req.params.recipient);
   if (!recipientObj) throw igParamError('The parameter recipient is required');
+  runExclusiveChecks(ctx.req.params, IG_SEND_EXCLUSIVES);
+  const preMsgObj = parseJsonObject(ctx.req.params.message);
+  if (preMsgObj) {
+    runParamChecks({ message: preMsgObj }, IG_MESSAGE_PRECHECK_RULES);
+  }
 
   const senderAction = asNonEmptyString(ctx.req.params.sender_action);
   const recipientIdRaw = asNonEmptyString(recipientObj.id);

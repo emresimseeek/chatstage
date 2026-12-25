@@ -5,10 +5,12 @@
 // docs: business-messaging/instagram-messaging/features/persistent-menu.md
 // docs: instagram-platform/instagram-api-with-instagram-login/welcome-message-ads.md
 // docs: business-messaging/instagram-messaging/features/user-profile.md
-import { invalidParameter, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
+import { GraphError, invalidParameter, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
+import { runParamChecks } from '../../core/param-check.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { assertBasicScope, assertMessagesScope, findLinkedIgUser, resolveIgTarget } from './auth.ts';
 import { igPageNotLinked, igUserConsentRequired } from './errors.ts';
+import { IG_PERSISTENT_MENU_RULES } from './schemas.ts';
 import {
   deleteWelcomeFlow,
   getConversationById,
@@ -16,6 +18,7 @@ import {
   getIgMessage,
   getMessengerProfileData,
   getWelcomeFlow,
+  getWindowOpenUntil,
   listConversationsForBusiness,
   listMessagesForChat,
   listWelcomeFlows,
@@ -23,7 +26,6 @@ import {
   saveWelcomeFlow,
 } from './store.ts';
 import {
-  MAX_BUTTONS,
   MAX_CONVERSATION_MESSAGE_DETAILS,
   MAX_ICE_BREAKERS,
   type IgWelcomeFlowRecord,
@@ -44,20 +46,58 @@ function isoTime(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, '+0000');
 }
 
-function validateMenuButtons(raw: unknown): void {
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BUTTONS) {
-    throw invalidParameter(`call_to_actions requires 1-${String(MAX_BUTTONS)} items`, 'persistent_menu');
+function igIceBreakerSchemaError(locale: 'en' | 'tr'): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 100,
+    subcode: 2534058,
+    type: 'OAuthException',
+    message: 'Invalid parameter',
+    userTitle: locale === 'tr' ? 'Geçersiz Sohbet Başlatma Sorusu Şeması' : 'Invalid Icebreaker Schema',
+    userMessage: 'Icebreaker params keysets must be of the form (question, payload) or (call_to_actions, locale).  All icebreaker param keysets in a single request must be of the same form.',
+    isTransient: false,
+    errorData: { blame_field_specs: [['ice_breakers']] },
+  });
+}
+
+function readIgConversationFields(
+  ctx: RequestContext,
+  conv: ReturnType<typeof listConversationsForBusiness>[number],
+  rawFields: string | null,
+): Record<string, unknown> {
+  if (!rawFields) {
+    return { id: conv.id, updated_time: isoTime(conv.updated_at) };
   }
-  for (const item of raw) {
-    const obj = parseJsonObject(item);
-    const btnType = asNonEmptyString(obj?.type);
-    if (btnType !== 'web_url' && btnType !== 'postback') {
-      throw invalidParameter("Only 'web_url' and 'postback' buttons are supported", 'persistent_menu');
-    }
-    if (!asNonEmptyString(obj?.title)) {
-      throw invalidParameter('Button title is required', 'persistent_menu');
+  const requested = rawFields.split(',').map((s) => s.trim()).filter(Boolean);
+  const messages = listMessagesForChat(ctx, conv.business, conv.contact, 100);
+  const contact = getIgContact(ctx, conv.contact);
+  const out: Record<string, unknown> = { id: conv.id };
+  for (const field of requested) {
+    switch (field) {
+      case 'id': out.id = conv.id; break;
+      case 'updated_time': out.updated_time = isoTime(conv.updated_at); break;
+      case 'unread_count': out.unread_count = conv.unread; break;
+      case 'message_count': out.message_count = messages.length; break;
+      case 'can_reply': {
+        const until = getWindowOpenUntil(conv, false);
+        out.can_reply = until !== null && ctx.clock.nowMs() <= until;
+        break;
+      }
+      case 'is_owner': out.is_owner = true; break;
+      case 'is_subscribed': out.is_subscribed = true; break;
+      case 'folder': out.folder = 'inbox'; break;
+      case 'link': out.link = `/${conv.business}/inbox/${conv.id}/`; break;
+      case 'name': out.name = contact?.name ?? ''; break;
+      case 'snippet': out.snippet = messages[0]?.text ?? ''; break;
+      case 'participants': out.participants = { data: [{ id: conv.contact, username: contact?.handle ?? conv.contact }, { id: conv.business }] }; break;
+      case 'former_participants': out.former_participants = { data: [] }; break;
+      case 'senders': out.senders = { data: [{ id: conv.contact, username: contact?.handle ?? conv.contact }, { id: conv.business }] }; break;
+      case 'messages': out.messages = { data: messages.map((m) => ({ id: m.id, created_time: isoTime(m.at) })) }; break;
+      default:
+        throw invalidParameter(`Tried accessing nonexisting field (${field}) on node type (UnifiedThread)`, 'fields');
     }
   }
+  return out;
 }
 
 export function handleGetConversations(
@@ -78,13 +118,11 @@ export function handleGetConversations(
   if (userIdFilter) {
     convs = convs.filter((c) => c.contact === userIdFilter);
   }
+  const rawFields = ctx.req.query.get('fields') ?? asNonEmptyString(ctx.req.params.fields) ?? null;
   return {
     status: 200,
     body: {
-      data: convs.map((c) => ({
-        id: c.id,
-        updated_time: isoTime(c.updated_at),
-      })),
+      data: convs.map((c) => readIgConversationFields(ctx, c, rawFields)),
     },
   };
 }
@@ -146,6 +184,18 @@ export function handleGetMessage(
   }
   if (requested.has('attachments') && msg.attachments) {
     out.attachments = { data: msg.attachments };
+  }
+  if (requested.has('reactions') && msg.reactions.length > 0) {
+    out.reactions = { data: msg.reactions };
+  }
+  if (requested.has('shares')) {
+    out.shares = { data: [] };
+  }
+  if (requested.has('tags')) {
+    out.tags = { data: [] };
+  }
+  if (requested.has('reply_to') && msg.reply_to) {
+    out.reply_to = { mid: msg.reply_to };
   }
   return { status: 200, body: out };
 }
@@ -213,26 +263,29 @@ export function handleMessengerProfile(
   }
 
   if (ctx.req.method === 'POST') {
+    const locale = resolveLocale(ctx.req);
     if (ctx.req.params.ice_breakers !== undefined) {
       const ib = ctx.req.params.ice_breakers;
-      if (!Array.isArray(ib)) throw invalidParameter('ice_breakers must be an array', 'ice_breakers');
+      if (!Array.isArray(ib) || ib.length === 0) throw igIceBreakerSchemaError(locale);
       for (const entry of ib) {
         const obj = parseJsonObject(entry);
         const ctas = obj?.call_to_actions;
-        if (!Array.isArray(ctas) || ctas.length > MAX_ICE_BREAKERS) {
+        if (!Array.isArray(ctas)) throw igIceBreakerSchemaError(locale);
+        if (ctas.length > MAX_ICE_BREAKERS) {
           throw invalidParameter(`Maximum of ${String(MAX_ICE_BREAKERS)} ice breakers are supported`, 'ice_breakers');
+        }
+        for (const cta of ctas) {
+          const ctaObj = parseJsonObject(cta);
+          if (!ctaObj || typeof ctaObj.question !== 'string' || typeof ctaObj.payload !== 'string') {
+            throw igIceBreakerSchemaError(locale);
+          }
         }
       }
       current.ice_breakers = ib;
     }
     if (ctx.req.params.persistent_menu !== undefined) {
-      const menu = ctx.req.params.persistent_menu;
-      if (!Array.isArray(menu)) throw invalidParameter('persistent_menu must be an array', 'persistent_menu');
-      for (const entry of menu) {
-        const obj = parseJsonObject(entry);
-        if (Array.isArray(obj?.call_to_actions)) validateMenuButtons(obj.call_to_actions);
-      }
-      current.persistent_menu = menu;
+      runParamChecks({ persistent_menu: ctx.req.params.persistent_menu }, IG_PERSISTENT_MENU_RULES);
+      current.persistent_menu = ctx.req.params.persistent_menu;
     }
     saveMessengerProfileData(ctx, target.igUser.id, current);
     return { status: 200, body: { result: 'success' } };

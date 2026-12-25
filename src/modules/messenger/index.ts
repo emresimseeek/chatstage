@@ -24,6 +24,7 @@ import {
   handleTakeThreadControl,
   readMessageFrom,
   readMessageTo,
+  readThreadComputedField,
   readThreadIsOwner,
 } from './routing-api.ts';
 import { handleSendMessage, handleUploadAttachment } from './send.ts';
@@ -138,6 +139,17 @@ const messengerModule: SimModule = {
     UnifiedThread: {
       read: {
         is_owner: (ctx, obj) => readThreadIsOwner(ctx, obj),
+        unread_count: (ctx, obj) => readThreadComputedField(ctx, obj, 'unread_count'),
+        message_count: (ctx, obj) => readThreadComputedField(ctx, obj, 'message_count'),
+        can_reply: (ctx, obj) => readThreadComputedField(ctx, obj, 'can_reply'),
+        senders: (ctx, obj) => readThreadComputedField(ctx, obj, 'senders'),
+        participants: (ctx, obj) => readThreadComputedField(ctx, obj, 'participants'),
+        former_participants: (ctx, obj) => readThreadComputedField(ctx, obj, 'former_participants'),
+        link: (ctx, obj) => readThreadComputedField(ctx, obj, 'link'),
+        snippet: (ctx, obj) => readThreadComputedField(ctx, obj, 'snippet'),
+        is_subscribed: (ctx, obj) => readThreadComputedField(ctx, obj, 'is_subscribed'),
+        scoped_thread_key: (ctx, obj) => readThreadComputedField(ctx, obj, 'scoped_thread_key'),
+        wallpaper: (ctx, obj) => readThreadComputedField(ctx, obj, 'wallpaper'),
       },
     },
     MessengerMessage: {
