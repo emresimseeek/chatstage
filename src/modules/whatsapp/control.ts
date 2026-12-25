@@ -89,29 +89,41 @@ function handleContacts(ctx: RequestContext): OutgoingResponse {
   return { status: 201, body: { id: contact.id, name: contact.name, handle: contact.handle, picture: contact.picture, wa_id: contact.wa_id, user_id: contact.user_id } };
 }
 
+function latestVisibleMessage(ctx: SimContext, business: string, contact: string, hintId?: string): WaMessageRecord | null {
+  if (hintId) {
+    const hinted = getMessage(ctx, hintId);
+    if (hinted && hinted.type !== 'reaction') return hinted;
+  }
+  const msgs = listMessagesForChat(ctx, business, contact);
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    if (msgs[i]!.type !== 'reaction') return msgs[i]!;
+  }
+  return null;
+}
+
 function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const business = pathParams.business ?? '';
-  const chats = listChatsForBusiness(ctx, business).sort((a, b) => {
-    const ma = a.last_message_id ? getMessage(ctx, a.last_message_id)?.at ?? 0 : 0;
-    const mb = b.last_message_id ? getMessage(ctx, b.last_message_id)?.at ?? 0 : 0;
-    return mb - ma;
-  });
-  const items = chats.map((c) => {
-    const lastMsg = c.last_message_id ? getMessage(ctx, c.last_message_id) : null;
-    return {
-      contact: c.contact,
-      last_message: lastMsg ? toContractMessage(lastMsg, ctx) : null,
-      unread: c.unread,
-      window_open_until: windowOpenUntil(c.last_inbound_at, ctx.clock.nowMs()),
-    };
-  });
+  const entries = listChatsForBusiness(ctx, business).map((c) => ({
+    chat: c,
+    lastMsg: latestVisibleMessage(ctx, business, c.contact, c.last_message_id),
+  }));
+  entries.sort((a, b) => (b.lastMsg?.at ?? 0) - (a.lastMsg?.at ?? 0));
+  const items = entries.map(({ chat: c, lastMsg }) => ({
+    contact: c.contact,
+    last_message: lastMsg ? toContractMessage(lastMsg, ctx) : null,
+    unread: c.unread,
+    window_open_until: windowOpenUntil(c.last_inbound_at, ctx.clock.nowMs()),
+  }));
   return { status: 200, body: paginateControl(items, ctx.req.query) };
 }
 
 function handleGetChatMessages(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const business = pathParams.business ?? '';
   const contact = pathParams.contact ?? '';
-  const msgs = listMessagesForChat(ctx, business, contact).reverse().map((m) => toContractMessage(m, ctx));
+  const msgs = listMessagesForChat(ctx, business, contact)
+    .filter((m) => m.type !== 'reaction' || m.status === 'failed')
+    .reverse()
+    .map((m) => toContractMessage(m, ctx));
   return { status: 200, body: paginateControl(msgs, ctx.req.query) };
 }
 
@@ -343,7 +355,10 @@ async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string
     chat.unread = 0;
     saveChat(ctx, chat);
   }
-  const msgs = listMessagesForChat(ctx, business, contact.id).filter((m) => m.direction === 'out' && m.status !== 'read' && m.status !== 'failed');
+  // docs: business-messaging/whatsapp/messages/reaction-messages.md — reactions only trigger sent (not delivered/read).
+  const msgs = listMessagesForChat(ctx, business, contact.id).filter(
+    (m) => m.direction === 'out' && m.type !== 'reaction' && m.status !== 'read' && m.status !== 'failed',
+  );
   const upToMsg = upTo ? getMessage(ctx, upTo) : null;
   for (const m of msgs) {
     if (!upToMsg || m.at <= upToMsg.at) {
@@ -371,6 +386,10 @@ async function handleManualStatus(ctx: RequestContext, pathParams: Record<string
   const status = String(ctx.req.params.status ?? '') as WaMessageStatus;
   if (!['sent', 'delivered', 'read', 'played', 'failed'].includes(status)) {
     return controlError(400, 'invalid_status', 'status must be sent, delivered, read, played or failed');
+  }
+  // docs: business-messaging/whatsapp/messages/reaction-messages.md — reactions trigger only sent (or failed).
+  if (msg.type === 'reaction' && (status === 'delivered' || status === 'read' || status === 'played')) {
+    return controlError(400, 'invalid_status', 'Reaction messages only support sent or failed statuses');
   }
   const phone = ctx.store.getObject(msg.business);
   if (!phone) return controlError(404, 'not_found', 'Business phone not found');
