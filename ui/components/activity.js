@@ -42,7 +42,42 @@ const KIND_LABELS = {
   },
 };
 
-function activityTitle(item) {
+const PERSON_KIND_LABELS = {
+  message: 'act.in.person.message',
+  voice: 'act.in.person.voice',
+  media: 'act.in.person.media',
+  location: 'act.in.person.location',
+  contacts: 'act.in.person.contacts',
+  reaction: 'act.in.person.reaction',
+  interactive: 'act.in.person.interactive',
+  postback: 'act.in.person.postback',
+  edit: 'act.in.person.edit',
+  unsend: 'act.in.person.unsend',
+  read: 'act.in.person.read',
+  delivered: 'act.in.person.delivered',
+  typing: 'act.in.person.typing',
+};
+
+function channelLabel(ch) {
+  if (ch === 'messenger') return 'Messenger';
+  if (ch === 'instagram') return 'Instagram';
+  return 'WhatsApp';
+}
+
+function personFromRequest(req) {
+  if (!req || typeof req !== 'object') return '';
+  const entry = Array.isArray(req.entry) ? req.entry[0] : null;
+  const change = entry && Array.isArray(entry.changes) ? entry.changes[0] : null;
+  const name = change?.value?.contacts?.[0]?.profile?.name;
+  return typeof name === 'string' && name.trim() ? name.trim() : '';
+}
+
+function activityTitle(item, contactName) {
+  if (item.direction !== 'from_app') {
+    const person = personFromRequest(item.request) || (typeof contactName === 'string' ? contactName.trim() : '');
+    const personKey = person ? PERSON_KIND_LABELS[item.kind] : '';
+    if (personKey) return t(personKey, { name: person });
+  }
   const map = item.direction === 'from_app' ? KIND_LABELS.from_app : KIND_LABELS.to_app;
   const key = map[item.kind];
   if (key) return t(key);
@@ -83,7 +118,8 @@ function activityStatusText(item) {
 
 function shortCallbackUrl(rawUrl) {
   if (!rawUrl) return '';
-  return String(rawUrl).trim();
+  const trimmed = String(rawUrl).trim();
+  return trimmed.replace(/^https?:\/\//i, '');
 }
 
 export function findActivityIdForMessage(items, msgId) {
@@ -142,11 +178,22 @@ export function createActivityPanel({ onClose, onOpenSettings, onSelectActivity,
   function renderConn(state) {
     clear(connEl);
     const connected = Boolean(state.callbackConnected);
-    const url = shortCallbackUrl(state.callbackUrl);
+    const fullUrl = state.callbackUrl ? String(state.callbackUrl).trim() : '';
+    const url = shortCallbackUrl(fullUrl);
     if (connected && url) {
+      if (state.lastDeliveryFailed) {
+        connEl.append(
+          statusDot('bad', t('chat.failed')),
+          el('span', { class: 'k-mono k-ellipsis act-conn-text', title: fullUrl }, url),
+          state.lastDeliveryError
+            ? el('span', { class: 'act-conn-err k-num' }, state.lastDeliveryError)
+            : null,
+        );
+        return;
+      }
       connEl.append(
         statusDot('ok', t('act.connected')),
-        el('span', { class: 'k-mono k-ellipsis', title: url }, url),
+        el('span', { class: 'k-mono k-ellipsis', title: fullUrl }, url),
       );
       return;
     }
@@ -158,10 +205,20 @@ export function createActivityPanel({ onClose, onOpenSettings, onSelectActivity,
   }
 
   function buildExpanded(item) {
+    if (item.state === 'skipped') {
+      const ch = channelLabel(item.channel || lastState?.channel);
+      return el('div', { class: 'act-detail' },
+        el('p', { class: 'act-detail-quiet' }, t('act.notConnectedDetail', { channel: ch })),
+        el('div', { class: 'act-detail-foot' },
+          el('a', { class: 'act-conn-link', href: '#/connect' }, t('act.connect')),
+        ),
+      );
+    }
+
     const reqText = item.request !== null && item.request !== undefined ? prettyJson(item.request) : '';
     const hasResp = item.direction === 'from_app' && item.response !== null && item.response !== undefined;
     const respText = hasResp ? prettyJson(item.response) : '';
-    const copyPayload = hasResp ? `${reqText}\n\n--- Response ---\n${respText}` : (reqText || item.error || '');
+    const copyPayload = hasResp ? `${reqText}\n\n--- Response ---\n${respText}` : reqText;
 
     const footerActions = [];
     if (item.direction === 'to_app' && item.delivery_id) {
@@ -179,22 +236,24 @@ export function createActivityPanel({ onClose, onOpenSettings, onSelectActivity,
         },
       }));
     }
-    footerActions.push(button({
-      label: t('chat.copy'),
-      icon: icon.copy(14),
-      size: 'sm',
-      onClick: async (ev) => {
-        ev.stopPropagation();
-        if (await copyToClipboard(copyPayload)) toast(t('chat.copied'), 'ok', 1600);
-      },
-    }));
+    if (copyPayload) {
+      footerActions.push(button({
+        label: t('chat.copy'),
+        icon: icon.copy(14),
+        size: 'sm',
+        onClick: async (ev) => {
+          ev.stopPropagation();
+          if (await copyToClipboard(copyPayload)) toast(t('chat.copied'), 'ok', 1600);
+        },
+      }));
+    }
 
     return el('div', { class: 'act-detail' },
       item.error ? el('div', { class: 'act-detail-err' }, item.error) : null,
       reqText ? el('pre', { class: 'k-mono act-pre' }, reqText) : null,
       hasResp ? el('div', { class: 'act-detail-label' }, t('wh.answer')) : null,
       hasResp ? el('pre', { class: 'k-mono act-pre' }, respText) : null,
-      el('div', { class: 'act-detail-foot' }, ...footerActions),
+      footerActions.length > 0 ? el('div', { class: 'act-detail-foot' }, ...footerActions) : null,
     );
   }
 
@@ -236,7 +295,7 @@ export function createActivityPanel({ onClose, onOpenSettings, onSelectActivity,
           item.direction === 'from_app' ? icon.arrowLeft(14) : icon.arrowRight(14),
         ),
         el('div', { class: 'act-main' },
-          el('div', { class: 'act-title' }, activityTitle(item)),
+          el('div', { class: 'act-title' }, activityTitle(item, state.contactName)),
           el('div', { class: 'act-sub k-mono' }, activitySubtitle(item)),
         ),
         el('div', { class: 'act-right k-num' },

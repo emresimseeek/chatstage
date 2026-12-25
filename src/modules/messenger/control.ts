@@ -285,17 +285,19 @@ async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string
   const upToId = typeof ctx.req.params.message_id === 'string' ? ctx.req.params.message_id : undefined;
   const target = upToId ? getMessage(ctx, upToId) : null;
   const watermark = target ? target.at : ctx.clock.nowMs();
+  const prevWatermark = thread.read_watermark;
   thread.unread = 0;
   thread.read_watermark = Math.max(thread.read_watermark, watermark);
   saveThread(ctx, thread);
   const msgs = listMessagesForThread(ctx, thread.id, MESSENGER_LIMITS.maxListLimit);
+  let markedCount = 0;
   for (const m of msgs) {
-    if (m.direction === 'out' && m.at <= watermark && m.status !== 'read') {
-      m.status = 'read';
-      saveMessage(ctx, m);
-      ctx.events.emit('chat.status', { channel: 'messenger', id: m.id, status: 'read' });
-    }
+    if (m.direction !== 'out' || m.at > watermark || m.status === 'read') continue;
+    m.status = 'read'; saveMessage(ctx, m);
+    ctx.events.emit('chat.status', { channel: 'messenger', id: m.id, status: 'read' });
+    markedCount += 1;
   }
+  if (markedCount === 0 && watermark <= prevWatermark) return { status: 200, body: { ok: true, watermark } };
   ctx.events.emit('chat.read', { channel: 'messenger', business, contact, by: 'customer', up_to: upToId ?? null });
   await emitReadWebhook(ctx, thread, watermark);
   return { status: 200, body: { ok: true, watermark } };

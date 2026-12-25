@@ -41,14 +41,14 @@ import {
   normalizeDigits,
   saveChat,
   saveMessage,
-  saveSettings,
   THIRTY_DAYS_MS,
   TYPE_PHONE,
 } from './state.ts';
 import { resolveAndRenderTemplate } from './templates.ts';
+import { applyMessageStatus, claimMessageStatus, type ClaimedWaStatus } from './status.ts';
+export { applyMessageStatus, claimMessageStatus, type ClaimedWaStatus };
 import type { WaContactRecord, WaMessageRecord, WaMessageStatus, WaMessageType } from './types.ts';
 import { toAbsoluteUrl } from '../../core/url.ts';
-import { dispatchStatusWebhook } from './webhooks.ts';
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val !== null && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
@@ -270,39 +270,6 @@ function validateAndExtractContent(
     };
   }
   throw waGraphError(131051, `Unsupported message type '${msgType}'.`);
-}
-
-export async function applyMessageStatus(
-  ctx: SimContext,
-  phone: GraphObject,
-  contact: WaContactRecord,
-  msg: WaMessageRecord,
-  status: WaMessageStatus,
-  errorCode?: number,
-  errorDetails?: string,
-): Promise<WaMessageRecord> {
-  const settings = getSettings(ctx);
-  const emittedPricing = await dispatchStatusWebhook(ctx, phone, contact, msg, status, errorCode, errorDetails);
-  const next: WaMessageRecord = {
-    ...msg,
-    status,
-    pricing_emitted: Boolean(msg.pricing_emitted || emittedPricing),
-    status_history: [...(msg.status_history ?? []), status],
-    ...(status === 'failed' && errorCode
-      ? { error: { code: errorCode, title: errorDetails ?? `Error ${errorCode}` } }
-      : {}),
-  };
-  if (emittedPricing && msg.category === 'service' && settings.free_tier_remaining > 0) {
-    saveSettings(ctx, { free_tier_remaining: settings.free_tier_remaining - 1 });
-  }
-  saveMessage(ctx, next);
-  ctx.events.emit('chat.status', {
-    channel: 'whatsapp',
-    id: next.id,
-    status,
-    ...(next.error ? { error: next.error } : {}),
-  });
-  return next;
 }
 
 function resolveHealthErrorCode(

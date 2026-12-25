@@ -44,7 +44,21 @@ function parsePayload(raw) {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
-function summarizeEvent(item) {
+function personNameFromPayload(ch, value, messaging, contactNames) {
+  if (ch === 'whatsapp' && value) {
+    const profileName = value.contacts?.[0]?.profile?.name;
+    if (typeof profileName === 'string' && profileName.trim()) return profileName.trim();
+    const waId = value.statuses?.[0]?.recipient_id || value.messages?.[0]?.from || value.contacts?.[0]?.wa_id;
+    if (waId && contactNames?.get(String(waId))) return contactNames.get(String(waId));
+  }
+  if ((ch === 'messenger' || ch === 'instagram') && messaging) {
+    const senderId = messaging.sender?.id;
+    if (senderId && contactNames?.get(String(senderId))) return contactNames.get(String(senderId));
+  }
+  return '';
+}
+
+function summarizeEvent(item, contactNames) {
   const ch = objectToChannel(item.object);
   const field = item.field || '';
   if (item.kind === 'skipped') {
@@ -55,26 +69,31 @@ function summarizeEvent(item) {
   const entry = Array.isArray(payload?.entry) ? payload.entry[0] : null;
   const change = Array.isArray(entry?.changes) ? entry.changes[0] : null;
   const value = change?.value || null;
+  const messaging = Array.isArray(entry?.messaging) ? entry.messaging[0] : null;
+  const person = personNameFromPayload(ch, value, messaging, contactNames);
   if (ch === 'whatsapp' && value) {
-    const contactName = value.contacts?.[0]?.profile?.name || '';
     if (Array.isArray(value.messages) && value.messages.length > 0) {
-      return contactName ? t('wh.sum.personSent', { name: contactName }) : t('wh.sum.msgReceived');
+      const mType = value.messages[0]?.type;
+      if (mType === 'reaction') {
+        return person ? t('wh.sum.personReacted', { name: person }) : t('act.in.reaction');
+      }
+      return person ? t('wh.sum.personSent', { name: person }) : t('wh.sum.msgReceived');
     }
     if (Array.isArray(value.statuses) && value.statuses.length > 0) {
       const st = value.statuses[0]?.status || '';
-      if (st === 'read') return t('wh.sum.statusRead');
-      if (st === 'delivered') return t('wh.sum.statusDelivered');
+      if (st === 'read') return person ? t('wh.sum.personRead', { name: person }) : t('wh.sum.statusRead');
+      if (st === 'delivered') return person ? t('wh.sum.personDelivered', { name: person }) : t('wh.sum.statusDelivered');
       if (st === 'failed') return t('wh.sum.statusFailed');
       return t('wh.sum.statusSent');
     }
     if (field === 'message_template_status_update') return t('wh.sum.templateUpdate');
     if (field === 'calls') return t('wh.sum.callEvent');
   }
-  const messaging = Array.isArray(entry?.messaging) ? entry.messaging[0] : null;
   if ((ch === 'messenger' || ch === 'instagram') && messaging) {
-    if (messaging.message) return t('wh.sum.msgReceived');
-    if (messaging.read) return t('wh.sum.statusRead');
-    if (messaging.delivery) return t('wh.sum.statusDelivered');
+    if (messaging.reaction) return person ? t('wh.sum.personReacted', { name: person }) : t('act.in.reaction');
+    if (messaging.message) return person ? t('wh.sum.personSent', { name: person }) : t('wh.sum.msgReceived');
+    if (messaging.read) return person ? t('wh.sum.personRead', { name: person }) : t('wh.sum.statusRead');
+    if (messaging.delivery) return person ? t('wh.sum.personDelivered', { name: person }) : t('wh.sum.statusDelivered');
     if (messaging.postback) return t('wh.sum.postback');
   }
   if (field === 'leadgen') return t('wh.sum.lead');
@@ -133,6 +152,7 @@ export function createWebhooksView() {
   let deliveries = [];
   let skipped = [];
   let channels = [];
+  const contactNames = new Map();
   let selectedId = '';
   let filterChannel = 'all';
   let filterStatus = 'all';
@@ -170,7 +190,7 @@ export function createWebhooksView() {
       if (filterChannel !== 'all' && ch !== filterChannel) return false;
       if (filterStatus !== 'all' && item.status !== filterStatus) return false;
       if (!search) return true;
-      const summary = summarizeEvent(item);
+      const summary = summarizeEvent(item, contactNames);
       const hay = `${summary} ${channelLabel(ch)} ${item.object || ''} ${item.field || ''} ${item.callbackUrl || ''} ${item.message || ''}`.toLowerCase();
       return hay.includes(search);
     });
@@ -275,7 +295,7 @@ export function createWebhooksView() {
       );
       listApi.content.appendChild(listRow({
         lead: channelMark(ch),
-        title: summarizeEvent(item),
+        title: summarizeEvent(item, contactNames),
         subtitle: sub,
         meta,
         active: item.id === selectedId,
@@ -313,7 +333,7 @@ export function createWebhooksView() {
       : button({ label: t('wh.replay'), variant: 'main', onClick: () => void replayOne(item.id) });
 
     detailHeadMount.appendChild(head({
-      title: summarizeEvent(item),
+      title: summarizeEvent(item, contactNames),
       ruled: true,
       actions: [backBtn, mainAction],
     }));
@@ -322,7 +342,7 @@ export function createWebhooksView() {
     if (item.kind === 'skipped') {
       detailBody.append(
         el('div', { class: 'tl-state-inline' }, statusDot('off'), el('span', {}, sm.label)),
-        el('div', { class: 'tl-addr-line' }, el('span', {}, item.message || t('wh.notConnectedLine', { channel: channelLabel(ch) }))),
+        el('div', { class: 'tl-addr-line' }, el('span', {}, t('wh.notConnectedLine', { channel: channelLabel(ch) }))),
         keyValue([
           { key: t('wh.col.time'), value: formatDateTime(item.at, lang), mono: true },
           { key: t('wh.channelLabel'), value: channelLabel(ch) },
@@ -381,12 +401,27 @@ export function createWebhooksView() {
     }
   }
 
+  async function loadContacts() {
+    const chs = ['whatsapp', 'messenger', 'instagram'];
+    const results = await Promise.all(chs.map((ch) => api.listContacts(ch, undefined, 200).catch(() => null)));
+    for (const res of results) {
+      for (const c of Array.isArray(res?.data) ? res.data : []) {
+        const name = typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : '';
+        if (!name) continue;
+        if (c.id) contactNames.set(String(c.id), name);
+        if (c.wa_id) contactNames.set(String(c.wa_id), name);
+        if (c.phone) contactNames.set(String(c.phone).replace(/\D/g, ''), name);
+      }
+    }
+  }
+
   async function load() {
     try {
       const [res, skipRes] = await Promise.all([
         api.listWebhooks(fetchLimit),
         api.listSkippedWebhooks(50),
         loadConnect(),
+        contactNames.size === 0 ? loadContacts() : Promise.resolve(),
       ]);
       deliveries = Array.isArray(res?.data) ? res.data : [];
       skipped = Array.isArray(skipRes?.data) ? skipRes.data : [];

@@ -408,6 +408,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.act-conn-err {
+  color: var(--bad);
+  font-weight: 500;
+  flex: none;
+  white-space: nowrap;
+}
 .act-conn-link {
   color: var(--ink);
   font-weight: 600;
@@ -502,6 +508,12 @@
   flex-direction: column;
   gap: 8px;
   animation: kFadeIn var(--dur-fast) var(--ease-out);
+}
+.act-detail-quiet {
+  margin: 0;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink2);
 }
 .act-detail-err {
   font-size: 12.5px;

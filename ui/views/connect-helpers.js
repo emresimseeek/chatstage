@@ -82,6 +82,19 @@ export function connectErrorText(err) {
   return t('connect.err.unknown');
 }
 
+const ADVANCED_KEYS = new Set(['app_id', 'graph_url', 'graph_http_url', 'ca_url']);
+
+export function splitStep1Rows(data, channelView) {
+  const all = buildStep1Rows(data, channelView);
+  const primary = [];
+  const advanced = [];
+  for (const row of all) {
+    if (ADVANCED_KEYS.has(row.key)) advanced.push(row);
+    else primary.push(row);
+  }
+  return { primary, advanced, all };
+}
+
 export function buildStep1Rows(data, channelView) {
   const rows = [];
   for (const item of channelView?.values || []) {

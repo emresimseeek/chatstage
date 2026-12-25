@@ -4,6 +4,7 @@ export const trConnect = {
   'connect.step1': 'Bunları uygulamana yaz',
   'connect.step2': 'Uygulamanın verdiği iki değeri buraya yapıştır',
   'connect.copyAll': 'Hepsini kopyala',
+  'connect.moreRow': 'Adres ve sertifika',
   'connect.copiedAll': 'Tüm değerler kopyalandı',
   'connect.accountLabel': 'Hesap',
   'connect.callbackUrl': 'Callback URL',

@@ -4,6 +4,7 @@ export const enConnect = {
   'connect.step1': 'Enter these in your application',
   'connect.step2': 'Paste the two values your application gives you',
   'connect.copyAll': 'Copy all',
+  'connect.moreRow': 'Addresses and certificate',
   'connect.copiedAll': 'Copied all values',
   'connect.accountLabel': 'Account',
   'connect.callbackUrl': 'Callback URL',

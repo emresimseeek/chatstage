@@ -14,6 +14,7 @@ import {
   fieldLabel,
   formatCopyAllText,
   maskSecretValue,
+  splitStep1Rows,
 } from './connect-helpers.js';
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -93,6 +94,7 @@ export function openConnectDialog({ initialChannel = 'whatsapp', onClose, onChan
   let busy = false;
   let closed = false;
   let lastTestResult = { whatsapp: null, messenger: null, instagram: null };
+  let advancedOpen = false;
 
   const scrim = el('div', {
     class: 'cn-scrim',
@@ -233,18 +235,36 @@ export function openConnectDialog({ initialChannel = 'whatsapp', onClose, onChan
       return;
     }
 
-    const rows = buildStep1Rows(data, view);
-    const fieldsBox = el('div', { class: 'cn-fields' }, ...rows.map(makeFieldRow));
-    if (data.ca_url) {
-      const caRow = makeCaRow(data.ca_url);
-      if (caRow) fieldsBox.appendChild(caRow);
+    const { primary, advanced, all } = splitStep1Rows(data, view);
+    const fieldsBox = el('div', { class: 'cn-fields' }, ...primary.map(makeFieldRow));
+    const hasAdvanced = advanced.length > 0 || Boolean(data.ca_url && safeUrl(data.ca_url));
+    if (hasAdvanced) {
+      const moreBody = el('div', { class: 'cn-more-body', hidden: !advancedOpen },
+        ...advanced.map(makeFieldRow),
+        data.ca_url ? makeCaRow(data.ca_url) : null,
+      );
+      const moreToggle = el('button', {
+        type: 'button',
+        class: `cn-more-toggle${advancedOpen ? ' k-open' : ''}`,
+        'aria-expanded': advancedOpen ? 'true' : 'false',
+        onClick: () => {
+          advancedOpen = !advancedOpen;
+          moreBody.hidden = !advancedOpen;
+          moreToggle.classList.toggle('k-open', advancedOpen);
+          moreToggle.setAttribute('aria-expanded', advancedOpen ? 'true' : 'false');
+        },
+      },
+      el('span', { class: 'cn-more-caret', 'aria-hidden': 'true' }, icon.caretRight(12)),
+      el('span', {}, t('connect.moreRow')),
+      );
+      fieldsBox.append(moreToggle, moreBody);
     }
 
     const copyAllBtn = el('button', {
       type: 'button',
       class: 'cn-copy-all',
       onClick: async () => {
-        const text = formatCopyAllText(rows);
+        const text = formatCopyAllText(all);
         if (await copyToClipboard(text)) toast(t('connect.copiedAll'), 'ok', 1600);
       },
     }, t('connect.copyAll'));
@@ -305,15 +325,16 @@ export function openConnectDialog({ initialChannel = 'whatsapp', onClose, onChan
       ),
     );
 
-    const footActions = el('div', { class: 'cn-actions' });
+    const footLeft = el('div', { class: 'cn-foot-left' });
     if (view.connected) {
-      footActions.appendChild(button({
+      footLeft.appendChild(button({
         label: t('connect.btnDisconnect'),
         variant: 'quiet',
         disabled: busy,
         onClick: () => { void handleDisconnect(ch); },
       }));
     }
+    const footActions = el('div', { class: 'cn-actions' });
     if (view.connected || lastTestResult[ch]) {
       footActions.appendChild(button({
         label: t('connect.btnTest'),
@@ -334,7 +355,7 @@ export function openConnectDialog({ initialChannel = 'whatsapp', onClose, onChan
 
     const foot = el('footer', { class: 'cn-foot' },
       renderStatusNode(ch),
-      footActions,
+      el('div', { class: 'cn-foot-bar' }, footLeft, footActions),
     );
 
     main.append(step1, step2, foot);

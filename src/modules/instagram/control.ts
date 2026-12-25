@@ -260,24 +260,23 @@ async function markIgMessagesReadUpTo(
     }
   }
   const conv = getOrCreateConversation(ctx, business, contactId);
+  const prevLastRead = conv.last_read_by_customer;
   conv.unread = 0;
   if (targetId) conv.last_read_by_customer = targetId;
   saveConversation(ctx, conv);
   if (!targetId) return null;
 
-  // listMessagesForChat returns newest first; mark target and every earlier outbound message read.
+  let markedCount = 0;
   for (let i = 0; i < msgs.length; i += 1) {
     const m = msgs[i]!;
     if (m.direction !== 'out' || m.status === 'read') continue;
-    const isCovered = targetIdx >= 0
-      ? (i >= targetIdx || (upToMsg !== null && m.at < upToMsg.at))
-      : (upToMsg === null || m.at <= upToMsg.at);
-    if (isCovered) {
-      m.status = 'read';
-      saveIgMessage(ctx, m);
-      ctx.events.emit('chat.status', { channel: 'instagram', id: m.id, status: 'read' });
-    }
+    const isCovered = targetIdx >= 0 ? (i >= targetIdx || (upToMsg !== null && m.at < upToMsg.at)) : (upToMsg === null || m.at <= upToMsg.at);
+    if (!isCovered) continue;
+    m.status = 'read'; saveIgMessage(ctx, m);
+    ctx.events.emit('chat.status', { channel: 'instagram', id: m.id, status: 'read' });
+    markedCount += 1;
   }
+  if (markedCount === 0 && targetId === prevLastRead) return targetId;
   // docs: business-messaging/instagram-messaging/webhooks.md — messaging_seen webhook carries read.mid.
   await emitSeenWebhook(ctx, business, contactId, targetId);
   return targetId;

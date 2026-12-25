@@ -64,6 +64,8 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     activityNext: null,
     callbackConnected: false,
     callbackUrl: '',
+    lastDeliveryFailed: false,
+    lastDeliveryError: '',
     setupMessage: '',
     settings: null,
     callPermission: { state: 'none', until: null },
@@ -77,6 +79,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   let activeReactPop = null;
   let deliverySheet = null;
   let mountedOnce = false;
+  const inFlightReads = new Set();
 
   const getBiz = () => {
     const list = state.businessesByChannel[state.channel] || [];
@@ -256,10 +259,18 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     const biz = getBiz();
     try {
       const conn = await api.getConnect();
-      const chInfo = conn?.channels?.[state.channel] || null;
+      const channels = Array.isArray(conn?.channels) ? conn.channels : [];
+      const chInfo = channels.find((c) => c?.channel === state.channel) || conn?.channels?.[state.channel] || null;
       const connected = Boolean(chInfo?.connected);
+      const ld = chInfo?.last_delivery || null;
+      const ldStatus = ld?.http_status;
+      const failed = Boolean(connected && ld && (ldStatus === null || ldStatus === undefined || ldStatus >= 400));
       state.callbackConnected = connected;
       state.callbackUrl = chInfo?.callback_url || conn?.callback_url || '';
+      state.lastDeliveryFailed = failed;
+      state.lastDeliveryError = failed
+        ? (ldStatus ? String(ldStatus) : t('chat.failed'))
+        : '';
       if (!connected && biz) {
         const objType = state.channel === 'whatsapp' ? 'whatsapp_business_account' : state.channel === 'messenger' ? 'page' : 'instagram';
         const objId = state.channel === 'whatsapp' ? (biz.waba_id || biz.id) : biz.id;
@@ -271,6 +282,8 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     } catch {
       state.callbackConnected = false;
       state.callbackUrl = '';
+      state.lastDeliveryFailed = false;
+      state.lastDeliveryError = '';
       state.setupMessage = t('act.notConnected');
     }
     renderActivity();
@@ -421,13 +434,24 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     });
   }
 
+  function activeContactName() {
+    const row = state.unifiedRows.find(
+      (r) => r.channel === state.channel && r.business?.id === state.businessId && r.contact?.id === state.contactId,
+    );
+    return row?.contact?.name || row?.contact?.handle || '';
+  }
+
   function renderActivity() {
     activityPanel.update({
       hasChat: Boolean(state.businessId && state.contactId),
+      channel: state.channel,
+      contactName: activeContactName(),
       items: state.activityItems,
       hasMore: Boolean(state.activityNext),
       callbackConnected: state.callbackConnected,
       callbackUrl: state.callbackUrl,
+      lastDeliveryFailed: state.lastDeliveryFailed,
+      lastDeliveryError: state.lastDeliveryError,
       setupMessage: state.setupMessage,
     });
   }
@@ -503,9 +527,19 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       state.nextCursor = res?.next || null;
       renderPhoneHeader();
       renderStream(scrollBottom);
-      const lastOut = [...state.messages].reverse().find((m) => m.direction === 'out');
-      const hasUnreadOut = state.messages.some((m) => m.direction === 'out' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed');
-      if (hasUnreadOut) api.markRead(state.channel, state.businessId, state.contactId, lastOut?.id || '').catch(() => {});
+      const unreadOut = state.messages.filter(
+        (m) => m.direction === 'out' && m.type !== 'reaction' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed',
+      );
+      const lastUnreadOut = unreadOut[unreadOut.length - 1];
+      if (lastUnreadOut) {
+        const readKey = `${state.channel}:${state.businessId}:${state.contactId}:${lastUnreadOut.id}`;
+        if (!inFlightReads.has(readKey)) {
+          inFlightReads.add(readKey);
+          api.markRead(state.channel, state.businessId, state.contactId, lastUnreadOut.id)
+            .catch(() => {})
+            .finally(() => { inFlightReads.delete(readKey); });
+        }
+      }
       void refreshWindowFromChats();
       if (state.channel === 'messenger') void refreshMessengerCallState();
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
@@ -627,9 +661,16 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
         if (state.activityOpen && (!d.channel || (d.channel === state.channel && d.business === state.businessId && (!d.contact || d.contact === state.contactId)))) {
           void loadActivity(true);
         }
-      } else if (ev.type === 'webhook.skipped' || ev.type === 'subscribed_apps.updated' || ev.type === 'subscribed_apps.deleted' || ev.type === 'subscription.updated' || ev.type === 'subscription.deleted') {
-        void refreshConnectionStatus();
-      } else if (ev.type === 'webhook.delivered') {
+      } else if (
+        ev.type === 'connect.changed'
+        || ev.type === 'webhook.delivered'
+        || ev.type === 'webhook.failed'
+        || ev.type === 'webhook.skipped'
+        || ev.type === 'subscribed_apps.updated'
+        || ev.type === 'subscribed_apps.deleted'
+        || ev.type === 'subscription.updated'
+        || ev.type === 'subscription.deleted'
+      ) {
         void refreshConnectionStatus();
       }
     },

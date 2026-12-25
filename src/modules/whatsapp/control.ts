@@ -8,7 +8,7 @@ import { handleFlowExchangeControl, handleGetFlowControl, handleRecordClickContr
 import { controlError } from './errors.ts';
 import { issueMediaDownloadUrl, storeMediaAsset } from './media.ts';
 import { computeHealthStatus } from './health.ts';
-import { applyMessageStatus, toContractMessage } from './messages.ts';
+import { applyMessageStatus, claimMessageStatus, toContractMessage } from './messages.ts';
 import {
   ensureContact,
   findWabaForPhone,
@@ -30,7 +30,7 @@ import {
   TYPE_PHONE,
 } from './state.ts';
 import type { WaContactRecord, WaMessageRecord, WaMessageStatus, WaMessageType, WaSettings } from './types.ts';
-import { dispatchAccountWebhook, dispatchInboundWebhook, dispatchValueErrorWebhook } from './webhooks.ts';
+import { dispatchAccountWebhook, dispatchInboundWebhook, dispatchStatusWebhook, dispatchValueErrorWebhook } from './webhooks.ts';
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val !== null && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
@@ -357,13 +357,14 @@ async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string
   }
   // docs: business-messaging/whatsapp/messages/reaction-messages.md — reactions only trigger sent (not delivered/read).
   const msgs = listMessagesForChat(ctx, business, contact.id).filter(
-    (m) => m.direction === 'out' && m.type !== 'reaction' && m.status !== 'read' && m.status !== 'failed',
+    (m) => m.direction === 'out' && m.type !== 'reaction' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed',
   );
   const upToMsg = upTo ? getMessage(ctx, upTo) : null;
-  for (const m of msgs) {
-    if (!upToMsg || m.at <= upToMsg.at) {
-      await applyMessageStatus(ctx, phone, contact, m, 'read');
-    }
+  const claimedBatch = msgs
+    .filter((m) => !upToMsg || m.at <= upToMsg.at)
+    .map((m) => claimMessageStatus(ctx, m, 'read'));
+  for (const { previous } of claimedBatch) {
+    await dispatchStatusWebhook(ctx, phone, contact, previous, 'read');
   }
   ctx.events.emit('chat.read', { channel: 'whatsapp', business, contact: contact.id, by: 'customer', up_to: upTo });
   return { status: 200, body: { ok: true } };

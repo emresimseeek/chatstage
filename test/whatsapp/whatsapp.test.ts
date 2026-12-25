@@ -457,4 +457,33 @@ describe('whatsapp window, statuses, templates and faults', () => {
     const bizList = await h.control('GET', '/businesses');
     assert.equal(((bizList.body as { data: Array<{ account_health_state: string }> }).data)[0]?.account_health_state, 'unverified');
   });
+
+  it('emits one read webhook and one free-tier decrement across parallel read calls', async () => {
+    const h = createHarness();
+    await h.control('POST', '/settings', { delivery: 'manual', read: 'manual', free_tier_remaining: 100 });
+    const contactId = '15550100101';
+    await h.control('POST', `/chats/${SEED_IDS.phoneId}/${contactId}/messages`, { type: 'text', text: 'Hi' });
+    const sent = await h.graph({
+      method: 'POST',
+      path: `/${SEED_IDS.phoneId}/messages`,
+      params: { messaging_product: 'whatsapp', to: contactId, type: 'text', text: { body: 'Hello back' } },
+    });
+    const wamid = ((sent.body as { messages: Array<{ id: string }> }).messages)[0]?.id;
+    assert.ok(wamid);
+    h.webhooks.length = 0;
+
+    await Promise.all(
+      Array.from({ length: 5 }, () => h.control('POST', `/chats/${SEED_IDS.phoneId}/${contactId}/read`, { message_id: wamid })),
+    );
+
+    const readHooks = h.webhooks.filter((w) => {
+      const entry = (w.body.entry as Array<{ changes: Array<{ value: { statuses?: Array<{ id: string; status: string }> } }> }>)[0];
+      const st = entry?.changes?.[0]?.value?.statuses?.[0];
+      return st?.id === wamid && st?.status === 'read';
+    });
+    assert.equal(readHooks.length, 1);
+
+    const settings = await h.control('GET', '/settings');
+    assert.equal((settings.body as { free_tier_remaining: number }).free_tier_remaining, 99);
+  });
 });

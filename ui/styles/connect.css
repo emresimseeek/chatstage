@@ -264,6 +264,42 @@
   margin-right: 4px;
 }
 
+.cn-more-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  background: transparent;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cn-more-toggle:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.cn-more-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.cn-more-toggle.k-open .cn-more-caret {
+  transform: rotate(90deg);
+}
+.cn-more-body {
+  border-top: 1px solid var(--rule);
+  background: var(--panel);
+  animation: kFadeIn var(--dur-fast) var(--ease-out);
+}
+
 .cn-ca-link {
   margin-left: auto;
   height: 32px;
@@ -297,15 +333,28 @@
 .cn-foot {
   margin-top: auto;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
   padding-top: 4px;
+}
+
+.cn-foot-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   min-height: 36px;
+}
+
+.cn-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .cn-status {
   margin: 0;
-  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -314,6 +363,10 @@
   line-height: 18px;
   font-weight: 500;
   color: var(--ink);
+}
+
+.cn-status:empty {
+  display: none;
 }
 
 .cn-status span {
