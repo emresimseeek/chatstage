@@ -1,0 +1,20 @@
+services:
+  chatstage:
+    image: node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+    working_dir: /app
+    command: ["node", "src/main.ts"]
+    environment:
+      CHATSTAGE_HOST: "0.0.0.0"
+      CHATSTAGE_HTTP_PORT: "4700"
+      CHATSTAGE_HTTPS_PORT: "4743"
+      CHATSTAGE_DATA: "/data"
+      CHATSTAGE_CA_OUT: "/data/ca.pem"
+    volumes:
+      - .:/app:ro
+      - chatstage-data:/data
+    ports:
+      - "127.0.0.1:4700:4700"
+      - "127.0.0.1:4743:4743"
+
+volumes:
+  chatstage-data:

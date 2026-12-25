@@ -23,7 +23,7 @@ All runtime settings are read from `CHATSTAGE_*` environment variables (`src/cor
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CHATSTAGE_TLS_NAMES` | `localhost,127.0.0.1,graph.facebook.com,graph.instagram.com,graph-video.facebook.com,lookaside.fbsbx.com` | Comma-separated hostnames and IP addresses included in the generated local TLS certificate. |
-| `CHATSTAGE_CA_OUT` | `<CHATSTAGE_DATA>/ca.pem` | Output path for the generated local CA certificate (trust this in your application). |
+| `CHATSTAGE_CA_OUT` | `<CHATSTAGE_DATA>/ca.pem` | Output path for the generated local CA certificate. The public CA is also served at `GET /ca.pem` on the HTTP port (never the private key). |
 | `CHATSTAGE_TRUST` | *(empty)* | Comma-separated PEM CA file paths trusted when delivering webhooks over HTTPS. |
 | `CHATSTAGE_OUTBOUND_HOSTS` | *(empty)* | Comma-separated allowlist of hostnames or `*.suffix` patterns permitted to use plain HTTP or internal/private IP addresses in `server` mode. |
 | `CHATSTAGE_OUTBOUND_TIMEOUT_MS` | `5000` | Timeout in milliseconds for outbound webhook deliveries and media URL fetches. |
@@ -37,8 +37,8 @@ All runtime settings are read from `CHATSTAGE_*` environment variables (`src/cor
 | `CHATSTAGE_TRUSTED_PROXIES` | *(empty)* | Comma-separated proxy IPs or CIDRs whose `X-Forwarded-For` header is trusted for client address resolution. |
 | `CHATSTAGE_PUBLIC_GRAPH_ONLY` | `false` | When `true`/`1`/`yes` in `server` mode, refuses `/`, `/ui/*`, and non-public `/_sim/*` paths with `404` on the Graph host. |
 | `CHATSTAGE_SCREEN_HOST` | *(empty)* | Comma-separated hostnames allowed to serve the screen and `/_sim/*` when `server` mode is active. |
-| `CHATSTAGE_PASSWORD_FILE` | *(unset)* | Path to a file containing the admin login password for `server` mode (at least 16 characters). |
-| `CHATSTAGE_CONTROL_KEY_FILE` | *(unset)* | Path to a file containing the bearer control API key for `server` mode (at least 16 characters). |
+| `CHATSTAGE_PASSWORD_FILE` | *(auto-generated)* | Path to a file containing the admin login password for `server` mode (at least 16 characters). If unset, `chatstage` generates `<CHATSTAGE_DATA>/password` (mode `0600`) on first start and reuses it. |
+| `CHATSTAGE_CONTROL_KEY_FILE` | *(auto-generated)* | Path to a file containing the bearer control API key for `server` mode (at least 16 characters). If unset, `chatstage` generates `<CHATSTAGE_DATA>/control-key` (mode `0600`) on first start and reuses it. |
 | `CHATSTAGE_ICE_SERVERS` | `[]` | JSON array of `RTCIceServer` objects (`{ urls, username?, credential? }`) passed to the browser for WebRTC calling. |
 
 ## Retention (`server` mode)

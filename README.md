@@ -24,7 +24,13 @@ Not affiliated with, endorsed by, or connected to Meta; product and API names be
 
 ## Quickstart
 
-Requires Node.js 26 (see `.nvmrc`). No package install is needed to run the server.
+With Docker (no clone and no Node.js needed):
+
+```sh
+docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.1.0
+```
+
+Or with Node.js 26 (see `.nvmrc`; no package install is needed):
 
 ```sh
 git clone https://github.com/emresimseeek/chatstage.git
@@ -32,7 +38,7 @@ cd chatstage
 npm start
 ```
 
-Open `http://127.0.0.1:4700/` for the screen. Point your application at `http://127.0.0.1:4700` (HTTP) or `https://127.0.0.1:4743` (HTTPS with `NODE_EXTRA_CA_CERTS=data/ca.pem`).
+Open `http://127.0.0.1:4700` for the screen. Point your application at `http://127.0.0.1:4700` (HTTP) or `https://127.0.0.1:4743` (HTTPS, CA at `http://127.0.0.1:4700/ca.pem`).
 
 ## Documentation
 
