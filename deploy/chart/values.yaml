@@ -1,0 +1,106 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/example/meta-sim
+  tag: "0.1.0"
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+service:
+  type: ClusterIP
+  port: 4700
+
+config:
+  publicUrl: "https://meta-sim.example.invalid"
+  trustedProxies: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  outboundHosts: ""
+  outboundTimeoutMs: 5000
+  outboundMaxMb: 10
+  # Optional JSON array of RTCIceServer objects, e.g. '[{"urls":"stun:stun.example.invalid:3478"}]'
+  iceServersJson: "[]"
+  logRequests: true
+  enableHttps: false
+  retention:
+    requestLogMaxRows: 10000
+    requestLogDays: 7
+    webhookMaxRows: 5000
+    webhookDays: 7
+    messageMaxRows: 10000
+    messageDays: 30
+    mediaMaxMb: 200
+    mediaDays: 30
+
+# Secret references by name and key only. Never place secret values in values.yaml.
+secrets:
+  password:
+    secretName: meta-sim-auth
+    key: password
+  controlKey:
+    secretName: ""
+    key: control-key
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: "meta-sim.example.invalid"
+  # Set to true to expose the simulator screen and /_sim/* API on the public host.
+  # When false, only Graph API, OAuth, SDK, and webhook media download paths are routed.
+  exposeScreen: false
+  graphPaths:
+    - /v20.0
+    - /v21.0
+    - /v22.0
+    - /v23.0
+    - /v24.0
+    - /v25.0
+    - /v26.0
+    - /v27.0
+    - /me
+    - /oauth
+    - /dialog
+    - /sdk.js
+    - /en_US/sdk.js
+    - /whatsapp_media
+  tls:
+    secretName: ""
+    clusterIssuer: ""
+
+networkPolicy:
+  enabled: true
+  # Ingress controller namespace selector allowed to reach port 4700.
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx
+  # Extra namespaces allowed to reach the simulator directly.
+  allowFromNamespaces: []
+  # Extra outbound rules (for example internal webhook target namespaces on custom ports).
+  allowOutbound: []
+  # - namespaceSelector:
+  #     kubernetes.io/metadata.name: app-test
+  #   ports:
+  #     - protocol: TCP
+  #       port: 8080

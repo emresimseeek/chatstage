@@ -3,12 +3,11 @@
 // docs: business-messaging/whatsapp/webhooks/overview.md
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
 import type { Clock } from './clock.ts';
 import type { EventBus } from './events.ts';
 import type { FaultManager } from './faults.ts';
 import type { IdSource } from './ids.ts';
+import { outboundRequest } from './outbound.ts';
 import type { SimStore } from './store.ts';
 import type { WebhookDelivery } from './types.ts';
 
@@ -28,6 +27,9 @@ export type WebhookTransport = (options: {
   body?: string;
   timeoutMs: number;
   ca?: Buffer[];
+  mode?: 'local' | 'server';
+  allowHosts?: readonly string[];
+  maxBytes?: number;
 }) => Promise<WebhookHttpResult>;
 
 /**
@@ -54,55 +56,33 @@ export function signWebhookPayload(payload: string, appSecret: string): string {
   return `sha256=${digest}`;
 }
 
-export function defaultWebhookTransport(options: {
+export async function defaultWebhookTransport(options: {
   method: 'GET' | 'POST';
   url: string;
   headers: Record<string, string>;
   body?: string;
   timeoutMs: number;
   ca?: Buffer[];
+  mode?: 'local' | 'server';
+  allowHosts?: readonly string[];
+  maxBytes?: number;
 }): Promise<WebhookHttpResult> {
-  return new Promise((resolve) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(options.url);
-    } catch {
-      resolve({ status: null, body: '', error: `Invalid callback URL: ${options.url}` });
-      return;
-    }
-    const isHttps = parsed.protocol === 'https:';
-    const sender = isHttps ? httpsRequest : httpRequest;
-    const req = sender(
-      parsed,
-      {
-        method: options.method,
-        headers: options.headers,
-        timeout: options.timeoutMs,
-        ...(isHttps && options.ca && options.ca.length > 0 ? { ca: options.ca } : {}),
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('end', () => {
-          resolve({
-            status: res.statusCode ?? null,
-            body: Buffer.concat(chunks).toString('utf8'),
-            error: null,
-          });
-        });
-      },
-    );
-    req.on('timeout', () => {
-      req.destroy(new Error('Webhook request timed out'));
-    });
-    req.on('error', (err) => {
-      resolve({ status: null, body: '', error: err.message });
-    });
-    if (options.body !== undefined) {
-      req.write(options.body);
-    }
-    req.end();
+  const res = await outboundRequest({
+    mode: options.mode ?? 'local',
+    allowHosts: options.allowHosts ?? [],
+    method: options.method,
+    url: options.url,
+    headers: options.headers,
+    body: options.body,
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.maxBytes ?? MAX_PAYLOAD_BYTES,
+    ca: options.ca,
   });
+  return {
+    status: res.status,
+    body: res.body.toString('utf8'),
+    error: res.error,
+  };
 }
 
 export interface WebhookDispatcherOptions {
@@ -113,6 +93,9 @@ export interface WebhookDispatcherOptions {
   faults: FaultManager;
   trustPaths: string[];
   timeoutMs: number;
+  mode?: 'local' | 'server';
+  outboundHosts?: readonly string[];
+  outboundMaxBytes?: number;
   transport?: WebhookTransport;
 }
 
@@ -123,6 +106,9 @@ export class WebhookDispatcher {
   readonly #events: EventBus;
   readonly #faults: FaultManager;
   readonly #timeoutMs: number;
+  readonly #mode: 'local' | 'server';
+  readonly #outboundHosts: readonly string[];
+  readonly #outboundMaxBytes: number;
   readonly #transport: WebhookTransport;
   readonly #caCerts: Buffer[];
 
@@ -133,6 +119,9 @@ export class WebhookDispatcher {
     this.#events = options.events;
     this.#faults = options.faults;
     this.#timeoutMs = options.timeoutMs;
+    this.#mode = options.mode ?? 'local';
+    this.#outboundHosts = options.outboundHosts ?? [];
+    this.#outboundMaxBytes = options.outboundMaxBytes ?? MAX_PAYLOAD_BYTES;
     this.#transport = options.transport ?? defaultWebhookTransport;
     this.#caCerts = options.trustPaths.map((p) => readFileSync(p));
   }
@@ -155,6 +144,9 @@ export class WebhookDispatcher {
       headers: { Accept: 'text/plain' },
       timeoutMs: this.#timeoutMs,
       ca: this.#caCerts,
+      mode: this.#mode,
+      allowHosts: this.#outboundHosts,
+      maxBytes: this.#outboundMaxBytes,
     });
     if (res.status !== 200) {
       return { ok: false, error: res.error ?? `Expected HTTP 200, got ${String(res.status)}` };
@@ -260,6 +252,9 @@ export class WebhookDispatcher {
       body: delivery.payload,
       timeoutMs: this.#timeoutMs,
       ca: this.#caCerts,
+      mode: this.#mode,
+      allowHosts: this.#outboundHosts,
+      maxBytes: this.#outboundMaxBytes,
     });
     delivery.httpStatus = res.status;
     delivery.error = res.error;

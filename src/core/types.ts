@@ -118,10 +118,29 @@ export interface SimEvent {
   data: Record<string, unknown>;
 }
 
+export interface IceServerConfig {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface RetentionConfig {
+  requestLogMaxRows: number;
+  requestLogMaxAgeMs: number;
+  webhookMaxRows: number;
+  webhookMaxAgeMs: number;
+  messageMaxRows: number;
+  messageMaxAgeMs: number;
+  mediaMaxBytes: number;
+  mediaMaxAgeMs: number;
+}
+
 export interface SimConfig {
+  mode: 'local' | 'server';
   host: string;
   httpPort: number;
   httpsPort: number;
+  enableHttps: boolean;
   publicUrl: string;
   httpPublicUrl: string;
   tlsNames: string[];
@@ -129,6 +148,15 @@ export interface SimConfig {
   trustPaths: string[];
   dataDir: string;
   controlFrom: string[];
+  trustedProxies: string[];
+  passwordFile?: string;
+  controlKeyFile?: string;
+  outboundHosts: string[];
+  outboundTimeoutMs: number;
+  outboundMaxBytes: number;
+  iceServers: IceServerConfig[];
+  retention: RetentionConfig;
+  sessionTtlMs: number;
   maxBodyBytes: number;
   maxBatchSize: number;
   webhookTimeoutMs: number;
@@ -146,7 +174,7 @@ export interface SimContext {
   faults: FaultManager;
   usage: UsageTracker;
   /** Reset handler registered by server to re-run seed after wiping store. */
-  resetWorld?: () => void;
+  resetWorld?: (mode?: 'full' | 'minimal') => 'full' | 'minimal';
 }
 
 export interface IncomingRequest {

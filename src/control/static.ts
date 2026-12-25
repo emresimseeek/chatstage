@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
+import { uiSecurityHeaders } from '../core/access.ts';
 import { sendOutgoingResponse } from '../core/http.ts';
 
 const UI_ROOT = resolve(import.meta.dirname, '..', '..', 'ui');
@@ -64,7 +65,7 @@ export function tryServeUiFile(method: string, pathname: string, res: ServerResp
     body: null,
     raw: data,
     contentType,
-    headers: { 'Cache-Control': 'no-cache' },
+    headers: { 'Cache-Control': 'no-cache', ...uiSecurityHeaders() },
   });
   return true;
 }

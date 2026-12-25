@@ -39,7 +39,8 @@ export class CallPeer {
       throw Object.assign(new Error('Microphone unavailable'), { name: 'NotFoundError' });
     }
     this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const iceServers = Array.isArray(globalThis.__META_SIM_ICE_SERVERS) ? globalThis.__META_SIM_ICE_SERVERS : [];
+    const pc = new RTCPeerConnection({ iceServers });
     this.pc = pc;
     for (const track of this.localStream.getTracks()) {
       pc.addTrack(track, this.localStream);

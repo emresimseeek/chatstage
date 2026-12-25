@@ -10,6 +10,7 @@ export class ApiError extends Error {
 async function request(method, path, body) {
   const opts = {
     method,
+    credentials: 'same-origin',
     headers: { Accept: 'application/json' },
   };
   if (body !== undefined) {
@@ -23,6 +24,9 @@ async function request(method, path, body) {
     try { json = JSON.parse(text); } catch { json = null; }
   }
   if (!res.ok) {
+    if (res.status === 401 && path !== '/_sim/auth/login' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('meta-sim:unauthorized'));
+    }
     const errObj = json && json.error ? json.error : {};
     throw new ApiError(
       res.status,
@@ -45,6 +49,14 @@ function qs(params) {
 const enc = encodeURIComponent;
 
 export const api = {
+  authStatus: () => request('GET', '/_sim/auth/status'),
+  login: (password) => request('POST', '/_sim/auth/login', { password }),
+  logout: () => request('POST', '/_sim/auth/logout', {}),
+  getSecrets: () => request('GET', '/_sim/secrets'),
+  renewSecrets: () => request('POST', '/_sim/secrets/renew', {}),
+  getClientConfig: () => request('GET', '/_sim/config'),
+  createBackup: (name) => request('POST', '/_sim/backup', name ? { name } : {}),
+  signMedia: (id, ttlSeconds = 300) => request('POST', `/_sim/media/${enc(id)}/sign`, { ttlSeconds }),
   health: () => request('GET', '/_sim/health'),
   listBusinesses: (ch) => request('GET', `/_sim/${enc(ch)}/businesses`),
   listContacts: (ch, cursor, limit = 100) => request('GET', `/_sim/${enc(ch)}/contacts${qs({ cursor, limit })}`),
@@ -87,4 +99,39 @@ export const api = {
   replayWebhook: (id) => request('POST', '/_sim/webhooks/replay', { id }),
   getFaults: () => request('GET', '/_sim/faults'),
   saveFaults: (state) => request('POST', '/_sim/faults', state),
+
+  // World & Ads / Leads / Conversions / Business controls
+  world: () => request('GET', '/_sim/world'),
+  adsReview: (adId, result, reason) =>
+    request('POST', `/_sim/ads/review/${enc(adId)}`, reason ? { result, reason } : { result }),
+  adsAdvance: (hours) => request('POST', '/_sim/ads/advance', { hours }),
+  adsGetSettings: () => request('GET', '/_sim/ads/settings'),
+  adsSaveSettings: (patch) => request('POST', '/_sim/ads/settings', patch),
+  listLeadSubmissions: (formId, limit = 50) =>
+    request('GET', `/_sim/leads/${enc(formId)}/submissions${qs({ limit })}`),
+  submitLead: (formId, answers) =>
+    request('POST', `/_sim/leads/${enc(formId)}/submit`, { answers }),
+  listConversionEvents: (cursor, pixelId, limit = 40) =>
+    request('GET', `/_sim/conversions/events${qs({ cursor, pixel_id: pixelId, limit })}`),
+  listPortfolios: () => request('GET', '/_sim/business/portfolios'),
+  setPortfolioVerification: (id, status) =>
+    request('POST', `/_sim/business/portfolios/${enc(id)}/verification`, { status }),
+  listRestrictions: () => request('GET', '/_sim/business/restrictions'),
+  setRestriction: (body) => request('POST', '/_sim/business/restrictions', body),
+  getBizApp: (id) => request('GET', `/_sim/business/apps/${enc(id)}`),
+  listAgencyRequests: () => request('GET', '/_sim/business/agency-requests'),
+  resolveAgencyRequest: (id, action) =>
+    request('POST', `/_sim/business/agency-requests/${enc(id)}/resolve`, { action }),
+  reviewTemplate: (id, status, reason) =>
+    request('POST', `/_sim/whatsapp/templates/${enc(id)}/review`, { status, reason }),
+  updateTemplateQuality: (id, quality_score) =>
+    request('POST', `/_sim/whatsapp/templates/${enc(id)}/quality`, { quality_score }),
+  updateTemplateCategory: (id, category) =>
+    request('POST', `/_sim/whatsapp/templates/${enc(id)}/category`, { category }),
+  setPhoneState: (id, patch) => request('POST', `/_sim/whatsapp/phones/${enc(id)}/state`, patch),
+  setWabaState: (id, patch) => request('POST', `/_sim/whatsapp/accounts/${enc(id)}/state`, patch),
+  setCallingRestriction: (business, type, reason) =>
+    request('POST', `/_sim/calling/restrictions/${enc(business)}`, { type, reason }),
+  clearCallingRestriction: (business, type) =>
+    request('DELETE', `/_sim/calling/restrictions/${enc(business)}/${enc(type)}`),
 };

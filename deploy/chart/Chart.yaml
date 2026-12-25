@@ -1,0 +1,6 @@
+apiVersion: v2
+name: meta-sim
+description: Long-running Meta business platform simulator for isolated test environments.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

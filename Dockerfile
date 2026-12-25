@@ -1,0 +1,22 @@
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+
+WORKDIR /app
+
+COPY --chown=1000:1000 package.json ./
+COPY --chown=1000:1000 src ./src
+COPY --chown=1000:1000 seed ./seed
+COPY --chown=1000:1000 spec ./spec
+COPY --chown=1000:1000 ui ./ui
+
+RUN mkdir -p /data && chown 1000:1000 /data
+
+ENV NODE_ENV=production \
+    META_SIM_HOST=0.0.0.0 \
+    META_SIM_HTTP_PORT=4700 \
+    META_SIM_DATA=/data
+
+USER 1000:1000
+
+EXPOSE 4700
+
+CMD ["node", "src/main.ts"]

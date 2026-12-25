@@ -1,0 +1,177 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "meta-sim.fullname" . }}
+  labels:
+    {{- include "meta-sim.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "meta-sim.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "meta-sim.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: meta-sim
+          image: {{ include "meta-sim.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          ports:
+            - name: http
+              containerPort: 4700
+              protocol: TCP
+          env:
+            - name: META_SIM_MODE
+              value: "server"
+            - name: META_SIM_HOST
+              value: "0.0.0.0"
+            - name: META_SIM_HTTP_PORT
+              value: "4700"
+            - name: META_SIM_DATA
+              value: "/data"
+            - name: META_SIM_PUBLIC_URL
+              value: {{ .Values.config.publicUrl | quote }}
+            - name: META_SIM_HTTPS_ENABLED
+              value: {{ ternary "1" "0" .Values.config.enableHttps | quote }}
+            - name: META_SIM_LOG_REQUESTS
+              value: {{ ternary "1" "0" .Values.config.logRequests | quote }}
+            - name: META_SIM_PASSWORD_FILE
+              value: "/run/secrets/meta-sim-password/{{ .Values.secrets.password.key }}"
+            {{- if .Values.secrets.controlKey.secretName }}
+            - name: META_SIM_CONTROL_KEY_FILE
+              value: "/run/secrets/meta-sim-control-key/{{ .Values.secrets.controlKey.key }}"
+            {{- end }}
+            {{- if .Values.config.trustedProxies }}
+            - name: META_SIM_TRUSTED_PROXIES
+              value: {{ .Values.config.trustedProxies | quote }}
+            {{- end }}
+            {{- if .Values.config.outboundHosts }}
+            - name: META_SIM_OUTBOUND_HOSTS
+              value: {{ .Values.config.outboundHosts | quote }}
+            {{- end }}
+            - name: META_SIM_OUTBOUND_TIMEOUT_MS
+              value: {{ .Values.config.outboundTimeoutMs | quote }}
+            - name: META_SIM_OUTBOUND_MAX_MB
+              value: {{ .Values.config.outboundMaxMb | quote }}
+            - name: META_SIM_ICE_SERVERS
+              value: {{ .Values.config.iceServersJson | quote }}
+            - name: META_SIM_RETENTION_REQUEST_LOG_MAX
+              value: {{ .Values.config.retention.requestLogMaxRows | quote }}
+            - name: META_SIM_RETENTION_REQUEST_LOG_DAYS
+              value: {{ .Values.config.retention.requestLogDays | quote }}
+            - name: META_SIM_RETENTION_WEBHOOK_MAX
+              value: {{ .Values.config.retention.webhookMaxRows | quote }}
+            - name: META_SIM_RETENTION_WEBHOOK_DAYS
+              value: {{ .Values.config.retention.webhookDays | quote }}
+            - name: META_SIM_RETENTION_MESSAGE_MAX
+              value: {{ .Values.config.retention.messageMaxRows | quote }}
+            - name: META_SIM_RETENTION_MESSAGE_DAYS
+              value: {{ .Values.config.retention.messageDays | quote }}
+            - name: META_SIM_RETENTION_MEDIA_MAX_MB
+              value: {{ .Values.config.retention.mediaMaxMb | quote }}
+            - name: META_SIM_RETENTION_MEDIA_DAYS
+              value: {{ .Values.config.retention.mediaDays | quote }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: password-secret
+              mountPath: /run/secrets/meta-sim-password
+              readOnly: true
+            {{- if .Values.secrets.controlKey.secretName }}
+            - name: control-key-secret
+              mountPath: /run/secrets/meta-sim-control-key
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "meta-sim.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: password-secret
+          secret:
+            secretName: {{ required "secrets.password.secretName is required" .Values.secrets.password.secretName }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.secrets.password.key }}
+                path: {{ .Values.secrets.password.key }}
+        {{- if .Values.secrets.controlKey.secretName }}
+        - name: control-key-secret
+          secret:
+            secretName: {{ .Values.secrets.controlKey.secretName }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.secrets.controlKey.key }}
+                path: {{ .Values.secrets.controlKey.key }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

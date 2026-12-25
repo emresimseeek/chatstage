@@ -6,9 +6,11 @@ import { getLang, onLangChange, t } from './i18n/index.js';
 import { navigate, parseRoute } from './lib/router.js';
 import { createNavRail } from './components/nav.js';
 import { closeModal } from './components/modals.js';
+import { createServerSettingsButton, mountLoginScreen } from './login.js';
+import { createAdsView } from './views/ads.js';
+import { createBusinessView } from './views/business.js';
 import { createFaultsView } from './views/faults.js';
 import { createPhoneView } from './views/phone.js';
-import { createPlaceholderView } from './views/placeholder.js';
 import { createWebhooksView } from './views/webhooks.js';
 
 const THEME_KEY = 'meta-sim.theme';
@@ -43,12 +45,8 @@ async function syncClock() {
   } catch { /* fallback to system clock */ }
 }
 
-function bootstrap() {
-  applyTheme(theme);
-  document.documentElement.lang = getLang();
-  const appEl = document.getElementById('app');
-  if (!appEl) return;
-
+function mountApp(appEl, mode, onLogout) {
+  clear(appEl);
   const stream = new SimEventStream('/_sim/events?stream=1');
   const nav = createNavRail({
     getTheme: () => theme,
@@ -61,7 +59,32 @@ function bootstrap() {
   const connBanner = el('div', { class: 'conn-banner', hidden: true, role: 'alert' });
   const viewHost = el('main', { class: 'view-host' });
   const workspace = el('div', { class: 'workspace' }, connBanner, viewHost);
-  appEl.append(nav.el, workspace);
+  const onKeydown = (ev) => {
+    if (ev.key === 'Escape') {
+      closeModal();
+      views.phone.closeOverlays();
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && activeViewKey === 'phone') {
+      ev.preventDefault();
+      views.phone.focusSearch();
+    }
+  };
+  const clockTimer = setInterval(() => views.phone.refreshClock(), 30_000);
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(clockTimer);
+    window.removeEventListener('hashchange', applyRoute);
+    window.removeEventListener('keydown', onKeydown);
+    window.removeEventListener('meta-sim:unauthorized', onUnauth);
+    stream.close();
+  };
+  const onUnauth = () => {
+    cleanup();
+    onLogout();
+  };
+  const settingsBtn = createServerSettingsButton({ mode, onLogout: () => { cleanup(); onLogout(); } });
+  appEl.append(nav.el, workspace, settingsBtn);
 
   const views = {
     phone: createPhoneView({
@@ -70,8 +93,8 @@ function bootstrap() {
     }),
     webhooks: createWebhooksView(),
     faults: createFaultsView(),
-    business: createPlaceholderView('business'),
-    ads: createPlaceholderView('ads'),
+    business: createBusinessView(),
+    ads: createAdsView(),
   };
 
   let activeViewKey = '';
@@ -117,21 +140,38 @@ function bootstrap() {
   });
 
   window.addEventListener('hashchange', applyRoute);
-  window.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') {
-      closeModal();
-      views.phone.closeOverlays();
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && activeViewKey === 'phone') {
-      ev.preventDefault();
-      views.phone.focusSearch();
-    }
-  });
+  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('meta-sim:unauthorized', onUnauth, { once: true });
 
   void syncClock().then(() => views.phone.refreshClock());
-  setInterval(() => views.phone.refreshClock(), 30_000);
   if (!location.hash) navigate({ view: 'phone', channel: 'whatsapp' }, true);
   applyRoute();
   stream.start();
 }
 
-bootstrap();
+async function bootstrap() {
+  applyTheme(theme);
+  document.documentElement.lang = getLang();
+  const appEl = document.getElementById('app');
+  if (!appEl) return;
+
+  const showLogin = () => {
+    mountLoginScreen(appEl, {
+      onAuthenticated: () => { void bootstrap(); },
+    });
+  };
+
+  try {
+    const auth = await api.authStatus();
+    globalThis.__META_SIM_ICE_SERVERS = Array.isArray(auth?.iceServers) ? auth.iceServers : [];
+    if (auth?.mode === 'server' && !auth.authenticated) {
+      showLogin();
+      return;
+    }
+    mountApp(appEl, auth?.mode === 'server' ? 'server' : 'local', showLogin);
+  } catch {
+    mountApp(appEl, 'local', showLogin);
+  }
+}
+
+void bootstrap();
