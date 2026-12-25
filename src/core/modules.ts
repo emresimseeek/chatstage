@@ -9,6 +9,7 @@ import conversionsModule from '../modules/conversions/index.ts';
 import instagramModule from '../modules/instagram/index.ts';
 import leadsModule from '../modules/leads/index.ts';
 import loginModule from '../modules/login/index.ts';
+import messengerCallsModule from '../modules/messenger-calls/index.ts';
 import messengerModule from '../modules/messenger/index.ts';
 import oauthModule from '../modules/oauth/index.ts';
 import pagesModule from '../modules/pages/index.ts';
@@ -25,6 +26,7 @@ export const MODULES: readonly SimModule[] = [
   leadsModule,
   oauthModule,
   loginModule,
+  messengerCallsModule,
   messengerModule,
   pagesModule,
   whatsappModule,
