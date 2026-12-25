@@ -206,8 +206,8 @@ export function clampOAuthClockRewind(ctx: SimContext, nowMs: number): void {
     const issued = Number(f.issued_at_s ?? 0);
     const expires = Number(f.expires_at_s ?? 0);
     if (issued > nowSec) {
-      const ttl = expires > issued ? expires - issued : 0;
-      ctx.store.putObject({ ...obj, fields: { ...f, issued_at_s: nowSec, expires_at_s: ttl > 0 ? nowSec + ttl : expires }, updated: nowMs });
+      const nextExpires = expires > issued ? nowSec + (expires - issued) : Math.min(expires, nowSec);
+      ctx.store.putObject({ ...obj, fields: { ...f, issued_at_s: nowSec, expires_at_s: nextExpires }, updated: nowMs });
     }
   }
 }

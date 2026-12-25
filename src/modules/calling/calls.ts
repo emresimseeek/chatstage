@@ -244,6 +244,7 @@ async function handleConnectAction(ctx: RequestContext, phone: GraphObject, loca
   call.webhook_accepted = deliveries.length > 0 && deliveries.every((d) => d.status === 'delivered');
   call.webhook_status = deliveries.length > 0 ? deliveries[0]?.status : 'skipped';
   saveCall(ctx, call);
+  emitCallChanged(ctx, call);
   return { status: 200, body: { messaging_product: 'whatsapp', calls: [{ id: call.id }] } };
 }
 
@@ -420,6 +421,7 @@ export async function createInboundUserCall(
   call.webhook_accepted = deliveries.length > 0 && deliveries.every((d) => d.status === 'delivered');
   call.webhook_status = deliveries.length > 0 ? deliveries[0]?.status : 'skipped';
   saveCall(ctx, call);
+  emitCallChanged(ctx, call);
   return call;
 }
 

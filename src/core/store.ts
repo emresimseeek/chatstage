@@ -368,8 +368,20 @@ export class SimStore {
   }
   clampFutureTokens(nowSec: number): number {
     return Number(this.#db.prepare(
-      'UPDATE tokens SET expires_at = CASE WHEN expires_at IS NOT NULL AND expires_at > issued_at THEN ? + (expires_at - issued_at) ELSE expires_at END, data_access_expires_at = CASE WHEN data_access_expires_at IS NOT NULL AND data_access_expires_at > issued_at THEN ? + (data_access_expires_at - issued_at) ELSE data_access_expires_at END, issued_at = ? WHERE issued_at > ?',
-    ).run(nowSec, nowSec, nowSec, nowSec).changes);
+      `UPDATE tokens SET
+        expires_at = CASE
+          WHEN expires_at IS NOT NULL AND expires_at > issued_at THEN ? + (expires_at - issued_at)
+          WHEN expires_at IS NOT NULL AND expires_at > ? THEN ?
+          ELSE expires_at
+        END,
+        data_access_expires_at = CASE
+          WHEN data_access_expires_at IS NOT NULL AND data_access_expires_at > issued_at THEN ? + (data_access_expires_at - issued_at)
+          WHEN data_access_expires_at IS NOT NULL AND data_access_expires_at > ? THEN ?
+          ELSE data_access_expires_at
+        END,
+        issued_at = ?
+      WHERE issued_at > ?`,
+    ).run(nowSec, nowSec, nowSec, nowSec, nowSec, nowSec, nowSec, nowSec).changes);
   }
   getToken(token: string): TokenRecord | null {
     const row = this.#db.prepare('SELECT token, app_id, type, user_id, page_id, scopes, granular_scopes, data_access_expires_at, metadata, expires_at, is_valid, issued_at FROM tokens WHERE token = ?').get(token) as SqlRow | undefined;

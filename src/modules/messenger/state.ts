@@ -464,7 +464,7 @@ export function hasOpenWindow(ctx: SimContext, thread: MessengerThreadRecord | n
 /** Clamps future thread windows and attachment expiries after a clock rewind; sent messages keep their time. */
 export function clampMessengerClockRewind(ctx: SimContext, nowMs: number): void {
   const nowSec = Math.floor(nowMs / 1000);
-  for (const obj of ctx.store.listObjects('MessengerThread', 500)) {
+  for (const obj of ctx.store.listObjects('UnifiedThread', 500)) {
     const t = objToThread(obj);
     let changed = false;
     if (t.last_customer_message_at !== null && t.last_customer_message_at > nowMs) { t.last_customer_message_at = nowMs; changed = true; }

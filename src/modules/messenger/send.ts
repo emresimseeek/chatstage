@@ -346,7 +346,7 @@ export async function handleSendMessage(
     const prLimit = ctx.usage.checkNamedLimit('msgr_private_reply', `msgr_private_reply:${page.id}`);
     if (!prLimit.allowed) throw ctx.usage.limits.toGraphError(prLimit);
   }
-  const engagedUsers = Math.max(1, ctx.store.listObjects('MessengerThread', 500).filter((t) => t.fields.page_id === page.id).length);
+  const engagedUsers = Math.max(1, ctx.store.listObjects('UnifiedThread', 500).filter((t) => t.fields.page_id === page.id).length);
   const dailyLimit = ctx.usage.checkNamedLimit('msgr_24h', `msgr_24h:${page.id}`, { limit: 200 * engagedUsers });
   if (!dailyLimit.allowed) throw ctx.usage.limits.toGraphError(dailyLimit);
   const settings = getSettings(ctx, page.id);

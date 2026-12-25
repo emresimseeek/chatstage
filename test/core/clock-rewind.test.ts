@@ -58,11 +58,12 @@ import {
   saveConversation,
 } from '../../src/modules/instagram/store.ts';
 import { MS_24_HOURS } from '../../src/modules/instagram/types.ts';
-import { getCall, getPermission, saveCall, savePermission } from '../../src/modules/calling/store.ts';
+import { getCall, getPermission, saveCall, savePermission, savePhoneSettingsEnvelope } from '../../src/modules/calling/store.ts';
 import { CALL_RING_TIMEOUT_MS, PERM_TEMP_DURATION_SEC } from '../../src/modules/calling/types.ts';
 import { tickCallTimeouts } from '../../src/modules/calling/calls.ts';
 import { recordPermissionRequest } from '../../src/modules/calling/permissions.ts';
 import { ensureUpToCurrentClock } from '../../src/modules/ads/simulation.ts';
+import { getOAuthCode, saveOAuthCode } from '../../src/modules/oauth/state.ts';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -274,6 +275,13 @@ describe('Clock moved back after advancing +25h', () => {
         token: 'explicit-expired', appId: SEED_IDS.appId, type: 'user', userId: SEED_IDS.userId,
         scopes: ['public_profile'], expiresAt: futureSec - 10, isValid: true, issuedAt: futureSec,
       });
+      saveOAuthCode(h.sim, {
+        code: 'expired-oauth-code', app_id: SEED_IDS.appId, user_id: SEED_IDS.userId,
+        redirect_uri: 'http://127.0.0.1/cb', scopes: ['public_profile'], declined_scopes: [],
+        granular_scopes: [], page_ids: [], ad_account_ids: [], ig_account_ids: [],
+        token_type: 'user', expires_at_s: futureSec - 10, expires_in_s: 0,
+        used: false, issued_at_s: futureSec,
+      });
 
       const media = storeMediaAsset(h.sim, {
         ownerId: SEED_IDS.phoneId, mimeType: 'text/plain', data: Buffer.from('x'), source: 'inbound',
@@ -311,6 +319,8 @@ describe('Clock moved back after advancing +25h', () => {
       assert.equal(tok.expiresAt, Math.floor(h.startMs / 1000) + 3600);
       const expiredTok = h.sim.store.getToken('explicit-expired')!;
       assert.ok(expiredTok.expiresAt !== null && expiredTok.expiresAt <= Math.floor(h.startMs / 1000));
+      const expiredCode = getOAuthCode(h.sim.store, 'expired-oauth-code')!;
+      assert.ok(expiredCode.expires_at_s <= Math.floor(h.startMs / 1000));
 
       const clampedMedia = getMediaMeta(h.sim, media.id)!;
       assert.ok(clampedMedia.expires_at <= h.startMs + 1000 + SEVEN_DAYS_MS);
@@ -343,7 +353,7 @@ describe('Clock moved back after advancing +25h', () => {
       saveConversation(h.sim, conv);
       recordPublishEvent(h.sim, SEED_IDS.igUserId, 'ig_media_future');
 
-      const phone = h.sim.store.getObject(SEED_IDS.phoneId)!;
+      const phone = savePhoneSettingsEnvelope(h.sim, h.sim.store.getObject(SEED_IDS.phoneId)!, { calling: { status: 'ENABLED' } });
       savePermission(h.sim, {
         business: phone.id, contact: '15550001234', state: 'temporary',
         until: futureSec + PERM_TEMP_DURATION_SEC, declined: false,

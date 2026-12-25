@@ -414,13 +414,23 @@ describe('Calling API lifecycle and state machine', () => {
     const h = await createTestHarness();
     try {
       await h.enableCalling();
-      const started = await h.req('POST', '/_sim/calling/calls', {
+      const delivered = await h.req('POST', '/_sim/calling/calls', {
         business: SEED_IDS.phoneId, contact: '15550100091', sdp: makeSdp('actpass'),
       });
-      assert.equal(started.status, 201);
-      assert.equal(typeof started.json.ring_timeout_ms, 'number');
-      assert.equal(started.json.webhook_accepted, false);
-      assert.equal(started.json.webhook_status, 'skipped');
+      assert.equal(delivered.status, 201);
+      assert.equal(typeof delivered.json.ring_timeout_ms, 'number');
+      assert.equal(delivered.json.webhook_accepted, true);
+      assert.equal(delivered.json.webhook_status, 'delivered');
+
+      const appToken = { Authorization: `Bearer ${SEED_IDS.appId}|${SEED_SECRETS.appSecret}`, 'Content-Type': 'application/json' };
+      await h.req('DELETE', `/${SEED_IDS.appId}/subscriptions?object=whatsapp_business_account`, undefined, appToken);
+      const skipped = await h.req('POST', '/_sim/calling/calls', {
+        business: SEED_IDS.phoneId, contact: '15550100092', sdp: makeSdp('actpass'),
+      });
+      assert.equal(skipped.status, 201);
+      assert.equal(typeof skipped.json.ring_timeout_ms, 'number');
+      assert.equal(skipped.json.webhook_accepted, false);
+      assert.equal(skipped.json.webhook_status, 'skipped');
     } finally {
       await h.close();
     }
