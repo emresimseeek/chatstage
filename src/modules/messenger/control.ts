@@ -194,6 +194,10 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
     return controlError(404, 'not_found', `Page '${business}' not found`);
   }
   const type = typeof ctx.req.params.type === 'string' ? ctx.req.params.type : 'text';
+  // docs: business-messaging/messenger-platform/webhooks/webhook-events/messages.md — Messenger has no location or contact card customer messages.
+  if (type === 'location' || type === 'contacts') {
+    return controlError(400, 'unsupported_type', `Messenger does not support customer '${type}' messages.`);
+  }
   const now = ctx.clock.nowMs();
   getOrCreateContact(ctx, contact);
   const thread = getOrCreateThread(ctx, business, contact, 'messenger');
@@ -215,12 +219,6 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
     const built = buildStickerAttachment(ctx, ctx.req.params);
     media = built.media;
     attachments.push(built.attachment);
-  } else if (type === 'location' && isRecord(ctx.req.params.location)) {
-    const lat = Number(ctx.req.params.location.latitude);
-    const lng = Number(ctx.req.params.location.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return controlError(400, 'invalid_param', 'Invalid location coordinates');
-    location = { latitude: lat, longitude: lng };
-    attachments.push({ type: 'location', payload: { coordinates: { lat, long: lng } } });
   } else if (Array.isArray(ctx.req.params.attachments)) {
     for (const a of ctx.req.params.attachments) {
       if (isRecord(a) && typeof a.type === 'string') {

@@ -8,13 +8,14 @@ import { buildEmojiPopover } from './emoji.js';
 import { icon } from './icons.js';
 import { openContactModal, openLocationModal, showToast } from './modals.js';
 
-export function createComposer({ onSendText, onSendFile, onSendLocation, onSendContact, onEditSave, onTyping }) {
+export function createComposer({ channel = 'whatsapp', onSendText, onSendFile, onSendLocation, onSendContact, onSendUnsupported, onEditSave, onTyping }) {
   const root = el('div', { class: 'composer-wrap' });
   const strip = el('div', { class: 'composer-strip', hidden: true });
   const row = el('div', { class: 'composer-row' });
   const fileInput = el('input', { type: 'file', hidden: true });
   root.append(strip, row, fileInput);
 
+  let currentChannel = channel;
   let mode = null; // { kind: 'reply', msg } | { kind: 'edit', msg } | { kind: 'file', file }
   let popoverEl = null;
   let popoverKind = '';
@@ -117,12 +118,21 @@ export function createComposer({ onSendText, onSendFile, onSendLocation, onSendC
         syncRoundButton();
       });
     } else {
-      popoverEl = el('div', { class: 'popover' },
-        el('div', { class: 'attach-menu' },
-          el('button', { type: 'button', class: 'attach-item', onClick: () => { closePopover(); fileInput.click(); } }, icon.clip(16), t('chat.attach.file')),
+      const items = [
+        el('button', { type: 'button', class: 'attach-item', onClick: () => { closePopover(); fileInput.click(); } }, icon.clip(16), t('chat.attach.file')),
+      ];
+      if (currentChannel === 'whatsapp') {
+        items.push(
           el('button', { type: 'button', class: 'attach-item', onClick: () => { closePopover(); openLocationModal(onSendLocation); } }, icon.pin(16), t('chat.attach.location')),
           el('button', { type: 'button', class: 'attach-item', onClick: () => { closePopover(); openContactModal(onSendContact); } }, icon.user(16), t('chat.attach.contact')),
-        ),
+        );
+      } else if (currentChannel === 'instagram') {
+        items.push(
+          el('button', { type: 'button', class: 'attach-item', onClick: () => { closePopover(); onSendUnsupported?.(); } }, icon.alert(16), t('chat.attach.unsupported')),
+        );
+      }
+      popoverEl = el('div', { class: 'popover' },
+        el('div', { class: 'attach-menu' }, items),
       );
     }
     root.appendChild(popoverEl);
@@ -235,6 +245,7 @@ export function createComposer({ onSendText, onSendFile, onSendLocation, onSendC
 
   return {
     el: root,
+    setChannel(ch) { currentChannel = ch || 'whatsapp'; closePopover(); },
     setReply(msg) { mode = { kind: 'reply', msg }; renderStrip(); syncRoundButton(); input.focus(); },
     setEdit(msg) { mode = { kind: 'edit', msg }; input.value = msg.text || ''; autoGrow(); renderStrip(); syncRoundButton(); input.focus(); },
     attachFile(file) { mode = { kind: 'file', file }; renderStrip(); syncRoundButton(); input.focus(); },

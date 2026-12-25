@@ -167,6 +167,10 @@ async function createCustomerMessage(
 
   const now = ctx.clock.nowMs();
   const rawType = asStr(params.type) ?? 'text';
+  // docs: business-messaging/instagram-messaging/webhooks.md — Instagram has no location or contact card message types.
+  if (rawType === 'location' || rawType === 'contacts') {
+    return err(400, 'unsupported_type', `Instagram does not support customer '${rawType}' messages.`);
+  }
   const mid = ctx.ids.nextOpaque('ig_mid');
   const media = parseMediaUpload(ctx, business, params.media);
   const referral = params.referral && typeof params.referral === 'object'
