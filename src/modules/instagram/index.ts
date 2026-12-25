@@ -1,7 +1,7 @@
 // Instagram module: messaging (Facebook Login & Instagram Login), webhooks, profile,
 // conversations, ice breakers, persistent menu, welcome flows, media publishing, comments, insights and hashtags.
 import { nodeType } from '../../core/route-match.ts';
-import type { RequestContext, SimContext, SimModule } from '../../core/types.ts';
+import type { RequestContext, SimModule } from '../../core/types.ts';
 import { isInstagramHost, isInstagramLoginToken } from './auth.ts';
 import {
   handleCommentReplies,
@@ -33,106 +33,7 @@ import {
   handleMessengerProfile,
   handleWelcomeMessageFlows,
 } from './profile.ts';
-import { getIgContact, saveIgContact, saveIgSettings } from './store.ts';
-import { DEFAULT_IG_SETTINGS } from './types.ts';
-
-function seedInstagram(ctx: SimContext): void {
-  saveIgSettings(ctx, DEFAULT_IG_SETTINGS);
-  const igUser = ctx.store.listObjects('IGUser', 1)[0];
-  if (!igUser) return;
-
-  const now = ctx.clock.nowMs();
-  // Enrich seeded IGUser with profile metadata without altering seed/index.ts.
-  ctx.store.putObject({
-    ...igUser,
-    fields: {
-      ...igUser.fields,
-      biography: 'Example local retail store account',
-      website: 'https://example.invalid',
-      profile_picture_url: 'https://example.invalid/ig-avatar.png',
-      followers_count: 1250,
-      follows_count: 180,
-      is_published: true,
-      has_profile_pic: true,
-      shopping_product_tag_eligibility: false,
-      legacy_instagram_user_id: igUser.id,
-    },
-    updated: now,
-  });
-
-  // Seed a sample published feed post and a sample story for content/comment/insight flows.
-  const postId = '17900000000000001';
-  if (!ctx.store.getObject(postId)) {
-    ctx.store.putObject({
-      id: postId,
-      type: 'IGMedia',
-      fields: {
-        id: postId,
-        owner_id: igUser.id,
-        username: igUser.fields.username ?? 'example_retail',
-        caption: 'Welcome to our local shop #retail #example',
-        media_type: 'IMAGE',
-        media_product_type: 'FEED',
-        media_url: 'https://example.invalid/sample-post.jpg',
-        permalink: 'https://instagram.invalid/p/SIM000001/',
-        shortcode: 'SIM000001',
-        timestamp: new Date(now).toISOString().replace(/\.\d{3}Z$/, '+0000'),
-        is_comment_enabled: true,
-        is_ai_generated: false,
-        like_count: 24,
-        comments_count: 0,
-      },
-      created: now,
-      updated: now,
-      deleted: false,
-    });
-    ctx.store.connect(igUser.id, 'media', postId);
-  }
-
-  const storyId = '17900000000000002';
-  if (!ctx.store.getObject(storyId)) {
-    ctx.store.putObject({
-      id: storyId,
-      type: 'IGMedia',
-      fields: {
-        id: storyId,
-        owner_id: igUser.id,
-        username: igUser.fields.username ?? 'example_retail',
-        media_type: 'IMAGE',
-        media_product_type: 'STORY',
-        media_url: 'https://example.invalid/sample-story.jpg',
-        timestamp: new Date(now).toISOString().replace(/\.\d{3}Z$/, '+0000'),
-        sim_viewers: 18,
-      },
-      created: now,
-      updated: now,
-      deleted: false,
-    });
-    ctx.store.connect(igUser.id, 'media', storyId);
-  }
-
-  // Seed IG contacts matching the two seeded customers.
-  for (const [id, name, handle, consented] of [
-    ['100000000091', 'Sample Customer One', 'customer_one', true],
-    ['100000000092', 'Sample Customer Two', 'customer_two', false],
-  ] as const) {
-    if (!getIgContact(ctx, id)) {
-      saveIgContact(ctx, {
-        id,
-        name,
-        handle,
-        picture: '',
-        follower_count: 85,
-        is_verified_user: false,
-        is_user_follow_business: true,
-        is_business_follow_user: false,
-        has_consented: consented,
-        blocked_business: false,
-        created_at: now,
-      });
-    }
-  }
-}
+import { seedInstagram } from './seed.ts';
 
 function recipientIdFromParams(ctx: RequestContext): string | undefined {
   let rec: unknown = ctx.req.params.recipient;

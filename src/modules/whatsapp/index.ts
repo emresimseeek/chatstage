@@ -4,7 +4,8 @@ import { unknownObject } from '../../core/errors.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
 import { waParamError } from './errors.ts';
-import { buildWhatsappControlRoutes, seedWhatsappData } from './control.ts';
+import { buildWhatsappControlRoutes } from './control.ts';
+import { seedWhatsapp } from './seed.ts';
 import {
   buildMediaInfoPayload,
   handleDeleteMediaById,
@@ -156,7 +157,7 @@ const whatsappModule: SimModule = {
     },
   },
   control: buildWhatsappControlRoutes(),
-  seed: seedWhatsappData,
+  seed: seedWhatsapp,
 };
 
 export { handleDeleteMediaById, handleEditTemplate, handleResumableUploadTransfer, getTemplate };
