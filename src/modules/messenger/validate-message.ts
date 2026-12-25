@@ -10,6 +10,7 @@ import {
   mediaTemplateError,
   messengerEnumError,
   messengerInvalidParam,
+  messengerMissingTagError,
   messengerQuickReplyTitleRequired,
   messengerTooManyQuickReplies,
   productTemplateVersionUnsupported,
@@ -93,7 +94,7 @@ export function validateMessagingTypeAndTag(params: Record<string, unknown>): {
       throw messengerInvalidParam('messaging_type must be MESSAGE_TAG when tag is supplied', undefined, 'messaging_type');
     }
   } else if (messagingType === 'MESSAGE_TAG') {
-    throw messengerInvalidParam('tag is required when messaging_type is MESSAGE_TAG', undefined, 'tag');
+    throw messengerMissingTagError();
   }
   const notificationType = asNonEmptyString(params.notification_type) ?? 'REGULAR';
   if (!SUPPORTED_NOTIFICATION_TYPES.has(notificationType)) {

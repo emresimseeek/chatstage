@@ -21,6 +21,11 @@ export function messengerInvalidParam(message: string, subcode?: number, blameFi
   });
 }
 
+export function messengerMissingTagError(): GraphError {
+  // Observed on real API, December 2026: MESSAGE_TAG without tag on a valid PSID returns (#100)/2018199.
+  return messengerInvalidParam('Tag is required for MESSAGE_TAG messaging type.', 2018199);
+}
+
 export function messengerEnumError(param: string, allowed: readonly string[], got: string): GraphError {
   return messengerInvalidParam(`Param ${param} must be one of {${allowed.join(', ')}} - got "${got}".`);
 }

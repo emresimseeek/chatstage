@@ -12,6 +12,7 @@ import {
   isWellFormedPsid,
   messengerCannotSendToId,
   messengerInvalidParam,
+  messengerMissingTagError,
   messengerUnexpectedInternalError,
   outsideMessagingWindow,
   personNotAvailable,
@@ -281,6 +282,10 @@ function resolveSendRecipient(ctx: RequestContext, page: GraphObject, rec: Valid
     if (contact && contact.type === 'User') {
       if (contact.fields.messenger_blocked === true || contact.fields.messenger_unavailable === true) throw personNotAvailable(recipientId);
     } else if (!contact && isWellFormedPsid(rec.id)) {
+      // Observed on real API, December 2026: MESSAGE_TAG without tag fails with 2018199 before the foreign-PSID (#-1) error.
+      if (asNonEmptyString(ctx.req.params.messaging_type) === 'MESSAGE_TAG' && !asNonEmptyString(ctx.req.params.tag)) {
+        throw messengerMissingTagError();
+      }
       throw messengerUnexpectedInternalError(resolveLocale(ctx.req));
     } else {
       throw messengerCannotSendToId();
