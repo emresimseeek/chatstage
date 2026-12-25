@@ -1,0 +1,160 @@
+// WhatsApp Cloud API module entry point (messages, media, templates, phone numbers, flows, control).
+// docs: business-messaging/whatsapp/about-the-platform.md
+import { unknownObject } from '../../core/errors.ts';
+import type { SimModule } from '../../core/types.ts';
+import { waParamError } from './errors.ts';
+import { buildWhatsappControlRoutes, seedWhatsappData } from './control.ts';
+import {
+  buildMediaInfoPayload,
+  handleDeleteMediaById,
+  handleDownloadMedia,
+  handleResumableUploadTransfer,
+  handleStartResumableUpload,
+  handleUploadMedia,
+} from './media.ts';
+import { handleSendMessage } from './messages.ts';
+import {
+  computeHealthStatus,
+  handleBlockUsers,
+  handleBusinessProfile,
+  handleCommerceSettings,
+  handleConversationalAutomation,
+  handleDeregisterPhone,
+  handleFlowAction,
+  handleListPhoneNumbers,
+  handlePhoneSettings,
+  handleQrCodes,
+  handleRegisterPhone,
+  handleRequestCode,
+  handleVerifyCode,
+  handleWabaFlows,
+} from './phone.ts';
+import {
+  deleteMediaMeta,
+  getMediaMeta,
+  getTemplate,
+  TYPE_MEDIA,
+  TYPE_PHONE,
+  TYPE_TEMPLATE,
+  TYPE_WABA,
+} from './state.ts';
+import { dispatchTemplateComponentsWebhook } from './webhooks.ts';
+import {
+  handleCreateTemplate,
+  handleDeleteTemplates,
+  handleEditTemplate,
+  handleGetTemplateLibrary,
+  handleListTemplates,
+} from './templates.ts';
+
+const whatsappModule: SimModule = {
+  name: 'whatsapp',
+  routes: [
+    // Messages
+    { method: 'POST', pattern: '/:phoneId/messages', coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
+    // Media upload, download and resumable uploads
+    { method: 'POST', pattern: '/:phoneId/media', coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
+    { method: 'GET', pattern: '/whatsapp_media/download', handler: handleDownloadMedia },
+    { method: 'GET', pattern: '/whatsapp_business/attachments', handler: handleDownloadMedia },
+    { method: 'POST', pattern: '/:appId/uploads', handler: handleStartResumableUpload },
+    // Resumable upload transfer routes (GET/POST /upload:<session>) require Route.match in engine to avoid shadowing /:id.
+    // Templates
+    { method: 'GET', pattern: '/message_template_library', handler: handleGetTemplateLibrary },
+    { method: 'GET', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleListTemplates },
+    { method: 'POST', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleCreateTemplate },
+    { method: 'DELETE', pattern: '/:wabaId/message_templates', coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleDeleteTemplates },
+    // Phone numbers & account
+    { method: 'GET', pattern: '/:wabaId/phone_numbers', coverage: ['WhatsAppBusinessAccount/phone_numbers'], handler: handleListPhoneNumbers },
+    { method: 'POST', pattern: '/:phoneId/register', coverage: ['WhatsAppBusinessPhoneNumber/register'], handler: handleRegisterPhone },
+    { method: 'POST', pattern: '/:phoneId/deregister', coverage: ['WhatsAppBusinessPhoneNumber/deregister'], handler: handleDeregisterPhone },
+    { method: 'POST', pattern: '/:phoneId/request_code', coverage: ['WhatsAppBusinessPhoneNumber/request_code'], handler: handleRequestCode },
+    { method: 'POST', pattern: '/:phoneId/verify_code', coverage: ['WhatsAppBusinessPhoneNumber/verify_code'], handler: handleVerifyCode },
+    { method: 'GET', pattern: '/:phoneId/whatsapp_business_profile', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
+    { method: 'POST', pattern: '/:phoneId/whatsapp_business_profile', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
+    { method: 'GET', pattern: '/:phoneId/settings', coverage: ['WhatsAppBusinessPhoneNumber/settings'], handler: handlePhoneSettings },
+    { method: 'POST', pattern: '/:phoneId/settings', coverage: ['WhatsAppBusinessPhoneNumber/settings'], handler: handlePhoneSettings },
+    { method: 'GET', pattern: '/:phoneId/whatsapp_commerce_settings', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
+    { method: 'POST', pattern: '/:phoneId/whatsapp_commerce_settings', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
+    { method: 'POST', pattern: '/:phoneId/conversational_automation', handler: handleConversationalAutomation },
+    { method: 'GET', pattern: '/:phoneId/block_users', coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
+    { method: 'POST', pattern: '/:phoneId/block_users', coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
+    { method: 'DELETE', pattern: '/:phoneId/block_users', coverage: ['WhatsAppBusinessPhoneNumber/block_users'], handler: handleBlockUsers },
+    { method: 'GET', pattern: '/:phoneId/message_qrdls', handler: handleQrCodes },
+    { method: 'POST', pattern: '/:phoneId/message_qrdls', handler: handleQrCodes },
+    { method: 'GET', pattern: '/:phoneId/message_qrdls/:code', handler: handleQrCodes },
+    { method: 'DELETE', pattern: '/:phoneId/message_qrdls/:code', handler: handleQrCodes },
+    // Flows
+    { method: 'GET', pattern: '/:wabaId/flows', coverage: ['WhatsAppBusinessAccount/flows'], handler: handleWabaFlows },
+    { method: 'POST', pattern: '/:wabaId/flows', coverage: ['WhatsAppBusinessAccount/flows'], handler: handleWabaFlows },
+    { method: 'GET', pattern: '/:flowId/assets', handler: (ctx, p) => handleFlowAction(ctx, p, 'assets') },
+    { method: 'POST', pattern: '/:flowId/assets', handler: (ctx, p) => handleFlowAction(ctx, p, 'assets') },
+    { method: 'POST', pattern: '/:flowId/publish', handler: (ctx, p) => handleFlowAction(ctx, p, 'publish') },
+    { method: 'POST', pattern: '/:flowId/deprecate', handler: (ctx, p) => handleFlowAction(ctx, p, 'deprecate') },
+  ],
+  hooks: {
+    [TYPE_PHONE]: {
+      beforeUpdate: (_ctx, _obj, params) => {
+        if (params.pin !== undefined) {
+          const pin = String(params.pin).trim();
+          if (!/^\d{6}$/.test(pin)) {
+            throw waParamError('pin must be a 6-digit numeric string.');
+          }
+          return { ...params, pin, is_pin_enabled: true };
+        }
+        return params;
+      },
+      read: {
+        health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'PHONE_NUMBER'),
+      },
+    },
+    [TYPE_WABA]: {
+      read: {
+        health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'WABA'),
+      },
+    },
+    [TYPE_TEMPLATE]: {
+      beforeUpdate: (ctx, obj, params) => {
+        const status = String(obj.fields.status ?? '');
+        if (!['APPROVED', 'REJECTED', 'PAUSED'].includes(status)) {
+          throw waParamError(`Template in status '${status}' cannot be edited.`);
+        }
+        if (typeof params.category === 'string' && status === 'APPROVED' && params.category.toUpperCase() !== String(obj.fields.category)) {
+          throw waParamError('Cannot edit the category of an approved template.');
+        }
+        return { ...params, last_updated_time: ctx.clock.nowMs() };
+      },
+      afterUpdate: (ctx, obj) => {
+        const tpl = getTemplate(ctx, obj.id);
+        if (tpl) void dispatchTemplateComponentsWebhook(ctx, tpl);
+      },
+      read: {
+        health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'MESSAGE_TEMPLATE'),
+      },
+    },
+    [TYPE_MEDIA]: {
+      read: {
+        messaging_product: () => 'whatsapp',
+        url: (ctx, obj) => {
+          const meta = getMediaMeta(ctx, obj.id);
+          return meta ? buildMediaInfoPayload(ctx, meta).url : undefined;
+        },
+        mime_type: (ctx, obj) => getMediaMeta(ctx, obj.id)?.mime_type,
+        sha256: (ctx, obj) => getMediaMeta(ctx, obj.id)?.sha256,
+        file_size: (ctx, obj) => getMediaMeta(ctx, obj.id)?.file_size,
+      },
+      beforeDelete: (ctx, obj) => {
+        const meta = getMediaMeta(ctx, obj.id);
+        const filter = ctx.req.query.get('phone_number_id');
+        if (meta && filter && meta.owner_id !== filter) {
+          throw unknownObject(obj.id);
+        }
+        deleteMediaMeta(ctx, obj.id);
+      },
+    },
+  },
+  control: buildWhatsappControlRoutes(),
+  seed: seedWhatsappData,
+};
+
+export { handleDeleteMediaById, handleEditTemplate, handleResumableUploadTransfer, getTemplate };
+export default whatsappModule;
