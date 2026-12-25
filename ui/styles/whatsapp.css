@@ -22,9 +22,9 @@
 .wa-field-err[hidden] { display: none !important; }
 
 .wa-filter-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-5); background: var(--bg-surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.wa-filter-bar .input { max-width: 240px; height: 32px; }
-.wa-filter-bar .select { width: auto; min-width: 132px; height: 32px; }
-.wa-filter-spacer { flex: 1; min-width: 8px; }
+.wa-filter-bar .input { flex: 1 1 120px; min-width: 120px; max-width: 240px; height: 32px; }
+.wa-filter-bar .select { width: auto; min-width: 104px; max-width: 150px; height: 32px; }
+.wa-filter-spacer { flex: 1 1 0; min-width: 0; }
 .wa-auto-toggle { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 
 .wa-table-wrap { flex: 1; min-height: 0; overflow: auto; background: var(--bg-surface); }
