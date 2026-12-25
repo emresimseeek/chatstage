@@ -37,16 +37,24 @@ export interface IdSource {
 
 export interface SequentialIdSourceOptions {
   randomOpaque?: boolean;
+  /** Optional monotonic floor provider used on reset() so live restarts/resets never repeat IDs. */
+  nextResetStart?: (current: bigint) => bigint;
 }
 
 export class SequentialIdSource implements IdSource {
   #counter: bigint;
   #traceCounter = 0;
   readonly #randomOpaque: boolean;
+  readonly #nextResetStart?: (current: bigint) => bigint;
 
   constructor(start = 1000000000000n, options: SequentialIdSourceOptions = {}) {
     this.#counter = start;
     this.#randomOpaque = Boolean(options.randomOpaque);
+    this.#nextResetStart = options.nextResetStart;
+  }
+
+  get current(): bigint {
+    return this.#counter;
   }
 
   nextId(prefix = ''): string {
@@ -67,8 +75,14 @@ export class SequentialIdSource implements IdSource {
     return `sim-${label}-${this.#counter.toString()}`;
   }
 
-  reset(start = 1000000000000n): void {
-    this.#counter = start;
+  reset(start?: bigint): void {
+    if (start !== undefined) {
+      this.#counter = start;
+    } else if (this.#nextResetStart) {
+      this.#counter = this.#nextResetStart(this.#counter);
+    } else {
+      this.#counter = 1000000000000n;
+    }
     this.#traceCounter = 0;
   }
 }
