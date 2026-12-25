@@ -234,21 +234,28 @@ export function handleStartResumableUpload(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): OutgoingResponse {
-  const appId = pathParams.appId ?? '';
-  if (!ctx.store.getApp(appId)) throw unknownObject(appId);
+  const rawAppId = pathParams.appId ?? '';
+  const appId = rawAppId === 'app'
+    ? (ctx.app?.id ?? ctx.token?.appId ?? ctx.store.listApps()[0]?.id ?? '')
+    : rawAppId;
+  if (!appId || !ctx.store.getApp(appId)) throw unknownObject(rawAppId || appId);
   const rawFileLen = ctx.req.params.file_length;
-  const fileLength = typeof rawFileLen === 'number'
-    ? rawFileLen
-    : (typeof rawFileLen === 'string' && /^\d+$/.test(rawFileLen.trim()) ? Number.parseInt(rawFileLen.trim(), 10) : Number.NaN);
-  const fileType = typeof ctx.req.params.file_type === 'string' ? ctx.req.params.file_type.trim() : '';
+  let fileLength = 0;
+  if (rawFileLen !== undefined && rawFileLen !== null && rawFileLen !== '') {
+    fileLength = typeof rawFileLen === 'number'
+      ? rawFileLen
+      : (typeof rawFileLen === 'string' && /^\d+$/.test(rawFileLen.trim()) ? Number.parseInt(rawFileLen.trim(), 10) : Number.NaN);
+    if (!Number.isFinite(fileLength)) {
+      throw waExactError('(#100) Param file_length must be a number');
+    }
+    if (!Number.isInteger(fileLength) || fileLength <= 0) {
+      throw waParamError('file_length must be a positive integer.');
+    }
+  }
+  const fileType = typeof ctx.req.params.file_type === 'string' && ctx.req.params.file_type.trim()
+    ? ctx.req.params.file_type.trim()
+    : 'application/octet-stream';
   const fileName = typeof ctx.req.params.file_name === 'string' ? ctx.req.params.file_name.trim() : 'upload.bin';
-  if (!Number.isFinite(fileLength)) {
-    throw waExactError('(#100) Param file_length must be a number');
-  }
-  if (!Number.isInteger(fileLength) || fileLength <= 0) {
-    throw waParamError('file_length must be a positive integer.');
-  }
-  if (!fileType) throw missingParameter('file_type');
   const sessionId = `upload:${ctx.ids.nextOpaque('sess')}`;
   saveUploadSession(ctx, {
     id: sessionId,

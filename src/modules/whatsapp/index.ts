@@ -37,6 +37,7 @@ import {
   handleBusinessProfile,
   handleCommerceSettings,
   handleConversationalAutomation,
+  handleCreatePhoneNumber,
   handleDeregisterPhone,
   handleFlowAction,
   handleListPhoneNumbers,
@@ -59,6 +60,7 @@ import {
 } from './state.ts';
 import { dispatchTemplateComponentsWebhook } from './webhooks.ts';
 import {
+  DEFAULT_TEMPLATE_FIELDS,
   handleCreateTemplate,
   handleDeleteTemplates,
   handleEditTemplate,
@@ -84,7 +86,7 @@ const whatsappModule: SimModule = {
     { method: 'POST', pattern: '/:phoneId/media', public: true, match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
     { method: 'GET', pattern: '/whatsapp_media/download', handler: handleDownloadMedia },
     { method: 'GET', pattern: '/whatsapp_business/attachments', handler: handleDownloadMedia },
-    { method: 'POST', pattern: '/:appId/uploads', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', handler: handleStartResumableUpload },
+    { method: 'POST', pattern: '/:appId/uploads', match: (ctx, p) => p.appId === 'app' || nodeType(ctx, p.appId ?? '') === 'Application', handler: handleStartResumableUpload },
     { method: 'GET', pattern: '/:session', match: (_ctx, p) => (p.session ?? '').startsWith('upload:'), handler: handleResumableUploadTransfer },
     { method: 'POST', pattern: '/:session', match: (_ctx, p) => (p.session ?? '').startsWith('upload:'), handler: handleResumableUploadTransfer },
     { method: 'GET', pattern: '/:id', match: (ctx, p) => nodeType(ctx, p.id ?? '') === TYPE_MEDIA && !ctx.req.query.has('fields') && typeof ctx.req.params.fields !== 'string', handler: (ctx, p) => handleGetMediaById(ctx, p.id ?? '') },
@@ -97,6 +99,7 @@ const whatsappModule: SimModule = {
     { method: 'DELETE', pattern: '/:wabaId/message_templates', match: isWaba, coverage: ['WhatsAppBusinessAccount/message_templates'], handler: handleDeleteTemplates },
     // Phone numbers & account
     { method: 'GET', pattern: '/:wabaId/phone_numbers', match: isWaba, coverage: ['WhatsAppBusinessAccount/phone_numbers'], handler: handleListPhoneNumbers },
+    { method: 'POST', pattern: '/:wabaId/phone_numbers', match: isWaba, coverage: ['WhatsAppBusinessAccount/phone_numbers'], handler: handleCreatePhoneNumber },
     { method: 'GET', pattern: '/:wabaId/conversation_analytics', match: isWaba, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'conversation_analytics') },
     { method: 'GET', pattern: '/:wabaId/pricing_analytics', match: isWaba, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'pricing_analytics') },
     { method: 'GET', pattern: '/:wabaId/template_analytics', match: isWaba, handler: (ctx, p) => handleWabaAnalyticsEdge(ctx, p, 'template_analytics') },
@@ -169,6 +172,7 @@ const whatsappModule: SimModule = {
       },
     },
     [TYPE_TEMPLATE]: {
+      defaultFields: DEFAULT_TEMPLATE_FIELDS,
       beforeUpdate: (ctx, obj, params) => {
         const status = String(obj.fields.status ?? '');
         if (!['APPROVED', 'REJECTED', 'PAUSED'].includes(status)) {
@@ -185,6 +189,8 @@ const whatsappModule: SimModule = {
       },
       read: {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'MESSAGE_TEMPLATE'),
+        disable_ios_autofill: (_ctx, obj) => Boolean(obj.fields.disable_ios_autofill),
+        is_primary_device_delivery_only: (_ctx, obj) => Boolean(obj.fields.is_primary_device_delivery_only),
       },
     },
     [TYPE_MEDIA]: {

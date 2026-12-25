@@ -7,12 +7,19 @@
 // docs: business-messaging/whatsapp/qr-codes.md
 // docs: business-messaging/whatsapp/support/health-status.md
 // docs: business-messaging/whatsapp/flows/guides/flowsapi.md
-import { invalidEnum, missingParameter, unknownObject } from '../../core/errors.ts';
+import { invalidEnum, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waExactError, waGraphError, waParamError } from './errors.ts';
 import { validateBlockUsersSchema } from './schema.ts';
+import {
+  asRecord,
+  AUTOMATION_COMMAND_RULES,
+  AUTOMATION_ROOT_RULES,
+  PHONE_CREATE_RULES,
+  validateByRules,
+} from './schema-tables.ts';
 import {
   PHONE_DEFAULT_FIELDS,
   computeHealthStatus,
@@ -26,19 +33,16 @@ import {
   findWabaForPhone,
   getBlockedUsers,
   getChat,
-  getFlow,
   isBsuid,
-  listFlows,
   listQrCodes,
   normalizeDigits,
-  saveFlow,
   saveQrCode,
   setBlockedUsers,
   TYPE_PHONE,
   TYPE_WABA,
 } from './state.ts';
-import type { WaFlowRecord } from './types.ts';
 import { dispatchAccountWebhook } from './webhooks.ts';
+export { handleFlowAction, handleWabaFlows } from './flows.ts';
 
 const SEVENTY_TWO_HOURS_MS = 72 * 60 * 60 * 1000;
 const PIN_RE = /^\d{6}$/;
@@ -48,11 +52,6 @@ const PROFILE_VERTICALS = [
   'OTHER', 'AUTO', 'BEAUTY', 'APPAREL', 'EDU', 'ENTERTAIN', 'EVENT_PLAN', 'FINANCE',
   'GROCERY', 'GOVT', 'HOTEL', 'HEALTH', 'NONPROFIT', 'PROF_SERVICES', 'RETAIL', 'TRAVEL',
   'RESTAURANT', 'ALCOHOL', 'ONLINE_GAMBLING', 'PHYSICAL_GAMBLING', 'OTC_DRUGS', 'MATRIMONY_SERVICE',
-] as const;
-// Exact order observed on the real API (December 2026).
-const FLOW_CATEGORIES = [
-  'SIGN_UP', 'SIGN_IN', 'APPOINTMENT_BOOKING', 'LEAD_GENERATION', 'SHOPPING',
-  'CONTACT_US', 'CUSTOMER_SUPPORT', 'SURVEY', 'OTHER',
 ] as const;
 const QR_IMAGE_FORMATS = ['PNG', 'SVG'] as const;
 
@@ -288,19 +287,68 @@ export function handleCommerceSettings(ctx: RequestContext, pathParams: Record<s
   return { status: 200, body: { success: true } };
 }
 
+export function handleCreatePhoneNumber(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
+  const wabaId = pathParams.wabaId ?? '';
+  const waba = ctx.store.getObject(wabaId);
+  if (!waba || waba.type !== TYPE_WABA) throw unknownObject(wabaId);
+  const isJson = (ctx.req.headers['content-type'] ?? '').toLowerCase().includes('application/json');
+  validateByRules(ctx.req.params, '', PHONE_CREATE_RULES, { isJson });
+  const rawPhone = String(ctx.req.params.phone_number).trim();
+  const cc = typeof ctx.req.params.cc === 'string' || typeof ctx.req.params.cc === 'number'
+    ? String(ctx.req.params.cc).trim()
+    : '';
+  const display = cc ? `+${cc} ${rawPhone}` : rawPhone;
+  const id = ctx.ids.nextId();
+  const now = ctx.clock.nowMs();
+  const verifiedName = typeof ctx.req.params.verified_name === 'string' ? ctx.req.params.verified_name.trim() : display;
+  ctx.store.putObject({
+    id,
+    type: TYPE_PHONE,
+    fields: {
+      id,
+      display_phone_number: display,
+      verified_name: verifiedName,
+      code_verification_status: 'NOT_VERIFIED',
+      quality_rating: 'UNKNOWN',
+      platform_type: 'CLOUD_API',
+      status: 'PENDING',
+    },
+    created: now,
+    updated: now,
+    deleted: false,
+  });
+  ctx.store.connect(wabaId, 'phone_numbers', id);
+  return { status: 200, body: { id } };
+}
+
 export function handleConversationalAutomation(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
-  const commands = Array.isArray(ctx.req.params.commands) ? (ctx.req.params.commands as Array<Record<string, unknown>>) : [];
+  const isJson = (ctx.req.headers['content-type'] ?? '').toLowerCase().includes('application/json');
+  validateByRules(ctx.req.params, '', AUTOMATION_ROOT_RULES, { isJson });
+  const prompts = Array.isArray(ctx.req.params.prompts) ? ctx.req.params.prompts : [];
+  for (let i = 0; i < prompts.length; i += 1) {
+    if (typeof prompts[i] !== 'string') {
+      throw waExactError(`(#100) Param prompts[${i}] must be a string`);
+    }
+  }
+  const rawCommands = Array.isArray(ctx.req.params.commands) ? ctx.req.params.commands : [];
+  const commands: Array<{ command_name: string; command_description: string }> = [];
   const names = new Set<string>();
-  for (const cmd of commands) {
-    const name = String(cmd.command_name ?? '');
+  for (let i = 0; i < rawCommands.length; i += 1) {
+    const cmd = asRecord(rawCommands[i]);
+    if (!cmd) throw waExactError(`(#100) Param commands[${i}] must be a JSON object`);
+    validateByRules(cmd, `commands.${i}`, AUTOMATION_COMMAND_RULES, { isJson });
+    const name = String(cmd.command_name);
+    const desc = String(cmd.command_description);
     if (!name || names.has(name)) throw waParamError('command_name must be non-empty and unique.');
     names.add(name);
+    commands.push({ command_name: name, command_description: desc });
   }
+  const enableWelcome = ctx.req.params.enable_welcome_message === true || ctx.req.params.enable_welcome_message === 'true';
   updatePhoneFields(ctx, phone, {
     conversational_automation: {
-      enable_welcome_message: Boolean(ctx.req.params.enable_welcome_message),
-      prompts: Array.isArray(ctx.req.params.prompts) ? ctx.req.params.prompts : [],
+      enable_welcome_message: enableWelcome,
+      prompts,
       commands,
     },
   });
@@ -320,6 +368,7 @@ export function handleBlockUsers(ctx: RequestContext, pathParams: Record<string,
     return { status: 200, body: paginate(data, paging) };
   }
   const entries = validateBlockUsersSchema(ctx.req.params);
+  const locale = resolveLocale(ctx.req);
   const ownDigits = normalizeDigits(String(phone.fields.display_phone_number ?? ''));
   const addedOrRemoved: Array<Record<string, unknown>> = [];
   const failed: Array<Record<string, unknown>> = [];
@@ -330,6 +379,15 @@ export function handleBlockUsers(ctx: RequestContext, pathParams: Record<string,
     const userId = typeof entry.user_id === 'string' ? entry.user_id.trim() : '';
     if (!userPhone && !userId) throw waExactError('Each entry must specify "user" or "user_id".');
     if (userPhone && isBsuid(userPhone)) throw waParamError('BSUID must be passed in user_id, not user.');
+    if (userPhone) {
+      const digits = normalizeDigits(userPhone);
+      if (digits.length < 7 || digits.length > 15 || !/^[+\d\s().-]+$/.test(userPhone)) {
+        const msg = locale === 'tr'
+          ? 'Telefon numarası yanlış biçimlendirilmiş: Lütfen şu formatı kullan: +1234567890.'
+          : 'Malformed phone number: Please use the format: +1234567890.';
+        throw waGraphError(131009, msg);
+      }
+    }
     const input = userPhone || userId;
     if (userPhone && normalizeDigits(userPhone) === ownDigits) {
       failed.push({ input, errors: [{ message: 'Self block', code: 131021, error_data: { details: 'Cannot block your own phone number.' } }] });
@@ -409,68 +467,4 @@ export function handleQrCodes(ctx: RequestContext, pathParams: Record<string, st
     ...(fmt ? { format: fmt, qr_image_url: `${ctx.config.publicUrl}/qr/${code}.${fmt.toLowerCase()}` } : {}),
   });
   return { status: 200, body: { code: qr.code, prefilled_message: qr.prefilled_message, deep_link_url: qr.deep_link_url, ...(qr.qr_image_url ? { qr_image_url: qr.qr_image_url } : {}) } };
-}
-
-export function handleWabaFlows(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
-  const wabaId = pathParams.wabaId ?? '';
-  const waba = ctx.store.getObject(wabaId);
-  if (!waba || waba.type !== TYPE_WABA) throw unknownObject(wabaId);
-  if (ctx.req.method === 'GET') {
-    const data = listFlows(ctx, wabaId).map((f) => ({ id: f.id, name: f.name, status: f.status, categories: f.categories, validation_errors: f.validation_errors }));
-    return { status: 200, body: { data } };
-  }
-  const name = typeof ctx.req.params.name === 'string' ? ctx.req.params.name.trim() : '';
-  if (!name) throw missingParameter('name');
-  let rawCats: unknown = ctx.req.params.categories;
-  if (typeof rawCats === 'string' && rawCats.trim().startsWith('[')) {
-    try { rawCats = JSON.parse(rawCats); } catch { /* validated below */ }
-  }
-  if (!Array.isArray(rawCats) || rawCats.length === 0) throw missingParameter('categories');
-  const categories = rawCats.map((entry, idx) => {
-    const cat = String(entry);
-    if (!FLOW_CATEGORIES.includes(cat as (typeof FLOW_CATEGORIES)[number])) {
-      throw invalidEnum(`categories[${idx}]`, cat, FLOW_CATEGORIES);
-    }
-    return cat;
-  });
-  const flowJson = typeof ctx.req.params.flow_json === 'string' ? ctx.req.params.flow_json : undefined;
-  const errors: Array<Record<string, unknown>> = [];
-  if (flowJson) {
-    try { JSON.parse(flowJson); } catch { errors.push({ error: 'INVALID_JSON', error_type: 'FLOW_JSON_ERROR', message: 'flow_json is not valid JSON.' }); }
-  }
-  const shouldPublish = ctx.req.params.publish === true && flowJson && errors.length === 0;
-  const flow: WaFlowRecord = saveFlow(ctx, {
-    id: ctx.ids.nextId(),
-    waba_id: wabaId,
-    name,
-    categories,
-    status: shouldPublish ? 'PUBLISHED' : 'DRAFT',
-    validation_errors: errors,
-    ...(flowJson ? { flow_json: flowJson } : {}),
-    ...(typeof ctx.req.params.endpoint_uri === 'string' ? { endpoint_uri: ctx.req.params.endpoint_uri } : {}),
-  });
-  return { status: 200, body: { id: flow.id, success: true, validation_errors: flow.validation_errors } };
-}
-
-export function handleFlowAction(ctx: RequestContext, pathParams: Record<string, string>, action: 'assets' | 'publish' | 'deprecate'): OutgoingResponse {
-  const flow = getFlow(ctx, pathParams.flowId ?? '');
-  if (!flow) throw unknownObject(pathParams.flowId ?? '');
-  if (action === 'assets') {
-    if (ctx.req.method === 'GET') {
-      return { status: 200, body: { data: flow.flow_json ? [{ name: 'flow.json', asset_type: 'FLOW_JSON', download_url: `${ctx.config.httpPublicUrl}/${flow.id}/assets` }] : [] } };
-    }
-    const file = ctx.req.files[0];
-    const jsonText = file ? file.data.toString('utf8') : (typeof ctx.req.params.file === 'string' ? ctx.req.params.file : '');
-    const errors: Array<Record<string, unknown>> = [];
-    try { JSON.parse(jsonText); } catch { errors.push({ error: 'INVALID_JSON', error_type: 'FLOW_JSON_ERROR', message: 'Invalid flow JSON file.' }); }
-    saveFlow(ctx, { ...flow, flow_json: jsonText, validation_errors: errors });
-    return { status: 200, body: { success: true, validation_errors: errors } };
-  }
-  if (action === 'publish') {
-    if (flow.validation_errors.length > 0) throw waParamError('Cannot publish flow with validation errors.');
-    saveFlow(ctx, { ...flow, status: 'PUBLISHED' });
-    return { status: 200, body: { success: true } };
-  }
-  saveFlow(ctx, { ...flow, status: 'DEPRECATED' });
-  return { status: 200, body: { success: true } };
 }

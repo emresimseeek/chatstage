@@ -21,6 +21,7 @@ export interface LibraryTemplateDef {
   topic: string;
   usecase: string;
   industry: string[];
+  header?: string;
   body: string;
   body_params: string[];
   body_param_types: string[];
@@ -36,10 +37,11 @@ export const TEMPLATE_LIBRARY: readonly LibraryTemplateDef[] = [
     topic: 'ORDER_MANAGEMENT',
     usecase: 'ORDER_CONFIRMATION',
     industry: ['E_COMMERCE'],
+    header: 'Order confirmation',
     body: 'Thank you for your order {{1}}. Your total is {{2}}.',
     body_params: ['#10042', 'USD $49.90'],
     body_param_types: ['TEXT', 'AMOUNT'],
-    buttons: [],
+    buttons: [{ type: 'URL', text: 'View order', url: 'https://www.example.com/' }],
   },
   {
     id: 'lib_delivery_fail_01',
@@ -171,7 +173,9 @@ export function resolveAndRenderTemplate(
   tplReq: Record<string, unknown>,
   sentToBsuid: boolean,
 ): { template: WaTemplateRecord; rendered: WaRenderedTemplate; linkedHeader?: LinkedHeaderMedia } {
-  const name = typeof tplReq.name === 'string' ? tplReq.name.trim() : '';
+  const name = typeof tplReq.name === 'string'
+    ? tplReq.name.trim()
+    : (typeof tplReq.name === 'number' && Number.isFinite(tplReq.name) ? String(tplReq.name) : '');
   const langObj = tplReq.language as Record<string, unknown> | undefined;
   const language = typeof langObj?.code === 'string' ? langObj.code.trim() : '';
   if (!name || !language) throw waParamError('template.name and template.language.code are required.');

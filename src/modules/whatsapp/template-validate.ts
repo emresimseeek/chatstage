@@ -3,100 +3,56 @@
 // docs: business-messaging/whatsapp/templates/supported-languages.md
 import type { ErrorLocale } from '../../core/errors.ts';
 import { waExactError, waParamError, waUserError } from './errors.ts';
+import {
+  AUTH_COMPONENT_ALLOWED_KEYS,
+  isValidHttpUri,
+  TEMPLATE_COMPONENT_LIMITS,
+  VALID_PARAMETER_FORMAT_LIST,
+  VALID_PARAMETER_FORMATS,
+} from './schema-tables.ts';
+import {
+  BUTTON_REQUIRED_FIELDS,
+  MEDIA_HEADER_FORMATS,
+  SUPPORTED_TEMPLATE_LANGUAGES,
+  templateLanguageLabel,
+  VALID_BUTTON_TYPE_LIST,
+  VALID_BUTTON_TYPES,
+  VALID_CATEGORIES,
+  VALID_CATEGORY_LIST,
+  VALID_COMPONENT_TYPE_LIST,
+  VALID_COMPONENT_TYPES,
+  VALID_FILTER_CATEGORIES,
+  VALID_FILTER_CATEGORY_LIST,
+  VALID_HEADER_FORMAT_LIST,
+  VALID_HEADER_FORMATS,
+} from './template-constants.ts';
 import type { WaTemplateComponent } from './types.ts';
 
-export const VALID_CATEGORY_LIST = ['UTILITY', 'MARKETING', 'AUTHENTICATION'] as const;
-export const VALID_CATEGORIES = new Set<string>(VALID_CATEGORY_LIST);
-
-// Full historical + current category filter enum observed on GET /{waba}/message_templates (December 2026).
-export const VALID_FILTER_CATEGORY_LIST = [
-  'ACCOUNT_UPDATE', 'PAYMENT_UPDATE', 'PERSONAL_FINANCE_UPDATE', 'SHIPPING_UPDATE',
-  'RESERVATION_UPDATE', 'ISSUE_RESOLUTION', 'APPOINTMENT_UPDATE', 'TRANSPORTATION_UPDATE',
-  'TICKET_UPDATE', 'ALERT_UPDATE', 'AUTO_REPLY', 'TRANSACTIONAL', 'OTP', 'UTILITY',
-  'MARKETING', 'AUTHENTICATION', 'FREE_SERVICE',
-] as const;
-export const VALID_FILTER_CATEGORIES = new Set<string>(VALID_FILTER_CATEGORY_LIST);
-
-// Exact orders observed on the real API (December 2026).
-const VALID_COMPONENT_TYPE_LIST = [
-  'GREETING', 'HEADER', 'BODY', 'FOOTER', 'BUTTONS', 'CAROUSEL', 'ALBUM',
-  'LIMITED_TIME_OFFER', 'CALL_PERMISSION_REQUEST', 'TAP_TARGET_CONFIGURATION', 'ATTACHMENT',
-] as const;
-const VALID_COMPONENT_TYPES = new Set<string>(VALID_COMPONENT_TYPE_LIST);
-
-const VALID_HEADER_FORMAT_LIST = ['TEXT', 'IMAGE', 'DOCUMENT', 'VIDEO', 'LOCATION', 'GIF', 'COLLECTION'] as const;
-const VALID_HEADER_FORMATS = new Set<string>(VALID_HEADER_FORMAT_LIST);
-
-const VALID_BUTTON_TYPE_LIST = [
-  'QUICK_REPLY', 'URL', 'PHONE_NUMBER', 'OTP', 'MPM', 'CATALOG', 'FLOW',
-  'VOICE_CALL', 'VIDEO_CALL', 'POSTBACK', 'BOOKING_STATUS', 'PAYMENT_REQUEST',
-  'REQUEST_CONTACT_INFO',
-] as const;
-const VALID_BUTTON_TYPES = new Set<string>(VALID_BUTTON_TYPE_LIST);
-
-// docs: business-messaging/whatsapp/templates/supported-languages.md
-export const SUPPORTED_TEMPLATE_LANGUAGES = new Set<string>([
-  'af', 'sq', 'ar', 'ar_EG', 'ar_AE', 'ar_LB', 'ar_MA', 'ar_QA', 'az', 'be_BY', 'bn', 'bn_IN',
-  'bg', 'ca', 'zh_CN', 'zh_HK', 'zh_TW', 'hr', 'cs', 'da', 'prs_AF', 'nl', 'nl_BE',
-  'en', 'en_GB', 'en_US', 'en_AE', 'en_AU', 'en_CA', 'en_GH', 'en_IE', 'en_IN', 'en_JM',
-  'en_MY', 'en_NZ', 'en_QA', 'en_SG', 'en_UG', 'en_ZA', 'et', 'fil', 'fi', 'fr', 'fr_BE',
-  'fr_CA', 'fr_CH', 'fr_CI', 'fr_MA', 'ka', 'de', 'de_AT', 'de_CH', 'el', 'gu', 'ha', 'he',
-  'hi', 'hu', 'id', 'ga', 'it', 'ja', 'kn', 'kk', 'rw_RW', 'ko', 'ky_KG', 'lo', 'lv', 'lt',
-  'mk', 'ms', 'ml', 'mr', 'nb', 'ps_AF', 'fa', 'pl', 'pt_BR', 'pt_PT', 'pa', 'ro', 'ru',
-  'sr', 'si_LK', 'sk', 'sl', 'es', 'es_AR', 'es_CL', 'es_CO', 'es_CR', 'es_DO', 'es_EC',
-  'es_HN', 'es_MX', 'es_PA', 'es_PE', 'es_ES', 'es_UY', 'sw', 'sv', 'ta', 'te', 'th', 'tr',
-  'uk', 'ur', 'uz', 'vi', 'zu',
-]);
+export {
+  SUPPORTED_TEMPLATE_LANGUAGES,
+  templateLanguageLabel,
+  VALID_CATEGORIES,
+  VALID_CATEGORY_LIST,
+  VALID_FILTER_CATEGORIES,
+  VALID_FILTER_CATEGORY_LIST,
+};
 
 const VALID_NAME_RE = /^[a-z0-9_]+$/;
 const VAR_RE = /\{\{[^{}]+\}\}/g;
-const MEDIA_HEADER_FORMATS = new Set(['IMAGE', 'VIDEO', 'DOCUMENT', 'GIF']);
-const BUTTON_REQUIRED_FIELDS: Record<string, readonly string[]> = {
-  URL: ['text', 'url'],
-  PHONE_NUMBER: ['text', 'phone_number'],
-  QUICK_REPLY: ['text'],
-  COPY_CODE: ['example'],
-  FLOW: ['text'],
-  CATALOG: ['text'],
-  MPM: ['text'],
-  VOICE_CALL: ['text'],
-  VIDEO_CALL: ['text'],
-};
-
-export function templateLanguageLabel(code: string): string {
-  try {
-    const label = new Intl.DisplayNames(['en'], { type: 'language' }).of(code.replace('_', '-'));
-    if (label) return label;
-  } catch {
-    // Fall back to raw code.
-  }
-  return code;
-}
 
 function charLimitError(label: string, max: number, locale: ErrorLocale): never {
   const fmt = new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-US').format(max);
   throw waUserError({
-    subcode: 2388040,
-    locale,
-    userTitle: {
-      en: 'Character Limit Exceeded',
-      tr: 'Karakter Sınırı Aşıldı',
-    },
-    userMsg: {
-      en: `${label} field can have at most ${fmt} characters.`,
-      tr: `${label} alanında en fazla ${fmt} karakter olabilir.`,
-    },
+    subcode: 2388040, locale,
+    userTitle: { en: 'Character Limit Exceeded', tr: 'Karakter Sınırı Aşıldı' },
+    userMsg: { en: `${label} field can have at most ${fmt} characters.`, tr: `${label} alanında en fazla ${fmt} karakter olabilir.` },
   });
 }
 
 function missingHeaderExampleError(fmt: string, locale: ErrorLocale): never {
   throw waUserError({
-    subcode: 2388273,
-    locale,
-    userTitle: {
-      en: 'Missing Sample Parameter for Header Type',
-      tr: 'Başlık Türü için Örnek Parametre Eksik',
-    },
+    subcode: 2388273, locale,
+    userTitle: { en: 'Missing Sample Parameter for Header Type', tr: 'Başlık Türü için Örnek Parametre Eksik' },
     userMsg: {
       en: `Templates with ${fmt} header type require a sample, but none was provided. Please update the header type or provide a valid sample parameter.`,
       tr: `${fmt} başlık türüne sahip şablonlar için bir örnek gerekiyor, ancak sağlanmadı. Lütfen başlık türünü güncelleyin veya geçerli bir örnek parametresi sağlayın.`,
@@ -107,16 +63,9 @@ function missingHeaderExampleError(fmt: string, locale: ErrorLocale): never {
 function missingButtonFieldsError(index: number, missing: readonly string[], locale: ErrorLocale): never {
   const list = missing.join(', ');
   throw waUserError({
-    subcode: 2388050,
-    locale,
-    userTitle: {
-      en: 'Message template is missing some fields',
-      tr: 'Mesaj şablonunda bazı alanlar eksik',
-    },
-    userMsg: {
-      en: `Button at index ${index} is missing expected fields (${list})`,
-      tr: `${index} dizinindeki düğmede beklenen alanlar (${list}) eksik`,
-    },
+    subcode: 2388050, locale,
+    userTitle: { en: 'Message template is missing some fields', tr: 'Mesaj şablonunda bazı alanlar eksik' },
+    userMsg: { en: `Button at index ${index} is missing expected fields (${list})`, tr: `${index} dizinindeki düğmede beklenen alanlar (${list}) eksik` },
   });
 }
 
@@ -160,7 +109,8 @@ function checkBodyVariables(text: string, category: string, locale: ErrorLocale)
 }
 
 function checkBodyFormatting(text: string, locale: ErrorLocale): void {
-  if (text.includes('{{}}') || /\n{3,}/.test(text)) {
+  // Real API accepts consecutive newlines at creation (observed December 2026); reject empty {{}} only.
+  if (text.includes('{{}}')) {
     throw waUserError({
       subcode: 2388072,
       locale,
@@ -174,6 +124,64 @@ function checkBodyFormatting(text: string, locale: ErrorLocale): void {
       },
     });
   }
+}
+
+function checkComponentVarLimit(type: string, text: string, locale: ErrorLocale): void {
+  const limit = TEMPLATE_COMPONENT_LIMITS[type];
+  if (!limit || limit.maxVars === undefined) return;
+  const count = (text.match(VAR_RE) ?? []).length;
+  if (count <= limit.maxVars) return;
+  throw waUserError({
+    subcode: 2388029,
+    locale,
+    userTitle: {
+      en: 'Variable Limit Exceeded',
+      tr: 'Çeşit Sayısı Aşıldı',
+    },
+    userMsg: {
+      en: `${limit.label} field can contain at most ${limit.maxVars} variable(s).`,
+      tr: `${limit.label} alanı en fazla ${limit.maxVars} değişken içerebilir.`,
+    },
+  });
+}
+
+function checkAuthComponentKeys(comp: WaTemplateComponent, type: string, locale: ErrorLocale): void {
+  const allowed = AUTH_COMPONENT_ALLOWED_KEYS[type];
+  if (!allowed) return;
+  const unexpected = Object.keys(comp).filter((k) => !allowed.has(k));
+  if (unexpected.length === 0) return;
+  const list = unexpected.join(', ');
+  throw waUserError({
+    subcode: 2388042,
+    locale,
+    userTitle: {
+      en: "Message template 'components' parameter contains unexpected fields",
+      tr: "Mesaj şablonu 'components' parametresi beklenmeyen alanlar içeriyor",
+    },
+    userMsg: {
+      en: `Component type ${type} has unexpected field(s) (${list})`,
+      tr: `${type} bileşen türünde beklenmeyen alan veya alanlar (${list}) var`,
+    },
+  });
+}
+
+function checkAuthOtpButtons(components: readonly WaTemplateComponent[], locale: ErrorLocale): void {
+  const btnsComp = components.find((c) => String(c.type ?? '').toUpperCase() === 'BUTTONS');
+  const buttons = Array.isArray(btnsComp?.buttons) ? btnsComp.buttons : [];
+  const valid = buttons.length === 1 && String(buttons[0]?.type ?? '').toUpperCase() === 'OTP';
+  if (valid) return;
+  throw waUserError({
+    subcode: 2388148,
+    locale,
+    userTitle: {
+      en: 'Unsupported message template button configuration',
+      tr: 'Desteklenmeyen mesaj şablonu düğmesi yapılandırması',
+    },
+    userMsg: {
+      en: 'Message templates in the AUTHENTICATION category must have one button, which must be of type OTP. Other button types, creating a template without a button, or creating a template with multiple buttons are not supported in this category.',
+      tr: 'AUTHENTICATION kategorisindeki mesaj şablonlarında, OTP türünde olması gereken bir düğme bulunmalıdır. Diğer düğme türleri, düğmesiz bir şablon oluşturma veya birden fazla düğmeli şablon oluşturma bu kategoride desteklenmez.',
+    },
+  });
 }
 
 function validateHeaderComponent(comp: WaTemplateComponent, i: number, locale: ErrorLocale): void {
@@ -190,7 +198,8 @@ function validateHeaderComponent(comp: WaTemplateComponent, i: number, locale: E
     if (typeof comp.text !== 'string' || comp.text.length === 0) {
       missingComponentFieldsError('HEADER', ['text'], locale);
     }
-    if (comp.text.length > 60) charLimitError('Header', 60, locale);
+    if (comp.text.length > (TEMPLATE_COMPONENT_LIMITS.HEADER!.maxChars ?? 60)) charLimitError('Header', 60, locale);
+    checkComponentVarLimit('HEADER', comp.text, locale);
   } else if (MEDIA_HEADER_FORMATS.has(fmt) && !hasHeaderMediaExample(comp.example)) {
     missingHeaderExampleError(fmt, locale);
   }
@@ -219,6 +228,9 @@ function validateButtonsComponent(comp: WaTemplateComponent, i: number, locale: 
         return val === undefined || val === null || (typeof val === 'string' && val.trim().length === 0);
       });
       if (missing.length > 0) missingButtonFieldsError(j, missing, locale);
+    }
+    if (bType === 'URL' && !isValidHttpUri(btn.url)) {
+      throw waExactError(`(#100) Param components[${i}]['buttons'][${j}]['url'] is not a valid URI.`);
     }
   }
 }
@@ -324,23 +336,38 @@ function validateComponentPreChecks(components: unknown, category: string, local
       });
     }
     seenTypes.add(rawType);
+    if (category === 'AUTHENTICATION') {
+      checkAuthComponentKeys(comp, rawType, locale);
+    }
     if (rawType === 'HEADER') {
       validateHeaderComponent(comp, i, locale);
     } else if (rawType === 'BODY') {
-      if (typeof comp.text !== 'string' || comp.text.length === 0) {
-        missingComponentFieldsError('BODY', ['text'], locale);
+      if (category !== 'AUTHENTICATION') {
+        if (typeof comp.text !== 'string' || comp.text.length === 0) {
+          missingComponentFieldsError('BODY', ['text'], locale);
+        }
+        if (comp.text.length > (TEMPLATE_COMPONENT_LIMITS.BODY!.maxChars ?? 1024)) {
+          charLimitError('Body (or Content)', 1024, locale);
+        }
+        checkBodyFormatting(comp.text, locale);
+        checkBodyVariables(comp.text, category, locale);
       }
-      if (comp.text.length > 1024) charLimitError('Body (or Content)', 1024, locale);
-      checkBodyFormatting(comp.text, locale);
-      checkBodyVariables(comp.text, category, locale);
     } else if (rawType === 'FOOTER') {
-      if (typeof comp.text !== 'string' || comp.text.length === 0) {
-        missingComponentFieldsError('FOOTER', ['text'], locale);
+      if (category !== 'AUTHENTICATION') {
+        if (typeof comp.text !== 'string' || comp.text.length === 0) {
+          missingComponentFieldsError('FOOTER', ['text'], locale);
+        }
+        if (comp.text.length > (TEMPLATE_COMPONENT_LIMITS.FOOTER!.maxChars ?? 60)) {
+          charLimitError('Footer', 60, locale);
+        }
+        checkComponentVarLimit('FOOTER', comp.text, locale);
       }
-      if (comp.text.length > 60) charLimitError('Footer', 60, locale);
     } else if (rawType === 'BUTTONS') {
       validateButtonsComponent(comp, i, locale);
     }
+  }
+  if (components.length > 0 && category === 'AUTHENTICATION') {
+    checkAuthOtpButtons(components as WaTemplateComponent[], locale);
   }
   if (components.length > 0 && category !== 'AUTHENTICATION' && !seenTypes.has('BODY')) {
     throw waUserError({
@@ -411,6 +438,14 @@ export function validateTemplateCreateParams(
   }
   if (!VALID_CATEGORIES.has(category)) {
     throw waExactError(`(#100) Param category must be one of {${VALID_CATEGORY_LIST.join(', ')}} - got "${rawCategory}".`);
+  }
+  if (params.parameter_format !== undefined && params.parameter_format !== null && params.parameter_format !== '') {
+    const rawFormat = String(params.parameter_format);
+    if (!VALID_PARAMETER_FORMATS.has(rawFormat)) {
+      throw waExactError(
+        `(#100) Param parameter_format must be one of {${VALID_PARAMETER_FORMAT_LIST.join(', ')}} - got "${rawFormat}".`,
+      );
+    }
   }
   if (params.components !== undefined && params.components !== null) {
     validateComponentPreChecks(params.components, category, locale);

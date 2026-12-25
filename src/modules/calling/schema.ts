@@ -83,7 +83,7 @@ function validateCallSessionAndFeatures(params: Record<string, unknown>): void {
   for (const [paramName, allowed] of Object.entries(CALL_NESTED_ALLOWED_KEYS)) {
     if (params[paramName] === undefined || params[paramName] === null) continue;
     const val = asRecord(params[paramName]);
-    if (!val) throw callSchemaError(formatType(paramName, 'object'));
+    if (!val) throw callSchemaError(formatType(paramName, '[object, null]'));
     checkAllowedKeys(val, paramName, allowed);
   }
   const session = asRecord(params.session);
@@ -126,7 +126,7 @@ export function validateCallRequestBody(params: Record<string, unknown>): string
   if (!Object.hasOwn(params, 'action') || params.action === undefined) {
     throw callSchemaError(formatRequired(rootTarget, 'action'));
   }
-  if (params.action !== null && typeof params.action !== 'string') {
+  if (typeof params.action === 'object' && params.action !== null) {
     throw callSchemaError(formatType('action', 'string'));
   }
   if (!CALL_ACTIONS.includes(params.action as string | null)) {
@@ -136,7 +136,7 @@ export function validateCallRequestBody(params: Record<string, unknown>): string
     throw callSchemaError(formatRequired(rootTarget, 'action'));
   }
   validateCallSessionAndFeatures(params);
-  return params.action;
+  return String(params.action);
 }
 
 function validateCallHoursSchema(raw: unknown): void {

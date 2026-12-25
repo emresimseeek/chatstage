@@ -3,14 +3,16 @@
 // docs: business-messaging/whatsapp/templates/components.md
 // docs: business-messaging/whatsapp/templates/template-library.md
 // docs: business-messaging/whatsapp/reference/whatsapp-business-account/message-template-api.md
-import { invalidParameter, missingParameter, missingPermission, resolveLocale, unknownObject } from '../../core/errors.ts';
+import { internalError, invalidParameter, missingParameter, missingPermission, resolveLocale, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
-import { paginate, parsePagingParams } from '../../core/paging.ts';
+import { decodeCursor, paginate, parsePagingParams } from '../../core/paging.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waExactError, waParamError, waUserError } from './errors.ts';
+import { VALID_QUALITY_SCORE_LIST, VALID_QUALITY_SCORES } from './schema-tables.ts';
 import {
   templateLanguageLabel,
   VALID_CATEGORIES,
+  VALID_CATEGORY_LIST,
   VALID_FILTER_CATEGORIES,
   VALID_FILTER_CATEGORY_LIST,
   validateTemplateComponents,
@@ -46,7 +48,7 @@ const VALID_STATUS_LIST = [
   'ARCHIVED',
 ] as const;
 const VALID_STATUSES = new Set<string>(VALID_STATUS_LIST);
-const DEFAULT_TEMPLATE_FIELDS = [
+export const DEFAULT_TEMPLATE_FIELDS = [
   'id',
   'name',
   'language',
@@ -80,14 +82,25 @@ function parseFilterArray(raw: string | null): string[] {
   return trimmed.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
 }
 
-export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | null): Record<string, unknown> {
+function projectListComponents(components: readonly WaTemplateComponent[]): WaTemplateComponent[] {
+  return components.map((comp) => {
+    if (String(comp.type ?? '').toUpperCase() === 'HEADER' && String(comp.format ?? '').toUpperCase() === 'TEXT' && Object.hasOwn(comp, 'text')) {
+      const copy: WaTemplateComponent = { ...comp };
+      delete copy.text;
+      return copy;
+    }
+    return comp;
+  });
+}
+
+export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | null, forList = false): Record<string, unknown> {
   const full: Record<string, unknown> = {
     id: tpl.id,
     name: tpl.name,
     language: tpl.language,
     category: tpl.category,
     parameter_format: tpl.parameter_format,
-    components: tpl.components,
+    components: forList ? projectListComponents(tpl.components) : tpl.components,
     status: tpl.status,
     disable_ios_autofill: tpl.disable_ios_autofill ?? false,
     is_primary_device_delivery_only: tpl.is_primary_device_delivery_only ?? false,
@@ -122,6 +135,7 @@ export function handleListTemplates(
   const langFilter = ctx.req.query.get('language');
   const statusFilters = parseFilterArray(ctx.req.query.get('status'));
   const categoryFilters = parseFilterArray(ctx.req.query.get('category'));
+  const qualityFilters = parseFilterArray(ctx.req.query.get('quality_score'));
   const contentFilter = ctx.req.query.get('content')?.toLowerCase();
   const search = ctx.req.query.get('name_or_content')?.toLowerCase();
 
@@ -137,11 +151,18 @@ export function handleListTemplates(
       throw waExactError(`(#100) Param category[${i}] must be one of {${VALID_FILTER_CATEGORY_LIST.join(', ')}} - got "${cat}".`);
     }
   }
+  for (let i = 0; i < qualityFilters.length; i += 1) {
+    const qs = qualityFilters[i]!;
+    if (!VALID_QUALITY_SCORES.has(qs)) {
+      throw waExactError(`(#100) Param quality_score[${i}] must be one of {${VALID_QUALITY_SCORE_LIST.join(', ')}} - got "${qs}".`);
+    }
+  }
 
   if (nameFilter) items = items.filter((t) => t.name === nameFilter);
   if (langFilter) items = items.filter((t) => t.language === langFilter);
   if (statusFilters.length > 0) items = items.filter((t) => statusFilters.includes(t.status.toUpperCase()));
   if (categoryFilters.length > 0) items = items.filter((t) => categoryFilters.includes(t.category.toUpperCase()));
+  if (qualityFilters.length > 0) items = items.filter((t) => qualityFilters.includes(t.quality_score.score.toUpperCase()));
   if (contentFilter) {
     items = items.filter((t) =>
       t.components.some((c) => {
@@ -157,8 +178,12 @@ export function handleListTemplates(
     });
   }
   const fieldsParam = ctx.req.query.get('fields');
-  const serialized = items.map((t) => serializeTemplate(t, fieldsParam));
   const paging = parsePagingParams(ctx.req.query, ctx.req.params);
+  // Real API returns 500 code 1 on invalid `before` cursor (observed December 2026); `after` falls back to start.
+  if (paging.before && decodeCursor(paging.before) === null) {
+    throw internalError();
+  }
+  const serialized = items.map((t) => serializeTemplate(t, fieldsParam, true));
   const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
   return { status: 200, body: paginate(serialized, paging, baseUrl, ctx.req.query) };
 }
@@ -285,28 +310,50 @@ export async function handleDeleteTemplates(
 export async function handleEditTemplate(ctx: RequestContext, templateId: string): Promise<OutgoingResponse> {
   const tpl = getTemplate(ctx, templateId);
   if (!tpl) throw unknownObject(templateId);
-  if (!['APPROVED', 'REJECTED', 'PAUSED'].includes(tpl.status)) {
-    throw waParamError(`Template in status '${tpl.status}' cannot be edited.`);
+  const locale = resolveLocale(ctx.req);
+  const hasComponents = ctx.req.params.components !== undefined && ctx.req.params.components !== null;
+  const hasCategory = ctx.req.params.category !== undefined && ctx.req.params.category !== null && ctx.req.params.category !== '';
+  const hasTtl = ctx.req.params.message_send_ttl_seconds !== undefined && ctx.req.params.message_send_ttl_seconds !== null;
+  // Parameter checks run before the 24-hour edit limit (observed on real API, December 2026).
+  if (!hasComponents && !hasCategory && !hasTtl) {
+    throw waUserError({
+      subcode: 3835015,
+      locale,
+      userTitle: {
+        en: 'Missing components, category or time-to-live field in message edit',
+        tr: 'Mesaj düzenlemesinde eksik bileşenler, kategori veya yaşam süresi alanı',
+      },
+      userMsg: {
+        en: 'When editing a message template, components, category, or time-to-live cannot all be empty. Please provide a new value for one of them when editing the message template.',
+        tr: 'Bir mesaj şablonu, bileşen, kategori veya yaşam süresi alanı düzenlenirken tümü boş bırakılamaz. Mesaj şablonunu düzenlerken lütfen bunlardan biri için yeni bir değer sağlayın.',
+      },
+    });
   }
-  const now = ctx.clock.nowMs();
   const next = { ...tpl };
-  if (typeof ctx.req.params.category === 'string') {
-    const newCat = ctx.req.params.category.toUpperCase();
-    if (!VALID_CATEGORIES.has(newCat)) throw waParamError(`Invalid category '${newCat}'.`);
-    if (tpl.status === 'APPROVED' && newCat !== tpl.category) {
-      throw waParamError('Cannot edit the category of an approved template.');
+  if (hasCategory) {
+    const rawCat = String(ctx.req.params.category);
+    const newCat = rawCat.toUpperCase();
+    if (!VALID_CATEGORIES.has(newCat)) {
+      throw waExactError(`(#100) Param category must be one of {${VALID_CATEGORY_LIST.join(', ')}} - got "${rawCat}".`);
     }
     next.category = newCat;
   }
+  if (hasComponents) {
+    next.components = validateTemplateComponents(ctx.req.params.components, next.category, locale);
+  }
+  if (!['APPROVED', 'REJECTED', 'PAUSED'].includes(tpl.status)) {
+    throw waParamError(`Template in status '${tpl.status}' cannot be edited.`);
+  }
+  if (hasCategory && tpl.status === 'APPROVED' && next.category !== tpl.category) {
+    throw waParamError('Cannot edit the category of an approved template.');
+  }
+  const now = ctx.clock.nowMs();
   if (tpl.status === 'APPROVED') {
     const last24h = tpl.edit_timestamps.filter((t) => now - t < DAY_MS);
     const last30d = tpl.edit_timestamps.filter((t) => now - t < 30 * DAY_MS);
     if (last24h.length >= 1) throw waParamError('Approved template can only be edited once per 24 hours.');
     if (last30d.length >= 10) throw waParamError('Approved template can only be edited 10 times per 30 days.');
     next.edit_timestamps = [...last30d, now];
-  }
-  if (ctx.req.params.components !== undefined) {
-    next.components = validateTemplateComponents(ctx.req.params.components, next.category, resolveLocale(ctx.req));
   }
   if (typeof ctx.req.params.message_send_ttl_seconds === 'number') {
     next.message_send_ttl_seconds = ctx.req.params.message_send_ttl_seconds;
@@ -333,7 +380,9 @@ export function handleGetTemplateLibrary(ctx: RequestContext): OutgoingResponse 
   if (search) {
     items = items.filter((t) => t.name.toLowerCase().includes(search) || t.body.toLowerCase().includes(search));
   }
-  return { status: 200, body: { data: items } };
+  const paging = parsePagingParams(ctx.req.query, ctx.req.params);
+  const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
+  return { status: 200, body: paginate(items, paging, baseUrl, ctx.req.query) };
 }
 
 export async function reviewTemplate(
