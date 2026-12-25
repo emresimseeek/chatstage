@@ -82,8 +82,10 @@ spec:
             {{- end }}
             - name: CHATSTAGE_LOG_REQUESTS
               value: {{ ternary "1" "0" .Values.config.logRequests | quote }}
+            {{- if .Values.secrets.password.secretName }}
             - name: CHATSTAGE_PASSWORD_FILE
               value: "/run/secrets/chatstage-password/{{ .Values.secrets.password.key }}"
+            {{- end }}
             {{- if .Values.secrets.controlKey.secretName }}
             - name: CHATSTAGE_CONTROL_KEY_FILE
               value: "/run/secrets/chatstage-control-key/{{ .Values.secrets.controlKey.key }}"
@@ -92,9 +94,10 @@ spec:
             - name: CHATSTAGE_TRUSTED_PROXIES
               value: {{ .Values.config.trustedProxies | quote }}
             {{- end }}
-            {{- if .Values.config.outboundHosts }}
+            {{- $outboundHosts := include "chatstage.outboundHosts" . -}}
+            {{- if $outboundHosts }}
             - name: CHATSTAGE_OUTBOUND_HOSTS
-              value: {{ .Values.config.outboundHosts | quote }}
+              value: {{ $outboundHosts | quote }}
             {{- end }}
             - name: CHATSTAGE_OUTBOUND_TIMEOUT_MS
               value: {{ .Values.config.outboundTimeoutMs | quote }}
@@ -145,9 +148,11 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.secrets.password.secretName }}
             - name: password-secret
               mountPath: /run/secrets/chatstage-password
               readOnly: true
+            {{- end }}
             {{- if .Values.secrets.controlKey.secretName }}
             - name: control-key-secret
               mountPath: /run/secrets/chatstage-control-key
@@ -164,13 +169,15 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        {{- if .Values.secrets.password.secretName }}
         - name: password-secret
           secret:
-            secretName: {{ required "secrets.password.secretName is required" .Values.secrets.password.secretName }}
+            secretName: {{ .Values.secrets.password.secretName }}
             defaultMode: 0440
             items:
               - key: {{ .Values.secrets.password.key }}
                 path: {{ .Values.secrets.password.key }}
+        {{- end }}
         {{- if .Values.secrets.controlKey.secretName }}
         - name: control-key-secret
           secret:

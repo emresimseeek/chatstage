@@ -70,3 +70,22 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- join "," (uniq $names) -}}
 {{- end -}}
+
+{{- define "chatstage.outboundHosts" -}}
+{{- if .Values.config.outboundHosts -}}
+{{- .Values.config.outboundHosts -}}
+{{- else if .Values.application.service -}}
+{{- $svc := .Values.application.service -}}
+{{- $appNs := default .Release.Namespace .Values.application.namespace -}}
+{{- if eq $appNs .Release.Namespace -}}
+{{- printf "%s,%s.%s.svc,%s.%s.svc.cluster.local" $svc $svc $appNs $svc $appNs -}}
+{{- else -}}
+{{- printf "%s.%s.svc,%s.%s.svc.cluster.local" $svc $appNs $svc $appNs -}}
+{{- end -}}
+{{- else if .Values.application.namespace -}}
+{{- $appNs := .Values.application.namespace -}}
+{{- printf "*.%s.svc,*.%s.svc.cluster.local" $appNs $appNs -}}
+{{- else -}}
+{{- printf "*.%s.svc,*.%s.svc.cluster.local" .Release.Namespace .Release.Namespace -}}
+{{- end -}}
+{{- end -}}

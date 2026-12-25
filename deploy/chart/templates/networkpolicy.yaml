@@ -20,6 +20,11 @@ spec:
             matchLabels:
               {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 14 }}
         {{- end }}
+        {{- if and .Values.application.namespace (ne .Values.application.namespace .Release.Namespace) (not (has .Values.application.namespace .Values.networkPolicy.allowFromNamespaces)) }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.application.namespace | quote }}
+        {{- end }}
         {{- range .Values.networkPolicy.allowFromNamespaces }}
         - namespaceSelector:
             matchLabels:
@@ -41,6 +46,25 @@ spec:
     - ports:
         - protocol: TCP
           port: 443
+    {{- if and .Values.application.namespace (ne .Values.application.namespace .Release.Namespace) }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.application.namespace | quote }}
+      {{- if gt (int .Values.application.port) 0 }}
+      ports:
+        - protocol: TCP
+          port: {{ int .Values.application.port }}
+      {{- end }}
+    {{- else }}
+    - to:
+        - podSelector: {}
+      {{- if gt (int .Values.application.port) 0 }}
+      ports:
+        - protocol: TCP
+          port: {{ int .Values.application.port }}
+      {{- end }}
+    {{- end }}
     {{- with .Values.networkPolicy.allowOutbound }}
     {{- range . }}
     - to:

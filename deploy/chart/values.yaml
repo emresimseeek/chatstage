@@ -14,6 +14,14 @@ service:
   port: 4700
   httpsPort: 4743
 
+# Optional target application connected to this simulator.
+# Derives outboundHosts and NetworkPolicy ingress/egress rules automatically.
+# When omitted, an application in the same namespace works out of the box.
+application:
+  namespace: ""
+  service: ""
+  port: 0
+
 config:
   # Leave empty to derive automatically:
   # - ingress.enabled=true:  https://<ingress.host>
@@ -43,9 +51,10 @@ config:
     mediaDays: 30
 
 # Secret references by name and key only. Never place secret values in values.yaml.
+# Leave secretName empty to let chatstage generate strong files (mode 0600) in /data.
 secrets:
   password:
-    secretName: chatstage-auth
+    secretName: ""
     key: password
   controlKey:
     secretName: ""

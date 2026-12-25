@@ -1,0 +1,20 @@
+{{- $name := include "chatstage.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $port := int .Values.service.port -}}
+chatstage is installed in namespace "{{ $ns }}".
+
+Password:
+{{- if .Values.secrets.password.secretName }}
+  kubectl -n {{ $ns }} get secret {{ .Values.secrets.password.secretName }} -o jsonpath='{.data.{{ .Values.secrets.password.key }}}' | base64 -d; echo
+{{- else }}
+  kubectl -n {{ $ns }} exec deploy/{{ $name }} -- cat /data/password
+{{- end }}
+
+Screen:
+  kubectl -n {{ $ns }} port-forward svc/{{ $name }} {{ $port }}:{{ $port }}
+  http://127.0.0.1:{{ $port }}
+
+Application URL: {{ include "chatstage.publicUrl" . }}
+{{- if .Values.config.enableHttps }}
+CA certificate:  http://{{ $name }}.{{ $ns }}.svc:{{ $port }}/ca.pem
+{{- end }}
