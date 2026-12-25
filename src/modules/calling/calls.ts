@@ -3,7 +3,7 @@
 // docs: business-messaging/whatsapp/calling/user-initiated-calls.md
 // docs: business-messaging/whatsapp/calling/business-initiated-calls.md
 // docs: business-messaging/whatsapp/calling/troubleshooting.md
-import { missingParameter, resolveLocale, unknownObject, type ErrorLocale } from '../../core/errors.ts';
+import { authError, missingParameter, resolveLocale, unknownObject, type ErrorLocale } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import {
   checkBusinessCallPermission,
@@ -343,6 +343,9 @@ export async function handleCallsPost(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): Promise<OutgoingResponse> {
+  if (!ctx.token || ctx.token.type === 'app') {
+    throw authError();
+  }
   await tickCallTimeouts(ctx);
   const phoneId = pathParams.phoneId ?? '';
   const phone = getPhoneObject(ctx, phoneId);

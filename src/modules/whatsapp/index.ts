@@ -78,9 +78,9 @@ const whatsappModule: SimModule = {
   name: 'whatsapp',
   routes: [
     // Messages
-    { method: 'POST', pattern: '/:phoneId/messages', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
+    { method: 'POST', pattern: '/:phoneId/messages', public: true, match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
     // Media upload, download and resumable uploads
-    { method: 'POST', pattern: '/:phoneId/media', match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
+    { method: 'POST', pattern: '/:phoneId/media', public: true, match: isPhone, coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
     { method: 'GET', pattern: '/whatsapp_media/download', handler: handleDownloadMedia },
     { method: 'GET', pattern: '/whatsapp_business/attachments', handler: handleDownloadMedia },
     { method: 'POST', pattern: '/:appId/uploads', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', handler: handleStartResumableUpload },

@@ -3,9 +3,9 @@
 // docs: business-messaging/whatsapp/reference/media/media-api.md
 // docs: business-messaging/whatsapp/reference/media/media-download-api.md
 import { createHash } from 'node:crypto';
-import { missingParameter, unknownObject } from '../../core/errors.ts';
+import { authError, missingParameter, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { waGraphError, waParamError } from './errors.ts';
+import { waExactError, waGraphError, waParamError } from './errors.ts';
 import {
   deleteMediaMeta,
   FIVE_MINUTES_MS,
@@ -144,6 +144,9 @@ export function handleUploadMedia(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): OutgoingResponse {
+  if (!ctx.token || ctx.token.type === 'app') {
+    throw authError();
+  }
   const phoneId = pathParams.phoneId ?? '';
   const phone = ctx.store.getObject(phoneId);
   if (!phone || phone.type !== TYPE_PHONE) {
@@ -233,9 +236,15 @@ export function handleStartResumableUpload(
 ): OutgoingResponse {
   const appId = pathParams.appId ?? '';
   if (!ctx.store.getApp(appId)) throw unknownObject(appId);
-  const fileLength = Number.parseInt(String(ctx.req.params.file_length ?? ''), 10);
+  const rawFileLen = ctx.req.params.file_length;
+  const fileLength = typeof rawFileLen === 'number'
+    ? rawFileLen
+    : (typeof rawFileLen === 'string' && /^\d+$/.test(rawFileLen.trim()) ? Number.parseInt(rawFileLen.trim(), 10) : Number.NaN);
   const fileType = typeof ctx.req.params.file_type === 'string' ? ctx.req.params.file_type.trim() : '';
   const fileName = typeof ctx.req.params.file_name === 'string' ? ctx.req.params.file_name.trim() : 'upload.bin';
+  if (!Number.isFinite(fileLength)) {
+    throw waExactError('(#100) Param file_length must be a number');
+  }
   if (!Number.isInteger(fileLength) || fileLength <= 0) {
     throw waParamError('file_length must be a positive integer.');
   }

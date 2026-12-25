@@ -7,8 +7,9 @@ import { invalidParameter, missingParameter, missingPermission, resolveLocale, u
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { waExactError, waParamError } from './errors.ts';
+import { waExactError, waParamError, waUserError } from './errors.ts';
 import {
+  templateLanguageLabel,
   VALID_CATEGORIES,
   VALID_FILTER_CATEGORIES,
   VALID_FILTER_CATEGORY_LIST,
@@ -121,6 +122,7 @@ export function handleListTemplates(
   const langFilter = ctx.req.query.get('language');
   const statusFilters = parseFilterArray(ctx.req.query.get('status'));
   const categoryFilters = parseFilterArray(ctx.req.query.get('category'));
+  const contentFilter = ctx.req.query.get('content')?.toLowerCase();
   const search = ctx.req.query.get('name_or_content')?.toLowerCase();
 
   for (let i = 0; i < statusFilters.length; i += 1) {
@@ -140,6 +142,14 @@ export function handleListTemplates(
   if (langFilter) items = items.filter((t) => t.language === langFilter);
   if (statusFilters.length > 0) items = items.filter((t) => statusFilters.includes(t.status.toUpperCase()));
   if (categoryFilters.length > 0) items = items.filter((t) => categoryFilters.includes(t.category.toUpperCase()));
+  if (contentFilter) {
+    items = items.filter((t) =>
+      t.components.some((c) => {
+        if ((c.text ?? '').toLowerCase().includes(contentFilter)) return true;
+        return Array.isArray(c.buttons) && c.buttons.some((b) => String(b.text ?? '').toLowerCase().includes(contentFilter));
+      }),
+    );
+  }
   if (search) {
     items = items.filter((t) => {
       if (t.name.toLowerCase().includes(search)) return true;
@@ -163,7 +173,19 @@ export async function handleCreateTemplate(
   const { name, language, category, libraryName } = validateTemplateCreateParams(ctx.req.params, locale);
   const existing = listTemplates(ctx, wabaId).find((t) => t.name === name && t.language === language);
   if (existing) {
-    throw waParamError('Content in This Language Already Exists', 100, 2388024);
+    const langName = templateLanguageLabel(language);
+    throw waUserError({
+      subcode: 2388024,
+      locale,
+      userTitle: {
+        en: 'Content in This Language Already Exists',
+        tr: 'Bu Dilde İçerik Zaten Var',
+      },
+      userMsg: {
+        en: `There is already ${langName} content for this template. You can create a new template and try again.`,
+        tr: `Bu şablon için zaten ${langName} içerik var. Yeni bir şablon oluşturup tekrar deneyebilirsiniz.`,
+      },
+    });
   }
   let components: WaTemplateComponent[];
   if (libraryName) {
@@ -284,7 +306,7 @@ export async function handleEditTemplate(ctx: RequestContext, templateId: string
     next.edit_timestamps = [...last30d, now];
   }
   if (ctx.req.params.components !== undefined) {
-    next.components = validateTemplateComponents(ctx.req.params.components);
+    next.components = validateTemplateComponents(ctx.req.params.components, next.category, resolveLocale(ctx.req));
   }
   if (typeof ctx.req.params.message_send_ttl_seconds === 'number') {
     next.message_send_ttl_seconds = ctx.req.params.message_send_ttl_seconds;

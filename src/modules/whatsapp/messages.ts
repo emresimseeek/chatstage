@@ -11,7 +11,7 @@
 // docs: business-messaging/whatsapp/messages/interactive-media-carousel-messages.md
 // docs: business-messaging/whatsapp/messages/location-request-messages.md
 // docs: business-messaging/whatsapp/messages/address-messages.md
-import { resolveLocale, unknownObject } from '../../core/errors.ts';
+import { authError, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waGraphError, waParamError, waRecipientNotAllowedError } from './errors.ts';
 import { validateInteractive } from './interactive.ts';
@@ -361,6 +361,9 @@ async function deliverPostAcceptStatuses(
 }
 
 export async function handleSendMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
+  if (!ctx.token || ctx.token.type === 'app') {
+    throw authError();
+  }
   const phoneId = pathParams.phoneId ?? '';
   const phone = ctx.store.getObject(phoneId);
   if (!phone || phone.type !== TYPE_PHONE) throw unknownObject(phoneId);
@@ -370,7 +373,7 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   const locale = resolveLocale(ctx.req);
   const waba = findWabaForPhone(ctx, phoneId);
   const msgType = typeof ctx.req.params.type === 'string' ? ctx.req.params.type : 'text';
-  validateMessagePayloadSchema(msgType, ctx.req.params, locale);
+  validateMessagePayloadSchema(msgType, ctx.req.params, locale, ctx);
 
   const settings = getSettings(ctx);
   const healthErr = resolveHealthErrorCode(phone, waba, settings);

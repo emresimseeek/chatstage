@@ -50,6 +50,194 @@ export const SUPPORTED_TEMPLATE_LANGUAGES = new Set<string>([
 
 const VALID_NAME_RE = /^[a-z0-9_]+$/;
 const VAR_RE = /\{\{[^{}]+\}\}/g;
+const MEDIA_HEADER_FORMATS = new Set(['IMAGE', 'VIDEO', 'DOCUMENT', 'GIF']);
+const BUTTON_REQUIRED_FIELDS: Record<string, readonly string[]> = {
+  URL: ['text', 'url'],
+  PHONE_NUMBER: ['text', 'phone_number'],
+  QUICK_REPLY: ['text'],
+  COPY_CODE: ['example'],
+  FLOW: ['text'],
+  CATALOG: ['text'],
+  MPM: ['text'],
+  VOICE_CALL: ['text'],
+  VIDEO_CALL: ['text'],
+};
+
+export function templateLanguageLabel(code: string): string {
+  try {
+    const label = new Intl.DisplayNames(['en'], { type: 'language' }).of(code.replace('_', '-'));
+    if (label) return label;
+  } catch {
+    // Fall back to raw code.
+  }
+  return code;
+}
+
+function charLimitError(label: string, max: number, locale: ErrorLocale): never {
+  const fmt = new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-US').format(max);
+  throw waUserError({
+    subcode: 2388040,
+    locale,
+    userTitle: {
+      en: 'Character Limit Exceeded',
+      tr: 'Karakter Sınırı Aşıldı',
+    },
+    userMsg: {
+      en: `${label} field can have at most ${fmt} characters.`,
+      tr: `${label} alanında en fazla ${fmt} karakter olabilir.`,
+    },
+  });
+}
+
+function missingHeaderExampleError(fmt: string, locale: ErrorLocale): never {
+  throw waUserError({
+    subcode: 2388273,
+    locale,
+    userTitle: {
+      en: 'Missing Sample Parameter for Header Type',
+      tr: 'Başlık Türü için Örnek Parametre Eksik',
+    },
+    userMsg: {
+      en: `Templates with ${fmt} header type require a sample, but none was provided. Please update the header type or provide a valid sample parameter.`,
+      tr: `${fmt} başlık türüne sahip şablonlar için bir örnek gerekiyor, ancak sağlanmadı. Lütfen başlık türünü güncelleyin veya geçerli bir örnek parametresi sağlayın.`,
+    },
+  });
+}
+
+function missingButtonFieldsError(index: number, missing: readonly string[], locale: ErrorLocale): never {
+  const list = missing.join(', ');
+  throw waUserError({
+    subcode: 2388050,
+    locale,
+    userTitle: {
+      en: 'Message template is missing some fields',
+      tr: 'Mesaj şablonunda bazı alanlar eksik',
+    },
+    userMsg: {
+      en: `Button at index ${index} is missing expected fields (${list})`,
+      tr: `${index} dizinindeki düğmede beklenen alanlar (${list}) eksik`,
+    },
+  });
+}
+
+function hasHeaderMediaExample(example: unknown): boolean {
+  if (!example || typeof example !== 'object' || Array.isArray(example)) return false;
+  const handles = (example as Record<string, unknown>).header_handle;
+  return Array.isArray(handles) && handles.some((h) => typeof h === 'string' && h.trim().length > 0);
+}
+
+function hasPositionalGap(text: string): boolean {
+  const nums = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number.parseInt(m[1]!, 10));
+  if (nums.length === 0) return false;
+  const unique = [...new Set(nums)].sort((a, b) => a - b);
+  for (let i = 0; i < unique.length; i += 1) {
+    if (unique[i] !== i + 1) return true;
+  }
+  return false;
+}
+
+function checkBodyVariables(text: string, category: string, locale: ErrorLocale): void {
+  if (category === 'AUTHENTICATION') return;
+  const trimmed = text.trim();
+  if (/^\{\{[^{}]+\}\}/.test(trimmed) || /\{\{[^{}]+\}\}$/.test(trimmed)) {
+    throw waUserError({
+      subcode: 2388299,
+      locale,
+      userTitle: {
+        en: 'Parameters Cannot Be at the Start or End',
+        tr: 'Parametreler Başta veya Sonda Kullanılamaz',
+      },
+      userMsg: {
+        en: 'Variables cannot be at the start or end of the template.',
+        tr: 'Değişkenler şablonun başında veya sonunda olamaz.',
+      },
+    });
+  }
+  if (hasPositionalGap(text)) {
+    missingComponentFieldsError('BODY', ['example'], locale);
+  }
+  checkVariableWordRatio(text, category, locale);
+}
+
+function checkBodyFormatting(text: string, locale: ErrorLocale): void {
+  if (text.includes('{{}}') || /\n{3,}/.test(text)) {
+    throw waUserError({
+      subcode: 2388072,
+      locale,
+      userTitle: {
+        en: 'Message Body Format Incorrect',
+        tr: 'Mesaj Gövdesi Formatı Yanlış',
+      },
+      userMsg: {
+        en: 'The body text contains invalid formatting or empty variable brackets.',
+        tr: 'Gövde metni geçersiz biçimlendirme veya boş değişken parantezleri içeriyor.',
+      },
+    });
+  }
+}
+
+function validateHeaderComponent(comp: WaTemplateComponent, i: number, locale: ErrorLocale): void {
+  if (comp.format === undefined || comp.format === null || String(comp.format) === '') {
+    missingComponentFieldsError('HEADER', ['format'], locale);
+  }
+  const fmt = String(comp.format);
+  if (!VALID_HEADER_FORMATS.has(fmt)) {
+    throw waExactError(
+      `(#100) Param components[${i}]['format'] must be one of {${VALID_HEADER_FORMAT_LIST.join(', ')}} - got "${fmt}".`,
+    );
+  }
+  if (fmt === 'TEXT') {
+    if (typeof comp.text !== 'string' || comp.text.length === 0) {
+      missingComponentFieldsError('HEADER', ['text'], locale);
+    }
+    if (comp.text.length > 60) charLimitError('Header', 60, locale);
+  } else if (MEDIA_HEADER_FORMATS.has(fmt) && !hasHeaderMediaExample(comp.example)) {
+    missingHeaderExampleError(fmt, locale);
+  }
+}
+
+function validateButtonsComponent(comp: WaTemplateComponent, i: number, locale: ErrorLocale): void {
+  if (!Array.isArray(comp.buttons) || comp.buttons.length === 0) {
+    missingComponentFieldsError('BUTTONS', ['buttons'], locale);
+  }
+  for (let j = 0; j < comp.buttons.length; j += 1) {
+    const btn = comp.buttons[j];
+    if (!btn || typeof btn !== 'object' || Array.isArray(btn)) {
+      throw waExactError(`(#100) Param components[${i}]['buttons'][${j}] must be a JSON object.`);
+    }
+    const bType = btn.type === undefined || btn.type === null ? '' : String(btn.type);
+    if (!bType) missingComponentFieldsError('BUTTONS', ['type'], locale);
+    if (!VALID_BUTTON_TYPES.has(bType)) {
+      throw waExactError(
+        `(#100) Param components[${i}]['buttons'][${j}]['type'] must be one of {${VALID_BUTTON_TYPE_LIST.join(', ')}} - got "${bType}".`,
+      );
+    }
+    const required = BUTTON_REQUIRED_FIELDS[bType];
+    if (required) {
+      const missing = required.filter((k) => {
+        const val = btn[k];
+        return val === undefined || val === null || (typeof val === 'string' && val.trim().length === 0);
+      });
+      if (missing.length > 0) missingButtonFieldsError(j, missing, locale);
+    }
+  }
+}
+
+function unsupportedLanguageError(locale: ErrorLocale): never {
+  throw waUserError({
+    subcode: 2388049,
+    locale,
+    blameFieldSpecs: [['language']],
+    userTitle: {
+      en: 'Message template language is not supported',
+      tr: 'Mesaj şablonu dili desteklenmiyor',
+    },
+    userMsg: {
+      en: 'Content cannot be added for this language because it is not available for message templates. Please try again with a different language.',
+      tr: 'Bu dil mesaj şablonlarında kullanılamadığından, bu dil için içerik eklenemiyor. Lütfen farklı bir dille tekrar deneyin.',
+    },
+  });
+}
 
 function missingComponentFieldsError(type: string, missing: readonly string[], locale: ErrorLocale): never {
   const list = missing.join(', ');
@@ -107,6 +295,7 @@ function validateComponentPreChecks(components: unknown, category: string, local
   if (!Array.isArray(components)) {
     throw waExactError('(#100) Param components[0] must be a JSON object.');
   }
+  const seenTypes = new Set<string>();
   for (let i = 0; i < components.length; i += 1) {
     const raw = components[i];
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -120,46 +309,52 @@ function validateComponentPreChecks(components: unknown, category: string, local
         `(#100) Param components[${i}]['type'] must be one of {${VALID_COMPONENT_TYPE_LIST.join(', ')}} - got "${rawType}".`,
       );
     }
+    if (seenTypes.has(rawType)) {
+      throw waUserError({
+        subcode: 2388044,
+        locale,
+        userTitle: {
+          en: "Message template 'components' parameter contains duplicate components",
+          tr: "Mesaj şablonunun 'components' parametresi yinelenen bileşenler içeriyor",
+        },
+        userMsg: {
+          en: 'The components field contains multiple sub-objects of the same type',
+          tr: 'bileşen alanı aynı türde birden çok alt nesne içeriyor',
+        },
+      });
+    }
+    seenTypes.add(rawType);
     if (rawType === 'HEADER') {
-      if (comp.format === undefined || comp.format === null || String(comp.format) === '') {
-        missingComponentFieldsError('HEADER', ['format'], locale);
-      }
-      const fmt = String(comp.format);
-      if (!VALID_HEADER_FORMATS.has(fmt)) {
-        throw waExactError(
-          `(#100) Param components[${i}]['format'] must be one of {${VALID_HEADER_FORMAT_LIST.join(', ')}} - got "${fmt}".`,
-        );
-      }
-      if (fmt === 'TEXT' && (typeof comp.text !== 'string' || comp.text.length === 0)) {
-        missingComponentFieldsError('HEADER', ['text'], locale);
-      }
+      validateHeaderComponent(comp, i, locale);
     } else if (rawType === 'BODY') {
       if (typeof comp.text !== 'string' || comp.text.length === 0) {
         missingComponentFieldsError('BODY', ['text'], locale);
       }
-      checkVariableWordRatio(comp.text, category, locale);
+      if (comp.text.length > 1024) charLimitError('Body (or Content)', 1024, locale);
+      checkBodyFormatting(comp.text, locale);
+      checkBodyVariables(comp.text, category, locale);
     } else if (rawType === 'FOOTER') {
       if (typeof comp.text !== 'string' || comp.text.length === 0) {
         missingComponentFieldsError('FOOTER', ['text'], locale);
       }
+      if (comp.text.length > 60) charLimitError('Footer', 60, locale);
     } else if (rawType === 'BUTTONS') {
-      if (!Array.isArray(comp.buttons) || comp.buttons.length === 0) {
-        missingComponentFieldsError('BUTTONS', ['buttons'], locale);
-      }
-      for (let j = 0; j < comp.buttons.length; j += 1) {
-        const btn = comp.buttons[j];
-        if (!btn || typeof btn !== 'object' || Array.isArray(btn)) {
-          throw waExactError(`(#100) Param components[${i}]['buttons'][${j}] must be a JSON object.`);
-        }
-        const bType = btn.type === undefined || btn.type === null ? '' : String(btn.type);
-        if (!bType) missingComponentFieldsError('BUTTONS', ['type'], locale);
-        if (!VALID_BUTTON_TYPES.has(bType)) {
-          throw waExactError(
-            `(#100) Param components[${i}]['buttons'][${j}]['type'] must be one of {${VALID_BUTTON_TYPE_LIST.join(', ')}} - got "${bType}".`,
-          );
-        }
-      }
+      validateButtonsComponent(comp, i, locale);
     }
+  }
+  if (components.length > 0 && category !== 'AUTHENTICATION' && !seenTypes.has('BODY')) {
+    throw waUserError({
+      subcode: 2388045,
+      locale,
+      userTitle: {
+        en: "Message template 'components' parameter is missing expected component",
+        tr: "Mesaj şablonu 'bileşenleri' parametresinde beklenen bileşen eksik",
+      },
+      userMsg: {
+        en: 'Component of type BODY is required',
+        tr: 'BODY türünde bileşen gerekli',
+      },
+    });
   }
 }
 
@@ -176,17 +371,6 @@ export function validateTemplateComponents(components: unknown, category = 'UTIL
   for (const raw of components) {
     const comp = raw as WaTemplateComponent;
     const type = String(comp.type).toUpperCase();
-    if (type === 'HEADER' && String(comp.format ?? 'TEXT').toUpperCase() === 'TEXT') {
-      if (typeof comp.text === 'string' && comp.text.length > 60) {
-        throw waParamError('Header text exceeds 60 characters.');
-      }
-    }
-    if (type === 'BODY' && typeof comp.text === 'string' && comp.text.length > 1024) {
-      throw waParamError('BODY text exceeds 1024 characters.');
-    }
-    if (type === 'FOOTER' && typeof comp.text === 'string' && comp.text.length > 60) {
-      throw waParamError('FOOTER text exceeds 60 characters.');
-    }
     if (type === 'BUTTONS' && Array.isArray(comp.buttons)) {
       validateButtonsGrouping(comp.buttons);
     }
@@ -202,7 +386,10 @@ export function validateTemplateCreateParams(
 ): { name: string; language: string; category: string; libraryName: string } {
   const name = typeof params.name === 'string' ? params.name.trim() : '';
   const rawCategory = typeof params.category === 'string' ? params.category.trim() : '';
-  const language = typeof params.language === 'string' ? params.language.trim() : '';
+  const rawLanguage = params.language;
+  const languageIsBlank = rawLanguage === undefined || rawLanguage === null
+    || (typeof rawLanguage === 'string' && rawLanguage.trim() === '');
+  const language = typeof rawLanguage === 'string' ? rawLanguage.trim() : '';
   const category = rawCategory.toUpperCase();
   if (!name) throw waExactError('(#100) The parameter name is required.');
   if (!rawCategory) {
@@ -214,7 +401,7 @@ export function validateTemplateCreateParams(
       userMsg: { en: 'The parameter category is required.', tr: 'The parameter category is required.' },
     });
   }
-  if (!language) {
+  if (languageIsBlank) {
     throw waUserError({
       subcode: 2388413,
       locale,
@@ -255,20 +442,8 @@ export function validateTemplateCreateParams(
       },
     });
   }
-  if (!SUPPORTED_TEMPLATE_LANGUAGES.has(language)) {
-    throw waUserError({
-      subcode: 2388049,
-      locale,
-      blameFieldSpecs: [['language']],
-      userTitle: {
-        en: 'Message template language is not supported',
-        tr: 'Mesaj şablonu dili desteklenmiyor',
-      },
-      userMsg: {
-        en: 'Content cannot be added for this language because it is not available for message templates. Please try again with a different language.',
-        tr: 'Bu dil mesaj şablonlarında kullanılamadığından, bu dil için içerik eklenemiyor. Lütfen farklı bir dille tekrar deneyin.',
-      },
-    });
+  if (!language || !SUPPORTED_TEMPLATE_LANGUAGES.has(language)) {
+    unsupportedLanguageError(locale);
   }
   return { name, language, category, libraryName };
 }

@@ -2,6 +2,7 @@
 // Matches real API schema constraint wording (observed on the real API, December 2026).
 // docs: business-messaging/whatsapp/messages/send-messages.md
 import type { ErrorLocale } from '../../core/errors.ts';
+import type { SimContext } from '../../core/types.ts';
 import { waNullParamError, waParamError } from './errors.ts';
 import {
   asRecord,
@@ -163,6 +164,7 @@ export function validateMessagePayloadSchema(
   msgType: string,
   params: Record<string, unknown>,
   locale: ErrorLocale = 'en',
+  ctx?: SimContext,
 ): void {
   if (params.context !== undefined && params.context !== null) {
     const ctxObj = asRecord(params.context);
@@ -175,11 +177,11 @@ export function validateMessagePayloadSchema(
     }
   }
   if (msgType === 'text') {
-    validateTextSchema(params.text);
+    validateTextSchema(params.text, locale);
     return;
   }
   if (MEDIA_MESSAGE_TYPES.has(msgType)) {
-    validateMediaObjectSchema(msgType, params[msgType], locale);
+    validateMediaObjectSchema(msgType, params[msgType], locale, msgType, ctx);
     return;
   }
   if (msgType === 'contacts') {
@@ -187,11 +189,11 @@ export function validateMessagePayloadSchema(
     return;
   }
   if (msgType === 'interactive') {
-    validateInteractiveSchema(params.interactive, locale);
+    validateInteractiveSchema(params.interactive, locale, ctx);
     return;
   }
   if (msgType === 'template') {
-    validateTemplateSchema(params.template, locale);
+    validateTemplateSchema(params.template, locale, ctx);
     return;
   }
   const required = REQUIRED_KEYS_BY_TYPE[msgType];

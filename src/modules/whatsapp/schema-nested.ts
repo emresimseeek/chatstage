@@ -2,7 +2,9 @@
 // Derived from reference/spec/openapi/business-messaging-api_v23.0.yaml and recorded API errors (December 2026).
 // docs: business-messaging/whatsapp/messages/send-messages.md
 import { GraphError, type ErrorLocale } from '../../core/errors.ts';
-import { waExactError, waGraphError, waNullParamError, waParamError } from './errors.ts';
+import type { SimContext } from '../../core/types.ts';
+import { waExactError, waGraphError, waInvalidParamDetails, waNullParamError, waParamError } from './errors.ts';
+import { getMediaMeta } from './state.ts';
 
 // Exact enum list observed on the real API (December 2026).
 export const INTERACTIVE_TYPES: readonly string[] = [
@@ -37,7 +39,6 @@ export const TEMPLATE_PARAM_TYPES: readonly string[] = [
   'text', 'ttl_minutes', 'video', 'voice', 'webview_interaction', 'webview_presentation',
 ];
 
-const CONTACT_ITEM_TYPES = new Set(['HOME', 'WORK']);
 const CONTACT_ALLOWED_KEYS = new Set(['addresses', 'birthday', 'emails', 'name', 'org', 'phones', 'urls']);
 const CONTACT_NAME_ALLOWED_KEYS = new Set(['formatted_name', 'first_name', 'last_name', 'middle_name', 'suffix', 'prefix']);
 const CONTACT_ORG_ALLOWED_KEYS = new Set(['company', 'department', 'title']);
@@ -115,12 +116,12 @@ function checkOptionalString(obj: Record<string, unknown>, field: string, key: s
   }
 }
 
-export function validateTextSchema(raw: unknown): void {
+export function validateTextSchema(raw: unknown, locale: ErrorLocale = 'en'): void {
   if (raw === undefined || raw === null) {
-    throw schemaViolationError(formatSchemaRequired('main request body(JSON root)', 'text'));
+    throw waNullParamError('text', locale);
   }
   const obj = asRecord(raw);
-  if (!obj) throw schemaViolationError(formatSchemaType('text', 'object'));
+  if (!obj) throw schemaViolationError(formatSchemaType('text', '[object, null]'));
   checkRequiredKeys(obj, 'text', ['body']);
   if (typeof obj.body !== 'string') {
     throw schemaViolationError(formatSchemaType('text.body', 'string'));
@@ -136,12 +137,18 @@ export function validateTextSchema(raw: unknown): void {
   }
 }
 
-export function validateMediaObjectSchema(kind: string, raw: unknown, locale: ErrorLocale, fieldPrefix = kind): void {
+export function validateMediaObjectSchema(
+  kind: string,
+  raw: unknown,
+  locale: ErrorLocale,
+  fieldPrefix = kind,
+  ctx?: SimContext,
+): void {
   if (raw === undefined || raw === null) {
     throw waNullParamError(fieldPrefix, locale);
   }
   const obj = asRecord(raw);
-  if (!obj) throw schemaViolationError(formatSchemaType(fieldPrefix, 'object'));
+  if (!obj) throw schemaViolationError(formatSchemaType(fieldPrefix, '[object, null]'));
   const hasId = Object.hasOwn(obj, 'id') && obj.id !== undefined && obj.id !== null;
   const hasLink = Object.hasOwn(obj, 'link') && obj.link !== undefined && obj.link !== null;
   if (hasLink && !isValidMediaUri(obj.link)) {
@@ -155,10 +162,14 @@ export function validateMediaObjectSchema(kind: string, raw: unknown, locale: Er
   if (!idStr && !linkStr) {
     throw waGraphError(132018, 'Either one of media ID or link must be present');
   }
-  checkOptionalString(obj, fieldPrefix, 'caption');
-  if (typeof obj.caption === 'string' && obj.caption.length > 1024) {
-    throw waExactError(`Param ${fieldPrefix}.caption must be at most 1024 characters long.`);
+  if (idStr && ctx) {
+    const meta = getMediaMeta(ctx, idStr);
+    if (!meta || meta.expires_at <= ctx.clock.nowMs()) {
+      throw waExactError(`Param ${fieldPrefix}.id is not a valid whatsapp business account media attachment ID`);
+    }
   }
+  // Caption length is checked after recipient allowed-list (131030) in messages.ts.
+  checkOptionalString(obj, fieldPrefix, 'caption');
   checkOptionalString(obj, fieldPrefix, 'filename');
   if (obj.voice !== undefined && obj.voice !== null && typeof obj.voice !== 'boolean') {
     throw schemaViolationError(formatSchemaType(`${fieldPrefix}.voice`, '[boolean, null]'));
@@ -173,7 +184,10 @@ function validateContactSubArray(
   stringKeys: readonly string[],
 ): void {
   if (rawArr === undefined || rawArr === null) return;
-  if (!Array.isArray(rawArr)) throw schemaViolationError(formatSchemaType(field, '[array, null]'));
+  // Observed on real API: non-array nested contact lists return body parse error.
+  if (!Array.isArray(rawArr)) {
+    throw waExactError('Failed to parse the request body parameters. Please validate your request body.');
+  }
   for (let i = 0; i < rawArr.length; i += 1) {
     const itemField = `${field}.${i}`;
     const item = asRecord(rawArr[i]);
@@ -181,9 +195,8 @@ function validateContactSubArray(
     checkObjectAllowedKeys(item, itemField, allowedKeys);
     if (requiredKey) checkRequiredKeys(item, itemField, [requiredKey]);
     for (const k of stringKeys) checkOptionalString(item, itemField, k);
-    if (item.type !== undefined && item.type !== null && (typeof item.type !== 'string' || !CONTACT_ITEM_TYPES.has(item.type))) {
-      throw schemaViolationError(formatSchemaEnum(`${itemField}.type`, '[HOME, WORK]', item.type));
-    }
+    // docs: business-messaging/whatsapp/messages/contacts-messages.md (type is free-form, e.g. CELL, Home, Office).
+    checkOptionalString(item, itemField, 'type');
   }
 }
 
@@ -219,7 +232,7 @@ export function validateContactsSchema(raw: unknown, locale: ErrorLocale): void 
   }
 }
 
-function validateInteractiveHeader(raw: unknown, prefix: string, locale: ErrorLocale): void {
+function validateInteractiveHeader(raw: unknown, prefix: string, locale: ErrorLocale, ctx?: SimContext): void {
   if (raw === undefined || raw === null) return;
   const header = asRecord(raw);
   if (!header) throw schemaViolationError(formatSchemaType(prefix, '[object, null]'));
@@ -233,7 +246,7 @@ function validateInteractiveHeader(raw: unknown, prefix: string, locale: ErrorLo
   checkOptionalString(header, prefix, 'sub_text');
   for (const kind of ['image', 'video', 'document'] as const) {
     if (header[kind] !== undefined && header[kind] !== null) {
-      validateMediaObjectSchema(kind, header[kind], locale, `${prefix}.${kind}`);
+      validateMediaObjectSchema(kind, header[kind], locale, `${prefix}.${kind}`, ctx);
     }
   }
 }
@@ -282,7 +295,7 @@ function validateInteractiveAction(action: Record<string, unknown>, prefix: stri
   }
 }
 
-export function validateInteractiveSchema(raw: unknown, locale: ErrorLocale): void {
+export function validateInteractiveSchema(raw: unknown, locale: ErrorLocale, ctx?: SimContext): void {
   if (raw === undefined || raw === null) throw waNullParamError('interactive', locale);
   const obj = asRecord(raw);
   if (!obj) throw schemaViolationError(formatSchemaType('interactive', 'object'));
@@ -292,7 +305,7 @@ export function validateInteractiveSchema(raw: unknown, locale: ErrorLocale): vo
   if (!INTERACTIVE_TYPES.includes(itype)) {
     throw schemaViolationError(formatSchemaEnum('interactive.type', `[${INTERACTIVE_TYPES.join(', ')}]`, itype));
   }
-  validateInteractiveHeader(obj.header, 'interactive.header', locale);
+  validateInteractiveHeader(obj.header, 'interactive.header', locale, ctx);
   if (obj.body !== undefined && obj.body !== null) {
     const body = asRecord(obj.body);
     if (!body) throw schemaViolationError(formatSchemaType('interactive.body', '[object, null]'));
@@ -317,14 +330,14 @@ export function validateInteractiveSchema(raw: unknown, locale: ErrorLocale): vo
       const cardField = `interactive.action.cards.${i}`;
       const card = asRecord(action.cards[i]);
       if (!card) throw schemaViolationError(formatSchemaType(cardField, 'object'));
-      validateInteractiveHeader(card.header, `${cardField}.header`, locale);
+      validateInteractiveHeader(card.header, `${cardField}.header`, locale, ctx);
       const cardAction = asRecord(card.action);
       if (cardAction) validateInteractiveAction(cardAction, `${cardField}.action`);
     }
   }
 }
 
-export function validateTemplateSchema(raw: unknown, locale: ErrorLocale): void {
+export function validateTemplateSchema(raw: unknown, locale: ErrorLocale, ctx?: SimContext): void {
   if (raw === undefined || raw === null) throw waNullParamError('template', locale);
   const obj = asRecord(raw);
   if (!obj) throw schemaViolationError(formatSchemaType('template', 'object'));
@@ -342,23 +355,44 @@ export function validateTemplateSchema(raw: unknown, locale: ErrorLocale): void 
     if (!comp) throw schemaViolationError(formatSchemaType(field, 'object'));
     checkRequiredKeys(comp, field, ['type']);
     if (typeof comp.type !== 'string') throw schemaViolationError(formatSchemaType(`${field}.type`, 'string'));
-    if (!TEMPLATE_SEND_COMPONENT_TYPES.includes(comp.type)) {
+    const compType = comp.type.toLowerCase();
+    if (!TEMPLATE_SEND_COMPONENT_TYPES.includes(compType)) {
       throw schemaViolationError(formatSchemaEnum(`${field}.type`, `[${TEMPLATE_SEND_COMPONENT_TYPES.join(', ')}]`, comp.type));
+    }
+    if (compType === 'button') {
+      if (comp.index === undefined || comp.index === null || String(comp.index).trim() === '') {
+        throw waInvalidParamDetails('button: Missing parameter index for button component');
+      }
     }
     if (!Array.isArray(comp.parameters)) continue;
     for (let j = 0; j < comp.parameters.length; j += 1) {
       const pField = `${field}.parameters.${j}`;
       const param = asRecord(comp.parameters[j]);
       if (!param) throw schemaViolationError(formatSchemaType(pField, 'object'));
+      let paramType = '';
       if (param.type !== undefined && param.type !== null) {
         if (typeof param.type !== 'string') throw schemaViolationError(formatSchemaType(`${pField}.type`, 'string'));
-        if (!TEMPLATE_PARAM_TYPES.includes(param.type)) {
+        paramType = param.type.toLowerCase();
+        if (!TEMPLATE_PARAM_TYPES.includes(paramType)) {
           throw schemaViolationError(formatSchemaEnum(`${pField}.type`, `[${TEMPLATE_PARAM_TYPES.join(', ')}]`, param.type));
         }
       }
+      if (paramType === 'text' && (!Object.hasOwn(param, 'text') || param.text === undefined || param.text === null)) {
+        throw waInvalidParamDetails("Parameter 'text' is mandatory for component parameter type 'text'");
+      }
+      if (param.currency !== undefined && param.currency !== null) {
+        const cur = asRecord(param.currency);
+        if (!cur) throw schemaViolationError(formatSchemaType(`${pField}.currency`, '[object, null]'));
+        checkRequiredKeys(cur, `${pField}.currency`, ['fallback_value', 'code', 'amount_1000']);
+      }
+      if (param.date_time !== undefined && param.date_time !== null) {
+        const dt = asRecord(param.date_time);
+        if (!dt) throw schemaViolationError(formatSchemaType(`${pField}.date_time`, '[object, null]'));
+        checkRequiredKeys(dt, `${pField}.date_time`, ['fallback_value']);
+      }
       for (const kind of ['image', 'video', 'document'] as const) {
         if (param[kind] !== undefined && param[kind] !== null) {
-          validateMediaObjectSchema(kind, param[kind], locale, `${pField}.${kind}`);
+          validateMediaObjectSchema(kind, param[kind], locale, `${pField}.${kind}`, ctx);
         }
       }
     }

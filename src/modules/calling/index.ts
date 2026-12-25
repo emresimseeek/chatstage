@@ -18,6 +18,7 @@ const callingModule: SimModule = {
     {
       method: 'POST',
       pattern: '/:phoneId/calls',
+      public: true,
       match: isPhone,
       coverage: ['WhatsAppBusinessPhoneNumber/calls'],
       handler: handleCallsPost,

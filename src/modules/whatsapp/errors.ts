@@ -252,6 +252,19 @@ export function waNullParamError(paramName: string, locale: ErrorLocale = 'en'):
   });
 }
 
+export function waInvalidParamDetails(details: string): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 100,
+    type: 'OAuthException',
+    message: '(#100) Invalid parameter',
+    errorData: {
+      messaging_product: 'whatsapp',
+      details,
+    },
+  });
+}
+
 export function waRecipientNotAllowedError(locale: ErrorLocale = 'en'): GraphError {
   const details = locale === 'tr'
     ? 'Alıcı telefon numarası izin verilenler listesinde değil: Alıcı telefon numarasını alıcı listesine ekle ve tekrar dene.'
