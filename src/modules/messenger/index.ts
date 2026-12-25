@@ -2,7 +2,8 @@
 // docs: business-messaging/messenger-platform/send-messages.md
 // docs: business-messaging/messenger-platform/webhooks.md
 // docs: business-messaging/messenger-platform/conversations.md
-import type { SimModule } from '../../core/types.ts';
+import { nodeType } from '../../core/route-match.ts';
+import type { RequestContext, SimModule } from '../../core/types.ts';
 import { messengerControlRoutes } from './control.ts';
 import {
   handleCustomLabels,
@@ -26,22 +27,54 @@ import {
 } from './routing-api.ts';
 import { handleSendMessage, handleUploadAttachment } from './send.ts';
 
+function isInstagramHost(host: string): boolean {
+  const normalized = host.split(':')[0]?.toLowerCase() ?? '';
+  return normalized === 'graph.instagram.com' || normalized === 'api.instagram.com';
+}
+
+function isInstagramLoginToken(token: RequestContext['token']): boolean {
+  return token !== null && token.scopes.some((s) => s.startsWith('instagram_business_'));
+}
+
+function recipientIdFromParams(ctx: RequestContext): string | undefined {
+  let rec: unknown = ctx.req.params.recipient;
+  if (typeof rec === 'string') {
+    try { rec = JSON.parse(rec) as unknown; } catch { return undefined; }
+  }
+  if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+    const id = (rec as Record<string, unknown>).id;
+    if (typeof id === 'string' && id.trim()) return id.trim();
+  }
+  return undefined;
+}
+
+function isInstagramMessageRequest(ctx: RequestContext): boolean {
+  if (isInstagramHost(ctx.req.host) || isInstagramLoginToken(ctx.token)) return true;
+  const recipientId = recipientIdFromParams(ctx);
+  return recipientId !== undefined && ctx.store.getObject(`igc_${recipientId}`) !== null;
+}
+
+function isInstagramPlatformRequest(ctx: RequestContext): boolean {
+  const platform = String(ctx.req.query.get('platform') ?? ctx.req.params.platform ?? '').toLowerCase();
+  return platform === 'instagram' || isInstagramHost(ctx.req.host) || isInstagramLoginToken(ctx.token);
+}
+
 const messengerModule: SimModule = {
   name: 'messenger',
   routes: [
     // Send API & Attachment Upload API
-    { method: 'POST', pattern: '/me/messages', coverage: ['Page/messages'], handler: handleSendMessage },
-    { method: 'POST', pattern: '/:id/messages', coverage: ['Page/messages'], handler: handleSendMessage },
-    { method: 'POST', pattern: '/me/message_attachments', coverage: ['Page/message_attachments'], handler: handleUploadAttachment },
-    { method: 'POST', pattern: '/:id/message_attachments', coverage: ['Page/message_attachments'], handler: handleUploadAttachment },
+    { method: 'POST', pattern: '/me/messages', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramMessageRequest(ctx), coverage: ['Page/messages'], handler: handleSendMessage },
+    { method: 'POST', pattern: '/:id/messages', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramMessageRequest(ctx), coverage: ['Page/messages'], handler: handleSendMessage },
+    { method: 'POST', pattern: '/me/message_attachments', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramHost(ctx.req.host) && !isInstagramLoginToken(ctx.token), coverage: ['Page/message_attachments'], handler: handleUploadAttachment },
+    { method: 'POST', pattern: '/:id/message_attachments', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramHost(ctx.req.host) && !isInstagramLoginToken(ctx.token), coverage: ['Page/message_attachments'], handler: handleUploadAttachment },
 
     // Messenger Profile & Custom User Settings
-    { method: 'GET', pattern: '/me/messenger_profile', coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
-    { method: 'POST', pattern: '/me/messenger_profile', coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
-    { method: 'DELETE', pattern: '/me/messenger_profile', coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
-    { method: 'GET', pattern: '/:id/messenger_profile', coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
-    { method: 'POST', pattern: '/:id/messenger_profile', coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
-    { method: 'DELETE', pattern: '/:id/messenger_profile', coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
+    { method: 'GET', pattern: '/me/messenger_profile', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
+    { method: 'POST', pattern: '/me/messenger_profile', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
+    { method: 'DELETE', pattern: '/me/messenger_profile', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
+    { method: 'GET', pattern: '/:id/messenger_profile', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
+    { method: 'POST', pattern: '/:id/messenger_profile', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
+    { method: 'DELETE', pattern: '/:id/messenger_profile', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/messenger_profile'], handler: handleMessengerProfile },
     { method: 'GET', pattern: '/me/custom_user_settings', coverage: ['Page/custom_user_settings'], handler: handleCustomUserSettings },
     { method: 'POST', pattern: '/me/custom_user_settings', coverage: ['Page/custom_user_settings'], handler: handleCustomUserSettings },
     { method: 'DELETE', pattern: '/me/custom_user_settings', coverage: ['Page/custom_user_settings'], handler: handleCustomUserSettings },
@@ -62,8 +95,8 @@ const messengerModule: SimModule = {
     { method: 'DELETE', pattern: '/:id/label', coverage: ['PageUserMessageThreadLabel/label'], handler: handleThreadLabelAssociation },
 
     // Conversations & Handover Protocol
-    { method: 'GET', pattern: '/me/conversations', coverage: ['Page/conversations'], handler: handleGetConversations },
-    { method: 'GET', pattern: '/:id/conversations', coverage: ['Page/conversations'], handler: handleGetConversations },
+    { method: 'GET', pattern: '/me/conversations', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/conversations'], handler: handleGetConversations },
+    { method: 'GET', pattern: '/:id/conversations', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/conversations'], handler: handleGetConversations },
     { method: 'GET', pattern: '/:id/thread_owner', coverage: ['Page/thread_owner'], handler: handleGetThreadOwner },
     { method: 'POST', pattern: '/:id/pass_thread_control', coverage: ['Page/pass_thread_control'], handler: handlePassThreadControl },
     { method: 'POST', pattern: '/:id/take_thread_control', coverage: ['Page/take_thread_control'], handler: handleTakeThreadControl },

@@ -8,6 +8,7 @@
 // docs: development/build-and-test/app-roles.md
 // docs: development/build-and-test/app-modes.md
 import { GraphError, invalidParameter, missingParameter, unknownObject } from '../../core/errors.ts';
+import { nodeType } from '../../core/route-match.ts';
 import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import { buildBusinessControlRoutes } from './control.ts';
 import {
@@ -278,7 +279,7 @@ const businessModule: SimModule = {
     { method: 'POST', pattern: '/:businessId/owned_apps', coverage: ['Business/owned_apps'], handler: (ctx, pp) => handleLinkAsset(ctx, pp.businessId ?? '', 'owned_apps', asString(ctx.req.params.app_id), 'Application') },
     { method: 'POST', pattern: '/:businessId/client_apps', coverage: ['Business/client_apps'], handler: (ctx, pp) => handleLinkAsset(ctx, pp.businessId ?? '', 'client_apps', asString(ctx.req.params.app_id), 'Application') },
     { method: 'DELETE', pattern: '/:businessId/pages', coverage: ['Business/pages'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_pages', 'client_pages', 'page_id') },
-    { method: 'DELETE', pattern: '/:businessId/ad_accounts', coverage: ['Business/ad_accounts'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_ad_accounts', 'client_ad_accounts', 'adaccount_id') },
+    { method: 'DELETE', pattern: '/:businessId/ad_accounts', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/ad_accounts'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_ad_accounts', 'client_ad_accounts', 'adaccount_id') },
     { method: 'DELETE', pattern: '/:businessId/instagram_accounts', coverage: ['Business/instagram_accounts'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_instagram_accounts', 'instagram_accounts', 'instagram_account') },
     { method: 'GET', pattern: '/:businessId/owned_instagram_accounts', coverage: ['Business/owned_instagram_accounts'], handler: (ctx, pp) => handleGetInstagramEdge(ctx, pp, 'owned_instagram_accounts') },
     { method: 'GET', pattern: '/:businessId/instagram_accounts', coverage: ['Business/instagram_accounts'], handler: (ctx, pp) => handleGetInstagramEdge(ctx, pp, 'instagram_accounts') },
@@ -289,8 +290,8 @@ const businessModule: SimModule = {
     { method: 'GET', pattern: '/:assetId/assigned_users', coverage: ['Page/assigned_users', 'AdAccount/assigned_users', 'WhatsAppBusinessAccount/assigned_users'], handler: handleAssignedUsers },
     { method: 'POST', pattern: '/:assetId/assigned_users', coverage: ['Page/assigned_users', 'AdAccount/assigned_users', 'WhatsAppBusinessAccount/assigned_users'], handler: handleAssignedUsers },
     { method: 'DELETE', pattern: '/:assetId/assigned_users', coverage: ['Page/assigned_users', 'AdAccount/assigned_users', 'WhatsAppBusinessAccount/assigned_users'], handler: handleAssignedUsers },
-    { method: 'GET', pattern: '/:appId/roles', coverage: ['Application/roles'], handler: handleAppRoles },
-    { method: 'GET', pattern: '/:appId/permissions', coverage: ['Application/permissions'], handler: handleAppPermissions },
+    { method: 'GET', pattern: '/:appId/roles', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', coverage: ['Application/roles'], handler: handleAppRoles },
+    { method: 'GET', pattern: '/:appId/permissions', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', coverage: ['Application/permissions'], handler: handleAppPermissions },
   ],
   hooks: {
     BusinessUser: {

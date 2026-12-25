@@ -1,6 +1,7 @@
 // WhatsApp Business Calling API module entry point.
 // docs: business-messaging/whatsapp/calling.md
 // docs: business-messaging/whatsapp/calling/reference.md
+import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
 import { handleCallsPost } from './calls.ts';
 import { callingControlRoutes } from './control.ts';
@@ -25,12 +26,14 @@ const callingModule: SimModule = {
     {
       method: 'GET',
       pattern: '/:phoneId/settings',
+      match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber',
       coverage: ['WhatsAppBusinessPhoneNumber/settings'],
       handler: handleGetSettings,
     },
     {
       method: 'POST',
       pattern: '/:phoneId/settings',
+      match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber',
       coverage: ['WhatsAppBusinessPhoneNumber/settings'],
       handler: handleUpdateSettings,
     },

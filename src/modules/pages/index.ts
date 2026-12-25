@@ -4,6 +4,7 @@
 // docs: pages-api/posts.md
 // docs: pages-api/comments-mentions.md
 // docs: pages-api/webhooks-for-pages.md
+import { nodeType } from '../../core/route-match.ts';
 import type { SimContext, SimModule } from '../../core/types.ts';
 import {
   createPagePostDeleteHook,
@@ -85,14 +86,14 @@ const pagesModule: SimModule = {
     { method: 'POST', pattern: '/me/photos', coverage: ['Page/photos'], handler: handlePagePhotos },
     { method: 'GET', pattern: '/:id/photos', coverage: ['Page/photos'], handler: handlePagePhotos },
     { method: 'POST', pattern: '/:id/photos', coverage: ['Page/photos'], handler: handlePagePhotos },
-    { method: 'GET', pattern: '/:id/comments', coverage: ['PagePost/comments', 'Comment/comments'], handler: handleCommentsEdge },
-    { method: 'POST', pattern: '/:id/comments', coverage: ['PagePost/comments', 'Comment/comments'], handler: handleCommentsEdge },
+    { method: 'GET', pattern: '/:id/comments', match: (ctx, p) => { const t = nodeType(ctx, p.id ?? ''); return t === 'PagePost' || t === 'Comment' || t === 'Photo'; }, coverage: ['PagePost/comments', 'Comment/comments'], handler: handleCommentsEdge },
+    { method: 'POST', pattern: '/:id/comments', match: (ctx, p) => { const t = nodeType(ctx, p.id ?? ''); return t === 'PagePost' || t === 'Comment' || t === 'Photo'; }, coverage: ['PagePost/comments', 'Comment/comments'], handler: handleCommentsEdge },
     { method: 'GET', pattern: '/me/settings', coverage: ['Page/settings'], handler: handlePageSettings },
     { method: 'POST', pattern: '/me/settings', coverage: ['Page/settings'], handler: handlePageSettings },
-    { method: 'GET', pattern: '/:id/settings', coverage: ['Page/settings'], handler: handlePageSettings },
-    { method: 'POST', pattern: '/:id/settings', coverage: ['Page/settings'], handler: handlePageSettings },
+    { method: 'GET', pattern: '/:id/settings', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/settings'], handler: handlePageSettings },
+    { method: 'POST', pattern: '/:id/settings', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/settings'], handler: handlePageSettings },
     { method: 'GET', pattern: '/me/roles', coverage: ['Page/roles'], handler: handlePageRoles },
-    { method: 'GET', pattern: '/:id/roles', coverage: ['Page/roles'], handler: handlePageRoles },
+    { method: 'GET', pattern: '/:id/roles', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/roles'], handler: handlePageRoles },
     { method: 'GET', pattern: '/me/ratings', coverage: ['Page/ratings'], handler: handlePageRatings },
     { method: 'GET', pattern: '/:id/ratings', coverage: ['Page/ratings'], handler: handlePageRatings },
     { method: 'GET', pattern: '/me/blocked', coverage: ['Page/blocked'], handler: handlePageBlocked },

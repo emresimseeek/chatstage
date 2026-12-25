@@ -16,6 +16,7 @@ import {
   missingPermission,
   unknownObject,
 } from '../../core/errors.ts';
+import { nodeType } from '../../core/route-match.ts';
 import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import { buildOAuthControlRoutes } from './control.ts';
 import { handleDialogCancel, handleDialogSubmit, handleOAuthDialog } from './dialog.ts';
@@ -425,7 +426,7 @@ const oauthModule: SimModule = {
     { method: 'GET', pattern: '/me/permissions', coverage: ['User/permissions'], handler: handleGetPermissions },
     { method: 'DELETE', pattern: '/me/permissions', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'DELETE', pattern: '/me/permissions/:permission', coverage: ['User/permissions'], handler: handleDeletePermissions },
-    { method: 'GET', pattern: '/:userId/permissions', coverage: ['User/permissions'], handler: handleGetPermissions },
+    { method: 'GET', pattern: '/:userId/permissions', match: (ctx, p) => nodeType(ctx, p.userId ?? '') === 'User', coverage: ['User/permissions'], handler: handleGetPermissions },
     { method: 'DELETE', pattern: '/:userId/permissions', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'DELETE', pattern: '/:userId/permissions/:permission', coverage: ['User/permissions'], handler: handleDeletePermissions },
     { method: 'POST', pattern: '/:businessId/system_user_access_tokens', coverage: ['Business/system_user_access_tokens'], handler: handleSystemUserAccessTokens },

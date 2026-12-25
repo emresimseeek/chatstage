@@ -7,6 +7,7 @@
 import { invalidParameter, missingParameter, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
+import { nodeType } from '../../core/route-match.ts';
 import type { GraphObject, OutgoingResponse, Params, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import {
   catalogControlRoutes,
@@ -271,8 +272,8 @@ const catalogModule: SimModule = {
     { method: 'GET', pattern: '/:id/check_batch_request_status', coverage: ['ProductCatalog/check_batch_request_status'], handler: handleCheckBatchStatus },
     { method: 'GET', pattern: '/:id/diagnostics', coverage: ['ProductCatalog/diagnostics'], handler: handleDiagnostics },
     { method: 'GET', pattern: '/:id/products', coverage: ['ProductCatalog/products', 'ProductSet/products', 'ProductFeed/products'], handler: handleGetProducts },
-    { method: 'GET', pattern: '/:id/uploads', coverage: ['ProductFeed/uploads'], handler: handleFeedUploads },
-    { method: 'POST', pattern: '/:id/uploads', coverage: ['ProductFeed/uploads'], handler: handleFeedUploads },
+    { method: 'GET', pattern: '/:id/uploads', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'ProductFeed', coverage: ['ProductFeed/uploads'], handler: handleFeedUploads },
+    { method: 'POST', pattern: '/:id/uploads', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'ProductFeed', coverage: ['ProductFeed/uploads'], handler: handleFeedUploads },
     { method: 'GET', pattern: '/:id/upload_schedules', coverage: ['ProductFeed/upload_schedules'], handler: handleUploadSchedules },
     { method: 'POST', pattern: '/:id/upload_schedules', coverage: ['ProductFeed/upload_schedules'], handler: handleUploadSchedules },
   ],

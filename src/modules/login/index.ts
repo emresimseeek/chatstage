@@ -1,7 +1,6 @@
 // Login, token, /me, /me/accounts, app subscriptions and node subscribed_apps module.
 // docs: business-messaging/whatsapp/access-tokens.md
 // docs: business-messaging/whatsapp/webhooks/create-webhook-endpoint.md
-import { buildDebugTokenData } from '../../core/auth.ts';
 import { invalidParameter, missingParameter, missingPermission, unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
@@ -31,112 +30,6 @@ function parseFieldList(raw: unknown): string[] {
     return trimmed.split(',').map((part) => part.trim()).filter(Boolean);
   }
   return [];
-}
-
-function handleOauthAccessToken(ctx: RequestContext): { status: number; body: Record<string, unknown> } {
-  const grantType = asString(ctx.req.params.grant_type);
-  const clientId = asString(ctx.req.params.client_id);
-  const clientSecret = asString(ctx.req.params.client_secret);
-
-  if (grantType === 'client_credentials') {
-    if (!clientId) throw missingParameter('client_id');
-    if (!clientSecret) throw missingParameter('client_secret');
-    const app = ctx.store.getApp(clientId);
-    if (!app || app.secret !== clientSecret) {
-      throw invalidParameter('Invalid client_id or client_secret');
-    }
-    return {
-      status: 200,
-      body: {
-        access_token: `${app.id}|${app.secret}`,
-        token_type: 'bearer',
-      },
-    };
-  }
-
-  if (grantType === 'fb_exchange_token') {
-    const exchangeToken = asString(ctx.req.params.fb_exchange_token);
-    if (!clientId) throw missingParameter('client_id');
-    if (!clientSecret) throw missingParameter('client_secret');
-    if (!exchangeToken) throw missingParameter('fb_exchange_token');
-    const app = ctx.store.getApp(clientId);
-    if (!app || app.secret !== clientSecret) {
-      throw invalidParameter('Invalid client_id or client_secret');
-    }
-    const existing = ctx.store.getToken(exchangeToken);
-    if (!existing || !existing.isValid) {
-      throw invalidParameter('Invalid fb_exchange_token');
-    }
-    const newToken = ctx.ids.nextOpaque('long-token');
-    const expiresIn = 60 * 24 * 60 * 60;
-    const now = ctx.clock.nowSeconds();
-    ctx.store.putToken({
-      token: newToken,
-      appId: app.id,
-      type: existing.type,
-      userId: existing.userId,
-      pageId: existing.pageId,
-      scopes: existing.scopes,
-      expiresAt: now + expiresIn,
-      isValid: true,
-      issuedAt: now,
-    });
-    return {
-      status: 200,
-      body: {
-        access_token: newToken,
-        token_type: 'bearer',
-        expires_in: expiresIn,
-      },
-    };
-  }
-
-  const code = asString(ctx.req.params.code);
-  if (code) {
-    if (!clientId) throw missingParameter('client_id');
-    if (!clientSecret) throw missingParameter('client_secret');
-    const app = ctx.store.getApp(clientId);
-    if (!app || app.secret !== clientSecret) {
-      throw invalidParameter('Invalid client_id or client_secret');
-    }
-    const newToken = ctx.ids.nextOpaque('oauth-token');
-    const user = ctx.store.listObjects('User', 1)[0];
-    const now = ctx.clock.nowSeconds();
-    const expiresIn = 60 * 60;
-    ctx.store.putToken({
-      token: newToken,
-      appId: app.id,
-      type: 'user',
-      userId: user?.id,
-      scopes: ['public_profile', 'pages_show_list', 'pages_messaging', 'whatsapp_business_management', 'whatsapp_business_messaging'],
-      expiresAt: now + expiresIn,
-      isValid: true,
-      issuedAt: now,
-    });
-    return {
-      status: 200,
-      body: {
-        access_token: newToken,
-        token_type: 'bearer',
-        expires_in: expiresIn,
-      },
-    };
-  }
-
-  throw invalidParameter('Unsupported or missing grant_type / code parameter', 'grant_type');
-}
-
-function handleDebugToken(ctx: RequestContext): { status: number; body: Record<string, unknown> } {
-  const inputToken = asString(ctx.req.query.get('input_token') ?? ctx.req.params.input_token);
-  if (!inputToken) {
-    throw missingParameter('input_token');
-  }
-  return {
-    status: 200,
-    body: {
-      data: buildDebugTokenData(inputToken, ctx.store, ctx.clock),
-    },
-  };
 }
 
 function resolveMeObject(ctx: RequestContext) {
@@ -373,23 +266,6 @@ function handleSubscribedApps(
 const loginModule: SimModule = {
   name: 'login',
   routes: [
-    {
-      method: 'GET',
-      pattern: '/oauth/access_token',
-      public: true,
-      handler: handleOauthAccessToken,
-    },
-    {
-      method: 'POST',
-      pattern: '/oauth/access_token',
-      public: true,
-      handler: handleOauthAccessToken,
-    },
-    {
-      method: 'GET',
-      pattern: '/debug_token',
-      handler: handleDebugToken,
-    },
     {
       method: 'GET',
       pattern: '/me',

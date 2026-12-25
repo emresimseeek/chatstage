@@ -3,6 +3,7 @@
 // docs: ads-commerce/marketing-api/audiences/guides/custom-audiences.md
 // docs: ads-commerce/marketing-api/audiences/guides/lookalike-audiences.md
 import { invalidParameter, missingParameter, unknownObject } from '../../core/errors.ts';
+import { nodeType } from '../../core/route-match.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import { parseUploadPayload, validateUploadBatch } from './hashing.ts';
 import { audienceControlRoutes, audienceHooks } from './hooks.ts';
@@ -372,8 +373,8 @@ const audiencesModule: SimModule = {
     { method: 'DELETE', pattern: '/:id/users', scopes: ['ads_management'], coverage: ['CustomAudience/users'], handler: handleUsersMutation },
     { method: 'POST', pattern: '/:id/usersreplace', scopes: ['ads_management'], coverage: ['CustomAudience/usersreplace'], handler: handleUsersReplace },
     { method: 'GET', pattern: '/:id/sessions', coverage: ['CustomAudience/sessions'], handler: handleGetSessions },
-    { method: 'POST', pattern: '/:id/ad_accounts', scopes: ['ads_management'], coverage: ['CustomAudience/ad_accounts'], handler: handleShareAdAccounts },
-    { method: 'DELETE', pattern: '/:id/ad_accounts', scopes: ['ads_management'], coverage: ['CustomAudience/ad_accounts'], handler: handleShareAdAccounts },
+    { method: 'POST', pattern: '/:id/ad_accounts', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'CustomAudience', scopes: ['ads_management'], coverage: ['CustomAudience/ad_accounts'], handler: handleShareAdAccounts },
+    { method: 'DELETE', pattern: '/:id/ad_accounts', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'CustomAudience', scopes: ['ads_management'], coverage: ['CustomAudience/ad_accounts'], handler: handleShareAdAccounts },
     { method: 'GET', pattern: '/:id/adaccounts', coverage: ['CustomAudience/adaccounts'], handler: handleGetSharedAdAccounts },
     { method: 'GET', pattern: '/:id/shared_account_info', coverage: ['CustomAudience/shared_account_info'], handler: handleGetSharedAdAccounts },
     { method: 'GET', pattern: '/:id/health', coverage: ['CustomAudience/health'], handler: handleGetHealth },

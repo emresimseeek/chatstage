@@ -1,5 +1,6 @@
 // Marketing API module registration (routes, lifecycle hooks, control API and seed defaults).
 // docs: ads-commerce/marketing-api/overview.md
+import { nodeType } from '../../core/route-match.ts';
 import type { GraphObject, NodeHooks, Params, RequestContext, SimModule } from '../../core/types.ts';
 import { adsError } from './constants.ts';
 import { adsControlRoutes, seedAdsDefaults } from './control.ts';
@@ -177,6 +178,14 @@ function reportRunHooks(): NodeHooks {
   };
 }
 
+const ADS_INSIGHT_TYPES = new Set(['AdAccount', 'Campaign', 'AdSet', 'Ad', 'AdReportRun']);
+
+function isAdsInsightTarget(ctx: RequestContext, id: string): boolean {
+  const t = nodeType(ctx, id);
+  if (t && ADS_INSIGHT_TYPES.has(t)) return true;
+  return nodeType(ctx, normalizeAccountId(id)) === 'AdAccount';
+}
+
 const adsModule: SimModule = {
   name: 'ads',
   routes: [
@@ -199,8 +208,8 @@ const adsModule: SimModule = {
     { method: 'POST', pattern: '/:id/advideos', coverage: ['AdAccount/advideos'], handler: handleAccountAdVideos },
 
     { method: 'POST', pattern: '/:id/copies', coverage: ['Campaign/copies', 'AdSet/copies', 'Ad/copies'], handler: handleCopies },
-    { method: 'GET', pattern: '/:id/insights', coverage: ['AdAccount/insights', 'Campaign/insights', 'AdSet/insights', 'Ad/insights', 'AdReportRun/insights'], handler: handleInsights },
-    { method: 'POST', pattern: '/:id/insights', coverage: ['AdAccount/insights', 'Campaign/insights', 'AdSet/insights', 'Ad/insights'], handler: handleInsights },
+    { method: 'GET', pattern: '/:id/insights', match: (ctx, p) => isAdsInsightTarget(ctx, p.id ?? ''), coverage: ['AdAccount/insights', 'Campaign/insights', 'AdSet/insights', 'Ad/insights', 'AdReportRun/insights'], handler: handleInsights },
+    { method: 'POST', pattern: '/:id/insights', match: (ctx, p) => isAdsInsightTarget(ctx, p.id ?? ''), coverage: ['AdAccount/insights', 'Campaign/insights', 'AdSet/insights', 'Ad/insights'], handler: handleInsights },
 
     { method: 'GET', pattern: '/:id/minimum_budgets', coverage: ['AdAccount/minimum_budgets'], handler: handleMinimumBudgets },
     { method: 'GET', pattern: '/:id/reachestimate', coverage: ['AdAccount/reachestimate'], handler: handleReachEstimate },
@@ -220,7 +229,6 @@ const adsModule: SimModule = {
     { method: 'GET', pattern: '/:id/adlabels', coverage: ['AdAccount/adlabels', 'Campaign/adlabels', 'AdSet/adlabels', 'Ad/adlabels'], handler: handleAdLabels },
     { method: 'POST', pattern: '/:id/adlabels', coverage: ['AdAccount/adlabels', 'Campaign/adlabels', 'AdSet/adlabels', 'Ad/adlabels'], handler: handleAdLabels },
     { method: 'GET', pattern: '/:id/users', coverage: ['AdAccount/users'], handler: handleAccountUsers },
-    { method: 'GET', pattern: '/:id/assigned_users', coverage: ['AdAccount/assigned_users'], handler: handleAccountUsers },
     { method: 'GET', pattern: '/:id/activities', coverage: ['AdAccount/activities'], handler: handleAccountActivities },
 
     { method: 'GET', pattern: '/:id/asyncadrequestsets', coverage: ['AdAccount/asyncadrequestsets'], handler: handleAsyncAdRequestSets },

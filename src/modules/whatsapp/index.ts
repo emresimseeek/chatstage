@@ -1,6 +1,7 @@
 // WhatsApp Cloud API module entry point (messages, media, templates, phone numbers, flows, control).
 // docs: business-messaging/whatsapp/about-the-platform.md
 import { unknownObject } from '../../core/errors.ts';
+import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
 import { waParamError } from './errors.ts';
 import { buildWhatsappControlRoutes, seedWhatsappData } from './control.ts';
@@ -22,7 +23,6 @@ import {
   handleDeregisterPhone,
   handleFlowAction,
   handleListPhoneNumbers,
-  handlePhoneSettings,
   handleQrCodes,
   handleRegisterPhone,
   handleRequestCode,
@@ -51,12 +51,12 @@ const whatsappModule: SimModule = {
   name: 'whatsapp',
   routes: [
     // Messages
-    { method: 'POST', pattern: '/:phoneId/messages', coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
+    { method: 'POST', pattern: '/:phoneId/messages', match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber', coverage: ['WhatsAppBusinessPhoneNumber/messages'], handler: handleSendMessage },
     // Media upload, download and resumable uploads
-    { method: 'POST', pattern: '/:phoneId/media', coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
+    { method: 'POST', pattern: '/:phoneId/media', match: (ctx, p) => nodeType(ctx, p.phoneId ?? '') === 'WhatsAppBusinessPhoneNumber', coverage: ['WhatsAppBusinessPhoneNumber/media'], handler: handleUploadMedia },
     { method: 'GET', pattern: '/whatsapp_media/download', handler: handleDownloadMedia },
     { method: 'GET', pattern: '/whatsapp_business/attachments', handler: handleDownloadMedia },
-    { method: 'POST', pattern: '/:appId/uploads', handler: handleStartResumableUpload },
+    { method: 'POST', pattern: '/:appId/uploads', match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application', handler: handleStartResumableUpload },
     // Resumable upload transfer routes (GET/POST /upload:<session>) require Route.match in engine to avoid shadowing /:id.
     // Templates
     { method: 'GET', pattern: '/message_template_library', handler: handleGetTemplateLibrary },
@@ -71,8 +71,6 @@ const whatsappModule: SimModule = {
     { method: 'POST', pattern: '/:phoneId/verify_code', coverage: ['WhatsAppBusinessPhoneNumber/verify_code'], handler: handleVerifyCode },
     { method: 'GET', pattern: '/:phoneId/whatsapp_business_profile', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
     { method: 'POST', pattern: '/:phoneId/whatsapp_business_profile', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_business_profile'], handler: handleBusinessProfile },
-    { method: 'GET', pattern: '/:phoneId/settings', coverage: ['WhatsAppBusinessPhoneNumber/settings'], handler: handlePhoneSettings },
-    { method: 'POST', pattern: '/:phoneId/settings', coverage: ['WhatsAppBusinessPhoneNumber/settings'], handler: handlePhoneSettings },
     { method: 'GET', pattern: '/:phoneId/whatsapp_commerce_settings', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
     { method: 'POST', pattern: '/:phoneId/whatsapp_commerce_settings', coverage: ['WhatsAppBusinessPhoneNumber/whatsapp_commerce_settings'], handler: handleCommerceSettings },
     { method: 'POST', pattern: '/:phoneId/conversational_automation', handler: handleConversationalAutomation },
