@@ -189,3 +189,19 @@
 .typing-dot:nth-child(2) { animation-delay: 0.16s; }
 .typing-dot:nth-child(3) { animation-delay: 0.32s; }
 @keyframes pulseDot { 0%, 80%, 100% { opacity: 0.35; transform: scale(0.82); } 40% { opacity: 1; transform: scale(1.06); } }
+
+/* Template carousel & NFM sheets inside phone frame */
+.tpl-carousel-row { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 2px; margin-top: 4px; }
+.tpl-carousel-card { flex: 0 0 198px; border: 1px solid rgba(128, 128, 128, 0.22); border-radius: 8px; padding: 6px 9px 5px; background: var(--bg-surface); color: var(--text-primary); overflow: hidden; }
+.tpl-carousel-card .media-img { width: 100%; max-height: 120px; margin-bottom: 5px; }
+
+.nfm-sheet-panel { max-height: 82%; display: flex; flex-direction: column; }
+.nfm-body-pad { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.nfm-screen-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: var(--t-13); }
+.nfm-h1 { font-size: 16px; font-weight: 700; color: var(--text-primary); }
+.nfm-h2 { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+.nfm-body { font-size: var(--t-13); color: var(--text-secondary); white-space: pre-wrap; }
+.nfm-group { display: flex; flex-direction: column; gap: 6px; }
+.nfm-form { display: flex; flex-direction: column; gap: 9px; }
+.nfm-submit { width: 100%; margin-top: 4px; }
+.sheet-row.selected { border-color: var(--accent); background: var(--bg-active); }

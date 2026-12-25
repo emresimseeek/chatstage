@@ -9,13 +9,15 @@ export function createWebhooksView() {
   const root = el('div', { class: 'full-view' });
   const header = el('div', { class: 'pane-header' });
   const toolbar = el('div', { class: 'toolbar' });
+  const skippedWrap = el('div', { class: 'wh-skipped-list', hidden: true });
   const split = el('div', { class: 'split-view' });
   const tableWrap = el('div', { class: 'table-scroll' });
   const detail = el('div', { class: 'detail-pane' });
   split.append(tableWrap, detail);
-  root.append(header, toolbar, split);
+  root.append(header, toolbar, skippedWrap, split);
 
   let items = [];
+  let skipped = [];
   let selectedId = '';
   let filterStatus = 'all';
   let search = '';
@@ -55,6 +57,22 @@ export function createWebhooksView() {
     toolbar.append(searchIn, statusSel);
   }
 
+  function renderSkipped() {
+    clear(skippedWrap);
+    if (skipped.length === 0) { skippedWrap.hidden = true; return; }
+    skippedWrap.hidden = false;
+    skippedWrap.appendChild(el('div', { class: 'wh-skipped-head' }, t('wh.skippedTitle')));
+    const lang = getLang();
+    for (const s of skipped.slice(0, 6)) {
+      skippedWrap.appendChild(el('div', { class: 'wh-skipped-row' },
+        el('span', { class: 'tabular muted' }, formatDateTime(s.at, lang)),
+        el('span', { class: 'mono wh-skipped-target' }, `${s.object}/${s.field}`),
+        el('span', { class: 'wh-skipped-msg' }, s.message),
+        s.fixRoute ? el('a', { class: 'setup-fault-link', href: s.fixRoute }, t('wh.fixLink')) : null,
+      ));
+    }
+  }
+
   function renderTable() {
     clear(tableWrap);
     const filtered = items.filter((w) => {
@@ -72,6 +90,7 @@ export function createWebhooksView() {
         el('th', {}, t('wh.col.target')),
         el('th', {}, t('wh.col.status')),
         el('th', {}, t('wh.col.http')),
+        el('th', {}, t('wh.col.timeMs')),
         el('th', {}, t('wh.col.attempts')),
         el('th', {}, t('wh.col.url')),
         el('th', {}, t('wh.col.action')),
@@ -88,6 +107,7 @@ export function createWebhooksView() {
         el('td', {}, `${w.object || ''}/${w.field || ''}`),
         el('td', {}, statusBadge(w.status)),
         el('td', { class: 'tabular' }, w.httpStatus ?? '—'),
+        el('td', { class: 'tabular' }, w.responseTimeMs !== null && w.responseTimeMs !== undefined ? `${w.responseTimeMs}` : '—'),
         el('td', { class: 'tabular' }, w.attempt ?? 1),
         el('td', { class: 'muted' }, w.callbackUrl || '—'),
         el('td', {}, el('button', {
@@ -114,10 +134,16 @@ export function createWebhooksView() {
           el('button', { type: 'button', class: 'btn btn-sm btn-primary', onClick: () => void replay(w.id) }, t('wh.replay')),
         ),
         el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.status')), statusBadge(w.status)),
-        el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.http')), el('span', { class: 'tabular' }, w.httpStatus ?? '—')),
         el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.attempts')), el('span', { class: 'tabular' }, w.attempt ?? 1)),
         w.signature ? el('div', { class: 'insp-section' }, el('div', { class: 'insp-heading' }, t('wh.signature')), el('pre', { class: 'code-block' }, w.signature)) : null,
         w.error ? el('div', { class: 'msg-error-bar' }, `${t('wh.error')}: ${w.error}`) : null,
+      ),
+      el('div', { class: 'insp-section' },
+        el('div', { class: 'insp-heading' }, t('wh.answer')),
+        el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.http')), el('span', { class: 'tabular' }, w.httpStatus ?? '—')),
+        el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.answerTime')), el('span', { class: 'tabular' }, w.responseTimeMs !== null && w.responseTimeMs !== undefined ? `${w.responseTimeMs} ms` : '—')),
+        el('div', { class: 'muted', style: { fontSize: '12px', marginTop: '4px' } }, t('wh.answerBody')),
+        el('pre', { class: 'code-block' }, w.responseBody ? w.responseBody : t('wh.answerEmpty')),
       ),
       el('div', { class: 'insp-section' },
         el('div', { class: 'insp-heading' }, t('wh.body')),
@@ -128,9 +154,11 @@ export function createWebhooksView() {
 
   async function load() {
     try {
-      const res = await api.listWebhooks(200);
+      const [res, skipRes] = await Promise.all([api.listWebhooks(200), api.listSkippedWebhooks(25)]);
       items = res?.data || [];
+      skipped = skipRes?.data || [];
       if (!selectedId && items.length > 0) selectedId = items[0].id;
+      renderSkipped();
       renderTable();
       renderDetail();
     } catch (err) {
@@ -144,6 +172,6 @@ export function createWebhooksView() {
     el: root,
     mount() { renderHeaderAndToolbar(); void load(); },
     handleEvent(ev) { if (ev.type.startsWith('webhook.') || ev.type === '_reconnected') void load(); },
-    refreshLabels() { renderHeaderAndToolbar(); renderTable(); renderDetail(); },
+    refreshLabels() { renderHeaderAndToolbar(); renderSkipped(); renderTable(); renderDetail(); },
   };
 }

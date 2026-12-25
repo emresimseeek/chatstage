@@ -91,11 +91,21 @@ export const api = {
   hangupCall: (id) => request('POST', `/_sim/calling/calls/${enc(id)}/hangup`, {}),
   getCallPermission: (business, contact) =>
     request('GET', `/_sim/calling/permissions/${enc(business)}/${enc(contact)}`),
-  setCallPermission: (business, contact, state, until) =>
-    request('POST', `/_sim/calling/permissions/${enc(business)}/${enc(contact)}`, { state, until }),
+  setCallPermission: (business, contact, state, until, contextId) => {
+    const body = { state, until };
+    if (contextId) body.context_id = contextId;
+    return request('POST', `/_sim/calling/permissions/${enc(business)}/${enc(contact)}`, body);
+  },
+  getFlow: (idOrName) => request('GET', `/_sim/whatsapp/flows/${enc(idOrName)}`),
+  exchangeFlow: (idOrName, payload) => request('POST', `/_sim/whatsapp/flows/${enc(idOrName)}/exchange`, payload),
+  recordClick: (business, contact, id, url) =>
+    request('POST', `/_sim/whatsapp/chats/${enc(business)}/${enc(contact)}/messages/${enc(id)}/click`, url ? { url } : {}),
 
   // Webhooks & Faults
   listWebhooks: (limit = 200) => request('GET', `/_sim/webhooks${qs({ limit })}`),
+  listSkippedWebhooks: (limit = 50) => request('GET', `/_sim/webhooks/skipped${qs({ limit })}`),
+  diagnoseWebhook: (object, objectId, field = 'messages') =>
+    request('GET', `/_sim/webhooks/diagnose${qs({ object, objectId, field })}`),
   replayWebhook: (id) => request('POST', '/_sim/webhooks/replay', { id }),
   getFaults: () => request('GET', '/_sim/faults'),
   saveFaults: (state) => request('POST', '/_sim/faults', state),

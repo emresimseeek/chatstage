@@ -4,6 +4,7 @@
 import { paginateControl, windowOpenUntil } from '../../core/chat/index.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { handleAccountStateControl, handlePhoneStateControl, handleTemplateControl } from './control-state.ts';
+import { handleFlowExchangeControl, handleGetFlowControl, handleRecordClickControl } from './control-flows.ts';
 import { controlError } from './errors.ts';
 import { issueMediaDownloadUrl, storeMediaAsset } from './media.ts';
 import { computeHealthStatus } from './health.ts';
@@ -208,7 +209,13 @@ function buildInboundPayload(
   }
   if (type === 'interactive') {
     const inter = asRecord(params.interactive) ?? {};
-    return { type, webhookMsg: { ...base, type: 'interactive', interactive: inter }, msgPatch: { interactive: inter } };
+    const nfm = asRecord(inter.nfm_reply);
+    const displayText = typeof nfm?.body === 'string' && nfm.body ? nfm.body : undefined;
+    return {
+      type,
+      webhookMsg: { ...base, type: 'interactive', interactive: inter },
+      msgPatch: { interactive: inter, ...(displayText ? { text: displayText } : {}) },
+    };
   }
   if (type === 'order') {
     const order = asRecord(params.order) ?? { catalog_id: '', product_items: [] };
@@ -392,6 +399,9 @@ export function buildWhatsappControlRoutes(): Array<{
     { method: 'POST', pattern: '/chats/:business/:contact/reactions', handler: handleCustomerReaction },
     { method: 'POST', pattern: '/chats/:business/:contact/messages/:id/edit', handler: (ctx, p) => handleCustomerEditOrUnsend(ctx, p, 'edit') },
     { method: 'POST', pattern: '/chats/:business/:contact/messages/:id/unsend', handler: (ctx, p) => handleCustomerEditOrUnsend(ctx, p, 'unsend') },
+    { method: 'POST', pattern: '/chats/:business/:contact/messages/:id/click', handler: handleRecordClickControl },
+    { method: 'GET', pattern: '/flows/:id', handler: handleGetFlowControl },
+    { method: 'POST', pattern: '/flows/:id/exchange', handler: handleFlowExchangeControl },
     { method: 'POST', pattern: '/messages/:id/status', handler: handleManualStatus },
     { method: 'GET', pattern: '/settings', handler: handleControlSettings },
     { method: 'POST', pattern: '/settings', handler: handleControlSettings },

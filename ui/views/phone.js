@@ -10,7 +10,8 @@ import { createChatList } from '../components/chatlist.js';
 import { createComposer } from '../components/composer.js';
 import { icon } from '../components/icons.js';
 import { createInspector } from '../components/inspector.js';
-import { openNewCustomerModal, showToast } from '../components/modals.js';
+import { openLocationModal, openNewCustomerModal, showToast } from '../components/modals.js';
+import { buildAddressSheet, buildFlowSheet, buildMoreButtonsSheet } from '../components/nfm-sheets.js';
 import { bindScrollVisibility, buildListSheet, renderMessageStream, renderPhoneHeaderContent, renderStatusBarContent, snapStreamToBottom, wireDropZone } from '../components/stream.js';
 
 export function createPhoneView({ onRouteChange, getSimNowMs }) {
@@ -21,6 +22,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   const frame = el('div', { class: 'phone-frame', dataset: { channel: 'whatsapp' } });
   const statusBar = el('div', { class: 'phone-statusbar' });
   const phoneHeader = el('div', { class: 'phone-header' });
+  const setupBanner = el('div', { class: 'setup-fault-banner', hidden: true, role: 'status' });
   const stream = el('div', { class: 'msg-stream', role: 'log', 'aria-live': 'polite' });
   const dropOverlay = el('div', { class: 'drop-overlay', hidden: true });
   const homeBar = el('div', { class: 'phone-homebar' }, el('div', { class: 'phone-homebar-pill' }));
@@ -29,7 +31,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     channel: 'whatsapp', businesses: [], businessId: '', contacts: [], chats: [], rows: [],
     contactId: '', messages: [], nextCursor: null, loadingOlder: false, selectedMsgId: '',
     inspectorOpen: false, settings: null, webhooks: [], callPermission: { state: 'none', until: null },
-    businessTyping: false, unreadCount: 0, newestId: '',
+    businessTyping: false, unreadCount: 0, newestId: '', setupIssue: null,
   };
 
   let activeSheet = null;
@@ -113,6 +115,32 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     if (state.inspectorOpen) { renderInspector(); void loadInspectorData(); }
   }
 
+  function renderSetupBanner() {
+    clear(setupBanner);
+    const issue = state.setupIssue;
+    if (!issue) { setupBanner.hidden = true; return; }
+    setupBanner.hidden = false;
+    setupBanner.append(
+      icon.alert(13),
+      el('span', { class: 'setup-fault-text' }, issue.message),
+      issue.fixRoute ? el('a', { class: 'setup-fault-link', href: issue.fixRoute }, t('wh.fixLink')) : null,
+    );
+  }
+
+  async function refreshSetupIssue() {
+    const biz = getBiz();
+    if (!biz) { state.setupIssue = null; renderSetupBanner(); return; }
+    const objType = state.channel === 'whatsapp' ? 'whatsapp_business_account' : state.channel === 'messenger' ? 'page' : 'instagram';
+    const objId = state.channel === 'whatsapp' ? (biz.waba_id || biz.id) : biz.id;
+    try {
+      const res = await api.diagnoseWebhook(objType, objId, 'messages');
+      state.setupIssue = res?.issue || null;
+    } catch {
+      state.setupIssue = null;
+    }
+    renderSetupBanner();
+  }
+
   async function sendCustomerPayload(payload) {
     if (!state.businessId || !state.contactId) return;
     try {
@@ -174,6 +202,71 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
         activeSheet = buildListSheet({ msg, action, onClose: closeOverlays, onPick: (m, r) => void sendCustomerPayload({ type: 'list_reply', reply_to: m.id, interactive: { type: 'list_reply', list_reply: { id: r.id, title: r.title, description: r.description } } }) });
         frame.appendChild(activeSheet);
       },
+      onUrlClick: (msg, url) => {
+        if (state.channel === 'whatsapp' && state.businessId && state.contactId) {
+          void api.recordClick(state.businessId, state.contactId, msg.id, url).catch(() => {});
+        }
+        showToast(url ? `${t('chat.clickCounted')}: ${url}` : t('chat.clickCounted'), 'info');
+      },
+      onOpenFlow: (msg, params) => {
+        closeOverlays();
+        const flowRef = params?.flow_id || params?.flow_name || '';
+        activeSheet = buildFlowSheet({
+          title: params?.flow_cta || params?.text || t('chat.openFlow'),
+          flowRef,
+          flowToken: params?.flow_token || 'unused',
+          initialScreen: params?.flow_action_payload?.screen || params?.navigate_screen || '',
+          initialData: params?.flow_action_payload?.data || params?.flow_action_data || {},
+          flowAction: params?.flow_action || 'navigate',
+          onClose: closeOverlays,
+          onComplete: (nfmReply) => void sendCustomerPayload({ type: 'interactive', reply_to: msg.id, interactive: { type: 'nfm_reply', nfm_reply: nfmReply } }),
+        });
+        frame.appendChild(activeSheet);
+      },
+      onAddressRequest: (msg, action) => {
+        closeOverlays();
+        activeSheet = buildAddressSheet({
+          action, onClose: closeOverlays,
+          onSubmit: (nfmReply) => void sendCustomerPayload({ type: 'interactive', reply_to: msg.id, interactive: { type: 'nfm_reply', nfm_reply: nfmReply } }),
+        });
+        frame.appendChild(activeSheet);
+      },
+      onLocationRequest: (msg) => openLocationModal((loc) => void sendCustomerPayload({ type: 'location', location: loc, reply_to: msg.id })),
+      onCallPermissionReply: async (msg, choice) => {
+        if (!state.businessId || !state.contactId) return;
+        try {
+          const permState = choice === 'decline' ? 'none' : choice;
+          const until = choice === 'temporary' ? Math.floor(getSimNowMs() / 1000) + 7 * 86400 : null;
+          state.callPermission = await api.setCallPermission(state.businessId, state.contactId, permState, until, msg.id);
+          showToast(t(choice === 'decline' ? 'chat.callPermDeclined' : 'chat.callPermGranted'), choice === 'decline' ? 'info' : 'ok');
+          if (state.inspectorOpen) renderInspector();
+        } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+      },
+      onCallBusiness: () => { const biz = getBiz(); if (biz && state.contactId) void callOverlay.startOutgoing(biz, state.contactId); },
+      onMoreButtons: (msg, buttons) => {
+        closeOverlays();
+        activeSheet = buildMoreButtonsSheet({
+          title: t('chat.seeAllOptions'), buttons, onClose: closeOverlays,
+          onPick: (b, label) => {
+            const bType = String(b.type || '').toUpperCase();
+            if (bType === 'URL' && b.url) {
+              if (state.channel === 'whatsapp') void api.recordClick(state.businessId, state.contactId, msg.id, b.url).catch(() => {});
+              showToast(`${t('chat.clickCounted')}: ${b.url}`, 'info');
+            } else if (bType === 'PHONE_NUMBER' && b.phone_number) {
+              showToast(t('chat.phoneInfo', { phone: b.phone_number }), 'info');
+            } else if (bType === 'COPY_CODE') {
+              const code = b.coupon_code || b.example || '';
+              if (code && navigator.clipboard?.writeText) void navigator.clipboard.writeText(String(code)).catch(() => {});
+              showToast(t('chat.copiedCode', { code: code || label }), 'info');
+            } else if (bType === 'VOICE_CALL') {
+              const biz = getBiz(); if (biz && state.contactId) void callOverlay.startOutgoing(biz, state.contactId);
+            } else {
+              void sendCustomerPayload({ type: 'button', reply_to: msg.id, button: { payload: b.payload || b.id || label, text: label } });
+            }
+          },
+        });
+        frame.appendChild(activeSheet);
+      },
       onInfo: (msg) => showToast(msg, 'info'), onNewCustomer: openCreateCustomer,
       setActiveReactPop: (n) => { activeReactPop = n; }, getActiveReactPop: () => activeReactPop,
     });
@@ -210,7 +303,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       state.chats = (await api.listChats(state.channel, state.businessId))?.data || [];
       state.rows = mergeChatsAndContacts(state.chats, state.contacts);
       if (!state.contactId && state.rows.length > 0) state.contactId = state.rows[0].contact.id;
-      renderChatList(); renderPhoneHeader();
+      renderChatList(); renderPhoneHeader(); void refreshSetupIssue();
       if (state.contactId) await loadMessages(true); else renderStream(false);
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
   }
@@ -261,7 +354,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   wireDropZone(frame, dropOverlay, (f) => composer.attachFile(f));
 
   dropOverlay.textContent = t('chat.dropHere');
-  frame.append(statusBar, phoneHeader, stream, composer.el, homeBar, callOverlay.el, dropOverlay);
+  frame.append(statusBar, phoneHeader, setupBanner, stream, composer.el, homeBar, callOverlay.el, dropOverlay);
   device.appendChild(frame);
   stage.append(stageTools, device);
   root.append(chatList.el, stage, inspector.el);
@@ -279,7 +372,14 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       } else if (ev.type === 'chat.status' && d.channel === state.channel) { state.messages = applyStatusEvent(state.messages, d); renderStream(false); if (state.inspectorOpen) renderInspector(); }
       else if (ev.type === 'chat.typing' && d.channel === state.channel && d.business === state.businessId && d.contact === state.contactId && d.by === 'business') { state.businessTyping = Boolean(d.on); renderPhoneHeader(); renderStream(false); }
       else if (ev.type === 'call.changed') callOverlay.handleCallEvent(d, getBiz());
-      else if (ev.type.startsWith('webhook.') && state.inspectorOpen) void loadInspectorData();
+      else if (ev.type === 'webhook.skipped') {
+        const biz = getBiz();
+        const objId = state.channel === 'whatsapp' ? (biz?.waba_id || biz?.id) : biz?.id;
+        if (!d.objectId || d.objectId === objId) { state.setupIssue = d; renderSetupBanner(); }
+      } else if (ev.type.startsWith('webhook.')) {
+        if (ev.type === 'webhook.delivered') void refreshSetupIssue();
+        if (state.inspectorOpen) void loadInspectorData();
+      }
     },
     refreshClock: renderStatusBar,
     refreshLabels() { dropOverlay.textContent = t('chat.dropHere'); composer.refreshLabels(); renderStageTools(); renderChatList(); renderPhoneHeader(); renderStream(false); if (state.inspectorOpen) renderInspector(); },
