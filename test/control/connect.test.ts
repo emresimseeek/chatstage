@@ -43,10 +43,12 @@ describe('/_sim/connect', () => {
       assert.equal(r1.status, 200);
       const c1 = await r1.json() as {
         graph_url: string;
+        graph_http_url: string | null;
         ca_url: string | null;
         channels: Array<{ channel: string; connected: boolean; values: Array<{ key: string; value: string; secret: boolean }> }>;
       };
       assert.ok(c1.graph_url.startsWith('http'));
+      assert.equal(c1.graph_http_url, null);
       assert.equal(c1.channels.length, 3);
 
       const wa = c1.channels.find((c) => c.channel === 'whatsapp')!;

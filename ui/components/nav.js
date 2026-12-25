@@ -15,7 +15,7 @@ const NAV_ITEMS = [
   { view: 'business', labelKey: 'nav.business', iconFn: icon.business },
 ];
 
-export function createNavRail({ onThemeToggle, getTheme, onServerSettings, onLogout, mode = 'local' }) {
+export function createNavRail({ onThemeToggle, getTheme, onServerAddresses, onServerSettings, onLogout, mode = 'local' }) {
   const root = el('nav', { class: 'nav-rail', 'aria-label': t('app.name') });
   const itemsWrap = el('div', { class: 'nav-items' });
   const footWrap = el('div', { class: 'nav-foot' });
@@ -54,6 +54,13 @@ export function createNavRail({ onThemeToggle, getTheme, onServerSettings, onLog
         onSelect: () => setLang(lang === 'en' ? 'tr' : 'en'),
       },
     ];
+    if (typeof onServerAddresses === 'function') {
+      menuItems.push({
+        icon: icon.link(17),
+        label: t('server.addressesTitle'),
+        onSelect: () => onServerAddresses(),
+      });
+    }
     if (typeof onServerSettings === 'function') {
       menuItems.push({
         icon: icon.server(17),

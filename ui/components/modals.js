@@ -1,7 +1,8 @@
 // Thin wrappers over kit.js dialogs/toasts for existing phone & view modals.
 import { el, safeUrl } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
-import { button, closeKitModal, dialog, field, input, toast } from './kit.js';
+import { api } from '../lib/api.js';
+import { button, closeKitModal, dialog, field, input, keyValue, toast } from './kit.js';
 
 export const closeModal = closeKitModal;
 export const showToast = toast;
@@ -111,6 +112,42 @@ export function openContactModal(onSubmit) {
       button({ label: t('chat.send'), variant: 'main', onClick: submit }),
     ],
   });
+}
+
+export async function openServerAddressesModal() {
+  const origin = typeof location !== 'undefined' ? location.origin : '';
+  const body = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } });
+  const dlg = dialog({
+    title: t('server.addressesTitle'),
+    body,
+    footer: [button({ label: t('chat.close'), onClick: () => dlg.close() })],
+  });
+  const renderRows = (info) => {
+    const entries = [{ key: t('server.addr.screen'), value: origin, copy: true }];
+    if (info?.graph_url) {
+      const isHttps = String(info.graph_url).startsWith('https://');
+      entries.push({
+        key: t(isHttps ? 'server.addr.graphHttps' : 'server.addr.graphHttp'),
+        value: info.graph_url,
+        copy: true,
+      });
+    }
+    if (info?.graph_http_url && info.graph_http_url !== info.graph_url) {
+      entries.push({ key: t('server.addr.graphHttp'), value: info.graph_http_url, copy: true });
+    }
+    entries.push({ key: t('server.addr.control'), value: `${origin}/_sim`, copy: true });
+    if (info?.ca_url) {
+      entries.push({ key: t('server.addr.ca'), value: info.ca_url, copy: true });
+    }
+    body.replaceChildren(keyValue(entries));
+  };
+  renderRows(null);
+  try {
+    const info = await api.getConnect();
+    renderRows(info);
+  } catch {
+    renderRows(null);
+  }
 }
 
 export function openLightbox(src, caption) {

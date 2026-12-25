@@ -38,7 +38,7 @@ cd chatstage
 npm start
 ```
 
-Open `http://127.0.0.1:4700` for the screen. Point your application at `http://127.0.0.1:4700` (HTTP) or `https://127.0.0.1:4743` (HTTPS, CA at `http://127.0.0.1:4700/ca.pem`).
+Open `http://127.0.0.1:4700` and click **Connect** in the left rail to copy your IDs, tokens, and Graph API address and register your webhook. For a first local try you can use `http://127.0.0.1:4700` (no certificate needed) or `https://127.0.0.1:4743` (CA at `http://127.0.0.1:4700/ca.pem`).
 
 ## Documentation
 

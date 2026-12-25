@@ -6,10 +6,12 @@ import { getLang, onLangChange, t } from './i18n/index.js';
 import { navigate, parseRoute } from './lib/router.js';
 import { createNavRail } from './components/nav.js';
 import { button, emptyState, head, panel } from './components/kit.js';
-import { closeModal } from './components/modals.js';
+import { registerConnectOpener } from './lib/connect.js';
+import { closeModal, openServerAddressesModal } from './components/modals.js';
 import { mountLoginScreen, openServerSettingsModal } from './login.js';
 import { createAdsView } from './views/ads.js';
 import { createBusinessView } from './views/business.js';
+import { openConnectDialog } from './views/connect.js';
 import { createFaultsView } from './views/faults.js';
 import { createPhoneView } from './views/phone.js';
 import { createWebhooksView } from './views/webhooks.js';
@@ -74,6 +76,9 @@ function mountApp(appEl, mode, onLogout) {
   const openServer = () => {
     void openServerSettingsModal({ mode, onLogout: () => { cleanup(); onLogout(); } });
   };
+  const openAddresses = () => {
+    void openServerAddressesModal();
+  };
   const nav = createNavRail({
     mode,
     getTheme: () => theme,
@@ -81,6 +86,7 @@ function mountApp(appEl, mode, onLogout) {
       applyTheme(theme === 'dark' ? 'light' : 'dark');
       nav.rerender();
     },
+    onServerAddresses: openAddresses,
     onServerSettings: openServer,
     onLogout: mode === 'server'
       ? async () => { try { await api.logout(); } catch { /* ignore */ } cleanup(); onLogout(); }
@@ -90,8 +96,39 @@ function mountApp(appEl, mode, onLogout) {
   const connBanner = el('div', { class: 'conn-banner', hidden: true, role: 'alert' });
   const viewHost = el('main', { class: 'view-host' });
   const workspace = el('div', { class: 'workspace' }, connBanner, viewHost);
+  let connectDlg = null;
+  let returnHash = '#/phone?channel=whatsapp';
+  const showConnectDialog = (channel) => {
+    const ch = channel || 'whatsapp';
+    if (connectDlg) {
+      connectDlg.setChannel(ch);
+      return;
+    }
+    const targetHash = `#/connect/${ch}`;
+    if (!location.hash.startsWith('#/connect')) {
+      returnHash = location.hash || '#/phone?channel=whatsapp';
+      history.replaceState(null, '', targetHash);
+    }
+    connectDlg = openConnectDialog({
+      initialChannel: ch,
+      onChannelChange: (nextCh) => {
+        history.replaceState(null, '', `#/connect/${nextCh}`);
+      },
+      onClose: () => {
+        connectDlg = null;
+        if (location.hash.startsWith('#/connect')) {
+          history.replaceState(null, '', returnHash);
+        }
+        nav.update({ view: activeViewKey || 'phone' });
+      },
+    });
+    nav.update({ view: 'connect' });
+  };
+  registerConnectOpener(showConnectDialog);
+
   const onKeydown = (ev) => {
     if (ev.key === 'Escape') {
+      if (connectDlg) { connectDlg.close(); return; }
       closeModal();
       views.phone.closeOverlays();
     } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && activeViewKey === 'phone') {
@@ -105,6 +142,8 @@ function mountApp(appEl, mode, onLogout) {
     if (cleaned) return;
     cleaned = true;
     clearInterval(clockTimer);
+    registerConnectOpener(null);
+    if (connectDlg) { connectDlg.close(); connectDlg = null; }
     window.removeEventListener('hashchange', applyRoute);
     window.removeEventListener('keydown', onKeydown);
     window.removeEventListener('chatstage:unauthorized', onUnauth);
@@ -148,6 +187,21 @@ function mountApp(appEl, mode, onLogout) {
 
   function applyRoute() {
     const route = parseRoute(location.hash);
+    if (route.view === 'connect') {
+      const ch = route.parts?.[0] || 'whatsapp';
+      if (!activeViewKey) {
+        activeViewKey = 'phone';
+        lastSubKey = 'phone:whatsapp::';
+        clear(viewHost);
+        viewHost.appendChild(views.phone.el);
+        views.phone.mount({ view: 'phone', parts: [], channel: 'whatsapp', business: '', contact: '', waba: '' });
+      }
+      showConnectDialog(ch);
+      return;
+    }
+    if (connectDlg) {
+      connectDlg.close();
+    }
     const subKey = route.view === 'phone'
       ? `phone:${route.channel}:${route.business}:${route.contact}`
       : `${route.view}:${(route.parts || []).join('/')}:${route.waba || ''}`;
@@ -182,12 +236,14 @@ function mountApp(appEl, mode, onLogout) {
 
   stream.onEvent((ev) => {
     if (ev.type === '_reconnected') void syncClock();
+    connectDlg?.handleEvent?.(ev);
     views[activeViewKey]?.handleEvent?.(ev);
   });
 
   onLangChange(() => {
     nav.rerender();
     renderBanner(stream.status);
+    connectDlg?.refreshLabels?.();
     for (const v of Object.values(views)) v.refreshLabels?.();
   });
 
