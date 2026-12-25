@@ -463,28 +463,29 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
     ...(templateId ? { template_id: templateId } : {}),
   };
   saveMessage(ctx, msg);
-  chat.last_message_id = wamid;
+  const isReaction = msgType === 'reaction';
+  // docs: business-messaging/whatsapp/messages/reaction-messages.md — reactions annotate a target message.
+  if (!isReaction) chat.last_message_id = wamid;
   chat.business_typing = false;
   chat.pair_send_timestamps = [...recentPair, now];
   saveChat(ctx, chat);
-  ctx.events.emit('chat.message', toContractMessage(msg, ctx));
+  if (!isReaction) ctx.events.emit('chat.message', toContractMessage(msg, ctx));
 
   if (chat.last_inbound_at !== null && chat.last_inbound_at > now) { chat.last_inbound_at = now; saveChat(ctx, chat); }
   const windowOpen = chat.last_inbound_at !== null && now - chat.last_inbound_at <= CUSTOMER_SERVICE_WINDOW_MS;
   const suppliedHash = typeof ctx.req.params.recipient_identity_key_hash === 'string' ? ctx.req.params.recipient_identity_key_hash : undefined;
-  if (settings.identity_check_enabled && suppliedHash && suppliedHash !== contact.identity_key_hash) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 137000);
-  else if (msgType === 'reaction') {
+  if (settings.identity_check_enabled && suppliedHash && suppliedHash !== contact.identity_key_hash) {
+    const failed = await applyMessageStatus(ctx, phone, contact, msg, 'failed', 137000);
+    if (isReaction) ctx.events.emit('chat.message', toContractMessage(failed, ctx));
+  } else if (isReaction) {
     const err = applyReactionMutation(ctx, msg.reply_to ?? '', msg.text ?? '');
-    await applyMessageStatus(ctx, phone, contact, msg, err ? 'failed' : 'sent', err ?? undefined);
-  } else if (msgType !== 'template' && !windowOpen) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131047); else if (shouldFailSpamLimit(ctx)) {
-    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131048);
-  } else if (shouldFailMarketingPerUser(ctx, category, windowOpen)) {
-    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131049);
-  } else if (!checkAndRecordPortfolioLimit(ctx, phone, contact.id, windowOpen).allowed) {
-    await applyMessageStatus(
-      ctx, phone, contact, msg, 'failed', 130429,
-      'Business portfolio messaging limit reached (unique users outside customer service window in 24h).',
-    );
+    const updated = await applyMessageStatus(ctx, phone, contact, msg, err ? 'failed' : 'sent', err ?? undefined);
+    if (err) ctx.events.emit('chat.message', toContractMessage(updated, ctx));
+  } else if (msgType !== 'template' && !windowOpen) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131047);
+  else if (shouldFailSpamLimit(ctx)) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131048);
+  else if (shouldFailMarketingPerUser(ctx, category, windowOpen)) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131049);
+  else if (!checkAndRecordPortfolioLimit(ctx, phone, contact.id, windowOpen).allowed) {
+    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 130429, 'Business portfolio messaging limit reached (unique users outside customer service window in 24h).');
   } else if (linkedMedia) {
     // Download linked media after returning 200 so failures report webhook failed (131053).
     scheduleLinkedMediaFetch(ctx, phone, contact, msg, linkedMedia, deliverPostAcceptStatuses, (m) => toContractMessage(m, ctx));
