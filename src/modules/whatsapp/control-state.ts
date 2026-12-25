@@ -2,6 +2,7 @@
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { controlError } from './errors.ts';
 import { computeHealthStatus } from './health.ts';
+import { getMessagingLimitSnapshot, setPortfolioMessagingTier, tierNumericLimit } from './limits.ts';
 import { findWabaForPhone, getTemplate, normalizeDigits, TYPE_PHONE, TYPE_WABA } from './state.ts';
 import { reviewTemplate, updateTemplateCategory, updateTemplateQuality } from './templates.ts';
 import { dispatchAccountWebhook } from './webhooks.ts';
@@ -48,12 +49,23 @@ export async function handlePhoneStateControl(
         allowed_recipients: Array.isArray(phone.fields.allowed_recipients) ? phone.fields.allowed_recipients : [],
         health_state: typeof phone.fields.health_state === 'string' ? phone.fields.health_state : 'ok',
         health_status: computeHealthStatus(ctx, phone, 'PHONE_NUMBER'),
+        messaging_limit: getMessagingLimitSnapshot(ctx, phone),
       },
     };
   }
   const patch: Record<string, unknown> = {};
   for (const k of ['status', 'quality_rating', 'code_verification_status', 'name_status', 'messaging_limit_tier']) {
     if (ctx.req.params[k] !== undefined) patch[k] = ctx.req.params[k];
+  }
+  const requestedTier = typeof ctx.req.params.whatsapp_business_manager_messaging_limit === 'string'
+    ? ctx.req.params.whatsapp_business_manager_messaging_limit
+    : typeof ctx.req.params.messaging_limit_tier === 'string'
+      ? ctx.req.params.messaging_limit_tier
+      : undefined;
+  if (requestedTier) {
+    const normalized = setPortfolioMessagingTier(ctx, phone, requestedTier);
+    patch.messaging_limit_tier = normalized;
+    patch.whatsapp_business_manager_messaging_limit = normalized;
   }
   if (ctx.req.params.allowed_recipients_enabled !== undefined) {
     if (typeof ctx.req.params.allowed_recipients_enabled !== 'boolean') {
@@ -79,11 +91,18 @@ export async function handlePhoneStateControl(
   const updated: GraphObject = { ...phone, fields: { ...phone.fields, ...patch, id: phone.id }, updated: ctx.clock.nowMs() };
   ctx.store.putObject(updated);
   const waba = findWabaForPhone(ctx, phone.id);
-  if (waba && ctx.req.params.messaging_limit_tier) {
+  if (waba && requestedTier) {
+    const normTier = String(patch.whatsapp_business_manager_messaging_limit ?? requestedTier);
+    await dispatchAccountWebhook(ctx, waba.id, 'business_capability_update', {
+      max_daily_conversation_per_phone: tierNumericLimit(normTier),
+      max_daily_conversations_per_business: normTier,
+      max_phone_numbers_per_waba: 25,
+    });
     await dispatchAccountWebhook(ctx, waba.id, 'phone_number_quality_update', {
       display_phone_number: normalizeDigits(String(phone.fields.display_phone_number ?? '')),
       event: 'THROUGHPUT_UPGRADE',
-      current_limit: String(ctx.req.params.messaging_limit_tier),
+      current_limit: normTier,
+      max_daily_conversations_per_business: normTier,
     });
   }
   return {
@@ -94,6 +113,7 @@ export async function handlePhoneStateControl(
       allowed_recipients: Array.isArray(updated.fields.allowed_recipients) ? updated.fields.allowed_recipients : [],
       health_state: typeof updated.fields.health_state === 'string' ? updated.fields.health_state : 'ok',
       health_status: computeHealthStatus(ctx, updated, 'PHONE_NUMBER'),
+      messaging_limit: getMessagingLimitSnapshot(ctx, updated),
     },
   };
 }

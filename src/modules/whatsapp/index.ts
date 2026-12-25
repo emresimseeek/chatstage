@@ -24,6 +24,7 @@ import {
   handleUploadMedia,
 } from './media.ts';
 import { handleSendMessage } from './messages.ts';
+import { getPortfolioMessagingTier } from './limits.ts';
 import {
   PHONE_DEFAULT_FIELDS,
   WABA_DEFAULT_FIELDS,
@@ -152,6 +153,8 @@ const whatsappModule: SimModule = {
         search_visibility: (_ctx, obj) => (typeof obj.fields.search_visibility === 'string' ? obj.fields.search_visibility : 'VISIBLE'),
         certificate: (_ctx, obj) => (typeof obj.fields.certificate === 'string' ? obj.fields.certificate : undefined),
         conversational_automation: (_ctx, obj) => obj.fields.conversational_automation,
+        whatsapp_business_manager_messaging_limit: (ctx, obj) => getPortfolioMessagingTier(ctx, obj),
+        messaging_limit_tier: (ctx, obj) => getPortfolioMessagingTier(ctx, obj),
       },
     },
     [TYPE_WABA]: {
@@ -177,6 +180,7 @@ const whatsappModule: SimModule = {
         conversation_analytics: (ctx, obj) => computeConversationAnalytics(ctx, obj),
         pricing_analytics: (ctx, obj) => computePricingAnalytics(ctx, obj),
         template_analytics: (ctx, obj) => computeTemplateAnalytics(ctx, obj),
+        whatsapp_business_manager_messaging_limit: (ctx, obj) => getPortfolioMessagingTier(ctx, obj),
       },
     },
     [TYPE_TEMPLATE]: {

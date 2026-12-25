@@ -72,6 +72,12 @@ export const WA_ERRORS: Record<number, WaErrorDescriptor> = {
     details: 'More than 24 hours have passed since the customer last replied to this number.',
     httpStatus: 400,
   },
+  131048: {
+    code: 131048,
+    title: 'Spam rate limit hit',
+    details: 'Message failed to send because there are restrictions on how many messages can be sent from this phone number.',
+    httpStatus: 400,
+  },
   131049: {
     code: 131049,
     title: 'This message was not delivered to maintain healthy ecosystem engagement.',
@@ -100,6 +106,13 @@ export const WA_ERRORS: Record<number, WaErrorDescriptor> = {
     code: 131056,
     title: 'Pair rate limit hit',
     details: 'Too many messages sent from the sender phone number to the same recipient phone number in a short period of time.',
+    httpStatus: 429,
+    isTransient: true,
+  },
+  131057: {
+    code: 131057,
+    title: 'Account in maintenance mode',
+    details: 'Business phone number is temporarily unavailable while upgrading throughput level.',
     httpStatus: 429,
     isTransient: true,
   },

@@ -15,6 +15,13 @@ import { authError, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waExactError, waGraphError, waInvalidParamDetails, waParamError, waRecipientNotAllowedError } from './errors.ts';
 import { validateInteractive } from './interactive.ts';
+import {
+  checkAndRecordPortfolioLimit,
+  enforceWhatsappSendRateLimits,
+  maybeAutoScalePortfolio,
+  shouldFailMarketingPerUser,
+  shouldFailSpamLimit,
+} from './limits.ts';
 import { scheduleLinkedMediaFetch, type LinkedMediaFetchJob } from './media-fetch.ts';
 import { validateMessageEnvelope, validateMessagePayloadSchema } from './schema.ts';
 import {
@@ -408,20 +415,21 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   }
 
   const now = ctx.clock.nowMs();
-  if (settings.rate_limit_per_min > 0 && listAllOutboundSince(ctx, phoneId, now - 60_000) >= settings.rate_limit_per_min) {
-    throw waGraphError(130429);
-  }
   const contact = ensureContact(ctx, recipientInput);
   const chat = getChat(ctx, phoneId, contact.id);
   const recentPair = chat.pair_send_timestamps.filter((t) => now - t < 6000);
-  if (settings.pair_limit_per_6s > 0 && recentPair.length >= settings.pair_limit_per_6s) {
-    throw waGraphError(131056);
-  }
   if (isContactBlocked(phone, contact)) throw waGraphError(131026, 'Recipient is blocked by this business number.');
 
   const { recordPatch, category, templateId, isCallPermissionRequest, linkedMedia } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
   const bizOpaque = coerceScalarString(ctx.req.params.biz_opaque_callback_data);
   if (bizOpaque && bizOpaque.length > 512) throw waExactError('Param biz_opaque_callback_data must be at most 512 characters long.');
+  enforceWhatsappSendRateLimits(ctx, phone, contact.id);
+  if (settings.pair_limit_per_6s > 0 && recentPair.length >= settings.pair_limit_per_6s) {
+    throw waGraphError(131056);
+  }
+  if (settings.rate_limit_per_min > 0 && listAllOutboundSince(ctx, phoneId, now - 60_000) >= settings.rate_limit_per_min) {
+    throw waGraphError(130429);
+  }
   const ctxReply = asRecord(ctx.req.params.context);
   const replyTo = coerceScalarString(ctxReply?.message_id) ?? recordPatch.reply_to;
   if (isCallPermissionRequest) {
@@ -453,11 +461,21 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
     await applyMessageStatus(ctx, phone, contact, msg, err ? 'failed' : 'sent', err ?? undefined);
   } else if (msgType !== 'template' && !windowOpen) {
     await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131047);
+  } else if (shouldFailSpamLimit(ctx)) {
+    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131048);
+  } else if (shouldFailMarketingPerUser(ctx, category, windowOpen)) {
+    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131049);
+  } else if (!checkAndRecordPortfolioLimit(ctx, phone, contact.id, windowOpen).allowed) {
+    await applyMessageStatus(
+      ctx, phone, contact, msg, 'failed', 130429,
+      'Business portfolio messaging limit reached (unique users outside customer service window in 24h).',
+    );
   } else if (linkedMedia) {
     // Download linked media after returning 200 so failures report webhook failed (131053).
     scheduleLinkedMediaFetch(ctx, phone, contact, msg, linkedMedia, deliverPostAcceptStatuses, toContractMessage);
   } else {
     await deliverPostAcceptStatuses(ctx, phone, contact, msg);
+    await maybeAutoScalePortfolio(ctx, phone);
   }
 
   return { status: 200, body: buildSendResponse(recipientInput, contact, wamid, sentToBsuid, sentToParent) };

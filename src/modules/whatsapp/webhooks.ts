@@ -412,7 +412,7 @@ export async function dispatchTemplateCategoryWebhook(
 export async function dispatchAccountWebhook(
   ctx: SimContext,
   wabaId: string,
-  field: 'account_update' | 'phone_number_quality_update' | 'phone_number_name_update',
+  field: 'account_update' | 'phone_number_quality_update' | 'phone_number_name_update' | 'business_capability_update',
   value: Record<string, unknown>,
 ): Promise<void> {
   await ctx.webhooks.dispatch({
