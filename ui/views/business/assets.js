@@ -1,112 +1,233 @@
-// Business detail renderers for ProductCatalog (with products), BusinessUser, SystemUser, and Tokens.
-import { el, safeUrl } from '../../lib/dom.js';
-import { formatDateTime } from '../../lib/format.js';
-import { getLang, t } from '../../i18n/index.js';
-import { copyableId, foldableJson, secretField, statusPill } from '../../components/controls.js';
+// Unified asset manager: Pages, Instagram, WABAs, Ad accounts, Pixels, Catalogs
+// with add, edit, remove, and assigning users with tasks via Graph /{asset}/assigned_users.
+import { clear, el } from '../../lib/dom.js';
+import { graph } from '../../lib/graph.js';
+import { copyableId, statusPill } from '../../components/controls.js';
+import { bt } from './text.js';
+import {
+  confirmDelete,
+  ctrlReq,
+  editorSplit,
+  errorSlot,
+  fieldRow,
+  makeDataTable,
+  pageHead,
+  section,
+  subTabs,
+  toastOk,
+} from './ui.js';
 
-function kv(label, valueNode) {
-  return el('div', { class: 'biz-kv' }, el('span', {}, label), valueNode);
-}
+const KINDS = [
+  { key: 'pages', type: 'Page', labelKey: 'ast.pages', tasks: ['MANAGE', 'CREATE_CONTENT', 'MODERATE', 'MESSAGING', 'ADVERTISE', 'ANALYZE'] },
+  { key: 'instagram', type: 'IGUser', labelKey: 'ast.instagram', tasks: ['MANAGE', 'CREATE_CONTENT', 'MODERATE', 'MESSAGING', 'ANALYZE'] },
+  { key: 'wabas', type: 'WhatsAppBusinessAccount', labelKey: 'ast.wabas', tasks: ['MANAGE', 'DEVELOP'] },
+  { key: 'ad_accounts', type: 'AdAccount', labelKey: 'ast.ad_accounts', tasks: ['MANAGE', 'ADVERTISE', 'ANALYZE'] },
+  { key: 'pixels', type: 'AdsPixel', labelKey: 'ast.pixels', tasks: ['EDIT', 'ANALYZE'] },
+  { key: 'catalogs', type: 'ProductCatalog', labelKey: 'ast.catalogs', tasks: ['MANAGE', 'ADVERTISE'] },
+];
 
-function section(title, body) {
-  return el('div', { class: 'biz-section' },
-    el('div', { class: 'biz-section-head' }, el('span', {}, title)),
-    el('div', { class: 'biz-section-body' }, body),
+export function renderAssetsPage(ctx, kind = 'pages', mode = 'list', assetId = '') {
+  const meta = KINDS.find((k) => k.key === kind) || KINDS[0];
+  const items = (ctx.objects || []).filter((o) => o.type === meta.type);
+  if (mode === 'new') return renderAssetEditor(ctx, meta, null);
+  if (mode === 'edit') {
+    const target = items.find((o) => o.id === assetId);
+    if (target) return renderAssetEditor(ctx, meta, target);
+  }
+  if (mode === 'assign') {
+    const target = items.find((o) => o.id === assetId);
+    if (target) return renderAssetAssign(ctx, meta, target);
+  }
+
+  const head = pageHead(bt('ast.title'), null, [
+    el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go(`assets/${meta.key}/new`) }, bt('ast.new')),
+  ]);
+  const tabs = subTabs(KINDS.map((k) => ({ key: k.key, label: bt(k.labelKey) })), meta.key, (k) => ctx.go(`assets/${k}`));
+
+  const cols = [
+    { label: bt('common.name'), render: (o) => el('span', { class: 'bm-cell-title' }, o.fields?.name || o.fields?.username || o.id) },
+    { label: bt('common.id'), render: (o) => copyableId(o.id) },
+    { label: bt('common.status'), render: (o) => statusPill(o.fields?.account_status === 2 ? 'RESTRICTED' : o.fields?.status || 'ACTIVE', undefined, { hideWhenOk: true }) || el('span', { class: 'status-quiet' }, 'Active') },
+    { label: bt('common.actions'), num: true, render: (o) => el('div', { class: 'biz-row-actions' },
+      el('button', { type: 'button', class: 'btn btn-sm', onClick: (ev) => { ev.stopPropagation(); ctx.go(`assets/${meta.key}/${o.id}/assign`); } }, bt('ast.assigned')),
+      el('button', { type: 'button', class: 'btn btn-sm', onClick: (ev) => { ev.stopPropagation(); ctx.go(`assets/${meta.key}/${o.id}/edit`); } }, bt('common.edit')),
+      el('button', {
+        type: 'button',
+        class: 'btn btn-danger btn-sm',
+        onClick: (ev) => {
+          ev.stopPropagation();
+          const nm = o.fields?.name || o.fields?.username || o.id;
+          confirmDelete(nm, bt('ast.deleteWarn', { name: nm }), async () => {
+            await ctrlReq('DELETE', `/_sim/business/assets/${encodeURIComponent(meta.key)}/${encodeURIComponent(o.id)}`);
+            toastOk(bt('common.deleted'));
+            await ctx.reload();
+          });
+        },
+      }, bt('common.delete')),
+    ) },
+  ];
+
+  const onRow = (o) => {
+    if (meta.key === 'pages') ctx.go(`pages/${o.id}`);
+    else if (meta.key === 'instagram') ctx.go(`instagram/${o.id}`);
+    else if (meta.key === 'catalogs') ctx.go(`catalogs/${o.id}`);
+    else if (meta.key === 'pixels') ctx.go(`pixels/${o.id}`);
+    else ctx.go(`assets/${meta.key}/${o.id}/edit`);
+  };
+
+  return el('div', { class: 'bm-page' },
+    head,
+    tabs,
+    items.length ? makeDataTable(cols, items, onRow) : el('div', { class: 'empty-state' }, bt('ast.empty')),
   );
 }
 
-function detailHead(title, id, status) {
-  return el('div', { class: 'biz-detail-head' },
-    el('div', { class: 'biz-detail-title-wrap' },
-      el('h3', { class: 'biz-detail-title' }, title),
-      el('div', { class: 'biz-detail-subrow' }, copyableId(id), status ? statusPill(status) : null),
+function renderAssetEditor(ctx, meta, existing) {
+  const isNew = !existing;
+  const f = existing?.fields || {};
+  const draft = {
+    name: String(f.name || ''),
+    business_id: ctx.portfolios?.[0]?.id || '',
+    category: String(f.category || 'Business'),
+    username: String(f.username || ''),
+    currency: String(f.currency || 'USD'),
+    timezone_name: String(f.timezone_name || 'UTC'),
+    vertical: String(f.vertical || 'commerce'),
+  };
+  const err = errorSlot();
+  const previewHost = el('div', {});
+  const sync = () => {
+    clear(previewHost);
+    previewHost.appendChild(el('div', { class: 'bm-preview-card' },
+      el('div', { class: 'bm-app-preview-name' }, draft.name || bt(meta.labelKey)),
+      el('div', { class: 'bm-app-preview-sub' }, `${meta.type}${draft.username ? ` · @${draft.username}` : ''}`),
+      meta.key === 'ad_accounts' || meta.key === 'wabas'
+        ? el('div', { class: 'bm-preview-row' }, el('span', {}, bt('ast.currency')), el('span', { class: 'mono' }, draft.currency))
+        : null,
+    ));
+  };
+  const touch = (k, v) => { draft[k] = v; ctx.setDirty(true); sync(); };
+
+  const nameIn = el('input', { type: 'text', class: 'input', value: draft.name, onInput: () => touch('name', nameIn.value) });
+  const bizSel = el('select', { class: 'select', onChange: () => touch('business_id', bizSel.value) },
+    (ctx.portfolios || []).map((b) => el('option', { value: b.id, selected: draft.business_id === b.id }, b.name)),
+  );
+  const extra = [];
+  if (meta.key === 'pages') extra.push(fieldRow(bt('ast.category'), el('input', { type: 'text', class: 'input', value: draft.category, onInput: (ev) => touch('category', ev.target.value) })));
+  if (meta.key === 'instagram') extra.push(fieldRow(bt('ast.username'), el('input', { type: 'text', class: 'input mono', value: draft.username, onInput: (ev) => touch('username', ev.target.value) })));
+  if (meta.key === 'ad_accounts' || meta.key === 'wabas') {
+    extra.push(fieldRow(bt('ast.currency'), el('input', { type: 'text', class: 'input mono', value: draft.currency, onInput: (ev) => touch('currency', ev.target.value.toUpperCase()) })));
+  }
+  if (meta.key === 'ad_accounts') {
+    extra.push(fieldRow(bt('ast.timezone'), el('input', { type: 'text', class: 'input mono', value: draft.timezone_name, onInput: (ev) => touch('timezone_name', ev.target.value) })));
+  }
+  if (meta.key === 'catalogs') {
+    extra.push(fieldRow(bt('ast.vertical'), el('input', { type: 'text', class: 'input', value: draft.vertical, onInput: (ev) => touch('vertical', ev.target.value) })));
+  }
+
+  const saveBtn = el('button', {
+    type: 'button',
+    class: 'btn btn-primary',
+    onClick: async () => {
+      err.clear();
+      saveBtn.disabled = true;
+      try {
+        if (isNew) {
+          await ctrlReq('POST', `/_sim/business/assets/${encodeURIComponent(meta.key)}`, draft);
+          toastOk(bt('common.created'));
+        } else {
+          await ctrlReq('POST', `/_sim/business/assets/${encodeURIComponent(meta.key)}/${encodeURIComponent(existing.id)}`, draft);
+          toastOk(bt('common.saved'));
+        }
+        ctx.setDirty(false);
+        await ctx.reload();
+        ctx.go(`assets/${meta.key}`);
+      } catch (e) {
+        saveBtn.disabled = false;
+        err.show(e);
+      }
+    },
+  }, isNew ? bt('common.create') : bt('common.save'));
+
+  sync();
+  return el('div', { class: 'bm-page' },
+    pageHead(isNew ? `${bt('ast.new')} · ${bt(meta.labelKey)}` : (f.name || existing.id), isNew ? null : copyableId(existing.id), [
+      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`assets/${meta.key}`) }, bt('common.cancel')),
+      saveBtn,
+    ]),
+    editorSplit([
+      err.el,
+      section(bt(meta.labelKey), [fieldRow(bt('common.name'), nameIn), isNew ? fieldRow(bt('ast.portfolio'), bizSel) : null, ...extra]),
+    ], bt('common.preview'), previewHost),
+  );
+}
+
+function renderAssetAssign(ctx, meta, asset) {
+  const err = errorSlot();
+  const biz = (ctx.portfolios || []).find((b) => b.id === ctx.activeBizId) || ctx.portfolios?.[0];
+  const users = (ctx.objects || []).filter((o) => o.type === 'BusinessUser' || o.type === 'SystemUser' || o.type === 'User');
+  const userSel = el('select', { class: 'select bm-inline-select' },
+    users.map((u) => el('option', { value: u.id }, `${u.fields?.name || u.id} (${u.type})`)),
+  );
+  const taskChks = new Map();
+  const taskGrid = el('div', { class: 'bm-scope-grid' }, meta.tasks.map((tk) => {
+    const chk = el('input', { type: 'checkbox', checked: tk === 'MANAGE' || tk === 'ANALYZE' });
+    taskChks.set(tk, chk);
+    return el('label', { class: 'check-row bm-xs' }, chk, el('span', { class: 'mono' }, tk));
+  }));
+
+  const listHost = el('div', {});
+  const load = async () => {
+    if (!biz) return;
+    err.clear();
+    try {
+      const res = await graph.get(`/${asset.id}/assigned_users`, { business: biz.id });
+      const rows = res?.data || [];
+      clear(listHost);
+      listHost.appendChild(rows.length ? makeDataTable([
+        { label: bt('common.name'), render: (r) => el('span', {}, r.name || r.id) },
+        { label: bt('common.id'), render: (r) => copyableId(r.id) },
+        { label: bt('ast.tasks'), render: (r) => el('div', { class: 'chip-list' }, (r.tasks || []).map((tk) => el('span', { class: 'chip mono' }, tk))) },
+        { label: bt('common.actions'), num: true, render: (r) => el('button', {
+          type: 'button',
+          class: 'btn btn-danger btn-sm',
+          onClick: async () => {
+            try {
+              await graph.del(`/${asset.id}/assigned_users`, { user: r.id });
+              toastOk(bt('common.deleted'));
+              void load();
+            } catch (e) { err.show(e); }
+          },
+        }, bt('common.remove')) },
+      ], rows) : el('div', { class: 'inline-hint' }, bt('common.empty')));
+    } catch (e) { err.show(e); }
+  };
+  void load();
+
+  return el('div', { class: 'bm-page' },
+    pageHead(`${bt('ast.assigned')} · ${asset.fields?.name || asset.id}`, copyableId(asset.id), [
+      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`assets/${meta.key}`) }, bt('common.back')),
+    ]),
+    err.el,
+    el('div', { class: 'bm-stack' },
+      section(bt('ast.assignBtn'), [
+        fieldRow(bt('apps.roles.user'), userSel),
+        el('div', {}, el('div', { class: 'bm-field-label', style: { marginBottom: '6px' } }, bt('ast.tasks')), taskGrid),
+        el('div', { class: 'bm-btn-row' }, el('button', {
+          type: 'button',
+          class: 'btn btn-primary btn-sm',
+          onClick: async () => {
+            err.clear();
+            const tasks = [...taskChks.entries()].filter(([, c]) => c.checked).map(([tk]) => tk);
+            try {
+              await graph.post(`/${asset.id}/assigned_users`, { user: userSel.value, business: biz?.id, tasks });
+              toastOk(bt('common.saved'));
+              void load();
+            } catch (e) { err.show(e); }
+          },
+        }, bt('ast.assignBtn'))),
+      ]),
+      section(bt('ast.assigned'), listHost),
     ),
-  );
-}
-
-export function renderCatalogDetail(item, ctx) {
-  const f = item.raw?.fields || {};
-  const products = ctx.products.filter((p) => p.fields?.catalog_id === item.id || p.fields?.product_catalog === item.id || true);
-  const items = Array.isArray(ctx.rawGraph?.products?.data) ? ctx.rawGraph.products.data : products.map((p) => p.fields || { id: p.id });
-
-  return el('div', { class: 'biz-detail-inner' },
-    detailHead(f.name || item.id, item.id, f.vertical || 'commerce'),
-    section(`${t('biz.cat.products')} (${items.length})`, items.length > 0
-      ? el('table', { class: 'biz-table' },
-        el('thead', {}, el('tr', {},
-          el('th', {}, ''),
-          el('th', {}, t('biz.cat.sku')),
-          el('th', {}, 'Name'),
-          el('th', {}, t('biz.cat.availability')),
-          el('th', {}, t('biz.cat.condition')),
-          el('th', { class: 'num' }, t('biz.cat.price')),
-        )),
-        el('tbody', {}, items.map((p) => {
-          const imgSrc = safeUrl(p.image_link || p.image_url || '');
-          return el('tr', {},
-            el('td', { style: { width: '48px' } }, imgSrc ? el('img', { class: 'cat-thumb', src: imgSrc, alt: p.title || p.name || '' }) : el('div', { class: 'cat-thumb' })),
-            el('td', { class: 'mono' }, p.retailer_id || p.id || '—'),
-            el('td', { style: { fontWeight: '500' } }, p.title || p.name || '—'),
-            el('td', {}, statusPill(p.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', p.availability === 'in stock' ? 'In stock' : (p.availability || '—'))),
-            el('td', {}, p.condition || '—'),
-            el('td', { class: 'num' }, p.price || '—'),
-          );
-        })),
-      )
-      : el('div', { class: 'inline-hint' }, t('biz.cat.empty'))),
-    foldableJson(t('biz.rawJson'), ctx.rawGraph || item.raw, false),
-  );
-}
-
-export function renderUserDetail(item, ctx) {
-  const f = item.raw?.fields || {};
-  const userTokens = ctx.tokens.filter((tk) => tk.userId === item.id || (f.user_id && tk.userId === f.user_id));
-
-  return el('div', { class: 'biz-detail-inner' },
-    detailHead(f.name || f.email || item.id, item.id, f.role || item.kind),
-    section(t(item.kind === 'systemUsers' ? 'biz.sec.systemUsers' : 'biz.sec.people'), [
-      el('div', { class: 'biz-kv-grid' },
-        kv('ID', copyableId(item.id)),
-        kv('Role', el('span', { class: 'mono' }, f.role || '—')),
-        f.email ? kv('Email', el('span', {}, f.email)) : null,
-        f.two_fac_status ? kv('2FA', statusPill(f.two_fac_status)) : null,
-      ),
-    ]),
-    userTokens.length > 0 ? section(t('biz.sec.tokens'), userTokens.map((tk) => el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
-      secretField(`${tk.type} token`, tk.token),
-      el('div', { class: 'chip-list' }, (tk.scopes || []).map((sc) => el('span', { class: 'chip mono' }, sc))),
-    ))) : null,
-    foldableJson(t('biz.rawJson'), ctx.rawGraph || item.raw, false),
-  );
-}
-
-export function renderTokenDetail(item) {
-  const tk = item.tokenRec || {};
-  const scopes = Array.isArray(tk.scopes) ? tk.scopes : [];
-  const granular = Array.isArray(tk.granularScopes) ? tk.granularScopes : [];
-  const expText = tk.expiresAt ? formatDateTime(tk.expiresAt * 1000, getLang()) : t('biz.never');
-
-  return el('div', { class: 'biz-detail-inner' },
-    detailHead(`${tk.type || 'user'} token`, tk.appId || item.id, tk.isValid === false ? 'REVOKED' : 'ACTIVE'),
-    section(t('biz.token'), [
-      secretField(t('biz.token'), tk.token || ''),
-      el('div', { class: 'biz-kv-grid' },
-        kv('Type', el('span', { class: 'mono' }, tk.type || 'user')),
-        kv('App ID', copyableId(tk.appId)),
-        tk.userId ? kv('User ID', copyableId(tk.userId)) : null,
-        tk.pageId ? kv('Page ID', copyableId(tk.pageId)) : null,
-        kv(t('biz.expires'), el('span', { class: 'tabular' }, expText)),
-      ),
-    ]),
-    section(t('biz.scopes'), scopes.length > 0
-      ? el('div', { class: 'chip-list' }, scopes.map((s) => el('span', { class: 'chip mono' }, s)))
-      : el('div', { class: 'inline-hint' }, '—')),
-    granular.length > 0 ? section(t('biz.granularScopes'), el('div', { class: 'biz-note-list' },
-      granular.map((g) => el('div', { class: 'biz-note-item' },
-        el('span', { class: 'mono' }, g.scope),
-        el('div', { class: 'chip-list' }, (g.target_ids || []).map((id) => copyableId(id))),
-      )),
-    )) : null,
-    foldableJson(t('biz.rawJson'), { ...tk, token: '***hidden***' }, false),
   );
 }

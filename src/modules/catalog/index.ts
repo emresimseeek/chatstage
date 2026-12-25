@@ -17,6 +17,7 @@ import {
   handleUploadSchedules,
   upsertProductItem,
 } from './feeds.ts';
+import { catalogManageControlRoutes } from './manage-control.ts';
 import { computeNextRunMs, validateFeedSchedule } from './schedule.ts';
 import {
   buildCatalogDiagnostics,
@@ -282,7 +283,7 @@ const catalogModule: SimModule = {
       },
     },
   },
-  control: catalogControlRoutes,
+  control: [...catalogControlRoutes, ...catalogManageControlRoutes],
 };
 
 export default catalogModule;

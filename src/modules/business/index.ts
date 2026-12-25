@@ -12,6 +12,7 @@ import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import { buildBusinessControlRoutes } from './control.ts';
+import { buildBusinessManageControlRoutes } from './manage-control.ts';
 import {
   countBusinessAdmins,
   deleteAssignment,
@@ -327,7 +328,7 @@ const businessModule: SimModule = {
       },
     },
   },
-  control: buildBusinessControlRoutes(),
+  control: [...buildBusinessControlRoutes(), ...buildBusinessManageControlRoutes()],
   seed: seedBusiness,
 };
 
