@@ -1,0 +1,336 @@
+// Messenger Platform Send API handlers.
+// docs: business-messaging/messenger-platform/send-messages.md
+// docs: business-messaging/messenger-platform/reference/messenger-platform-send-api.md
+// docs: business-messaging/messenger-platform/discovery/private-replies.md
+import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { handleSingleAttachment, handleUploadAttachment } from './attachments.ts';
+import {
+  messengerInvalidParam,
+  outsideMessagingWindow,
+  personNotAvailable,
+} from './errors.ts';
+import {
+  assertMessagingAccess,
+  getMessage,
+  getOrCreateContact,
+  getOrCreateThread,
+  getSettings,
+  hasOpenWindow,
+  resolvePage,
+  saveMessage,
+  saveThread,
+  toContractMessage,
+} from './state.ts';
+import {
+  MESSENGER_LIMITS,
+  type MessengerMessageRecord,
+  type MessengerSettings,
+  type MessengerThreadRecord,
+  type StoredAttachment,
+  type StoredMediaInfo,
+} from './types.ts';
+import {
+  parseJsonObject,
+  validateMessagingTypeAndTag,
+  validateQuickReplies,
+  validateRecipient,
+  validateSenderAction,
+  type ValidatedRecipient,
+} from './validate-message.ts';
+import {
+  emitDeliveryWebhook,
+  emitEchoWebhook,
+  emitReactionWebhook,
+  emitReadWebhook,
+} from './webhooks.ts';
+
+export { handleUploadAttachment };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function asNonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function validatePrivateReply(ctx: RequestContext, page: GraphObject, rec: ValidatedRecipient): string {
+  const target = ctx.store.getObject(rec.id);
+  if (!target) {
+    throw messengerInvalidParam(`Target ${rec.kind} '${rec.id}' does not exist`, undefined, 'recipient');
+  }
+  const now = ctx.clock.nowMs();
+  if (now > target.created + MESSENGER_LIMITS.privateReplyWindowMs) {
+    throw outsideMessagingWindow();
+  }
+  const repliedKey = `msgr_private_reply_${page.id}_${rec.id}`;
+  if (ctx.store.getObject(repliedKey)) {
+    throw messengerInvalidParam('A private reply has already been sent for this post or comment', undefined, 'recipient');
+  }
+  const from = target.fields.from;
+  let recipientId = rec.id;
+  if (isRecord(from) && typeof from.id === 'string') {
+    const senderObj = ctx.store.getObject(from.id);
+    if (senderObj?.type === 'Page') {
+      throw messengerInvalidParam('Cannot send private reply message to another Facebook Page', undefined, 'recipient');
+    }
+    recipientId = from.id;
+  }
+  ctx.store.putObject({
+    id: repliedKey,
+    type: 'MessengerPrivateReply',
+    fields: { id: repliedKey, page_id: page.id, target_id: rec.id, recipient_id: recipientId },
+    created: now,
+    updated: now,
+    deleted: false,
+  });
+  return recipientId;
+}
+
+async function handleSenderActionCall(
+  ctx: RequestContext,
+  page: GraphObject,
+  thread: MessengerThreadRecord,
+  action: string,
+): Promise<OutgoingResponse> {
+  const validated = validateSenderAction(action, ctx.req.params);
+  if (validated.action === 'typing_on' || validated.action === 'typing_off') {
+    ctx.events.emit('chat.typing', {
+      channel: 'messenger',
+      business: page.id,
+      contact: thread.contact_id,
+      by: 'business',
+      on: validated.action === 'typing_on',
+    });
+    return { status: 200, body: { recipient_id: thread.contact_id } };
+  }
+  if (validated.action === 'mark_seen') {
+    thread.unread = 0;
+    thread.updated_at = ctx.clock.nowMs();
+    saveThread(ctx, thread);
+    ctx.events.emit('chat.read', {
+      channel: 'messenger',
+      business: page.id,
+      contact: thread.contact_id,
+      by: 'business',
+      up_to: null,
+    });
+    return { status: 200, body: { recipient_id: thread.contact_id } };
+  }
+  const targetMsg = getMessage(ctx, validated.messageId!);
+  if (!targetMsg || targetMsg.page_id !== page.id) {
+    throw messengerInvalidParam(`Message '${validated.messageId}' not found`, undefined, 'payload');
+  }
+  const now = ctx.clock.nowMs();
+  targetMsg.reactions = targetMsg.reactions.filter((r) => r.by !== 'business');
+  if (validated.action === 'react' && validated.reaction) {
+    targetMsg.reactions.push({ by: 'business', emoji: validated.reaction, reaction: 'other', at: now });
+  }
+  saveMessage(ctx, targetMsg);
+  ctx.events.emit('chat.message', toContractMessage(targetMsg));
+  await emitReactionWebhook(ctx, thread, targetMsg.id, validated.reaction ?? '', validated.action);
+  return { status: 200, body: { recipient_id: thread.contact_id } };
+}
+
+async function emitOutboundLifecycle(
+  ctx: RequestContext,
+  pageId: string,
+  recipientId: string,
+  thread: MessengerThreadRecord,
+  msg: MessengerMessageRecord,
+  settings: MessengerSettings,
+): Promise<void> {
+  ctx.events.emit('chat.message', toContractMessage(msg));
+  ctx.events.emit('chat.status', { channel: 'messenger', id: msg.id, status: 'accepted' });
+  await emitEchoWebhook(ctx, thread, msg);
+
+  if (settings.delivery !== 'auto' || settings.delivered_after_ms !== 0) return;
+  msg.status = 'delivered';
+  saveMessage(ctx, msg);
+  thread.delivery_watermark = Math.max(thread.delivery_watermark, msg.at);
+  saveThread(ctx, thread);
+  ctx.events.emit('chat.status', { channel: 'messenger', id: msg.id, status: 'delivered' });
+  await emitDeliveryWebhook(ctx, thread, [msg.id], thread.delivery_watermark);
+
+  if (settings.read !== 'auto') return;
+  msg.status = 'read';
+  saveMessage(ctx, msg);
+  thread.read_watermark = Math.max(thread.read_watermark, msg.at);
+  saveThread(ctx, thread);
+  ctx.events.emit('chat.status', { channel: 'messenger', id: msg.id, status: 'read' });
+  ctx.events.emit('chat.read', { channel: 'messenger', business: pageId, contact: recipientId, by: 'customer', up_to: msg.id });
+  await emitReadWebhook(ctx, thread, thread.read_watermark);
+}
+
+function buildOutboundMessageFields(
+  ctx: RequestContext,
+  pageId: string,
+  rawMessage: Record<string, unknown>,
+): {
+  messageType: string;
+  text?: string;
+  attachments: StoredAttachment[];
+  media?: StoredMediaInfo;
+  location?: MessengerMessageRecord['location'];
+  template?: Record<string, unknown>;
+  quickReplies?: Array<Record<string, unknown>>;
+  metadata?: string;
+  attachmentId?: string;
+  templateType?: string;
+} {
+  let metadata: string | undefined;
+  if (rawMessage.metadata !== undefined) {
+    if (typeof rawMessage.metadata !== 'string' || rawMessage.metadata.length > MESSENGER_LIMITS.maxMetadataLength) {
+      throw messengerInvalidParam(`message.metadata must be a string (max ${MESSENGER_LIMITS.maxMetadataLength} chars)`, undefined, 'message');
+    }
+    metadata = rawMessage.metadata;
+  }
+  const quickReplies = rawMessage.quick_replies !== undefined ? validateQuickReplies(rawMessage.quick_replies) : undefined;
+  const text = typeof rawMessage.text === 'string' ? rawMessage.text : undefined;
+  if (text !== undefined) {
+    if (text.length === 0) throw messengerInvalidParam('message.text cannot be empty', undefined, 'message');
+    if (text.length > MESSENGER_LIMITS.maxTextLength) {
+      throw messengerInvalidParam(`message.text exceeds ${MESSENGER_LIMITS.maxTextLength} characters`, undefined, 'message');
+    }
+  }
+  if (rawMessage.sticker_id !== undefined) {
+    return {
+      messageType: 'sticker',
+      attachments: [{ type: 'sticker', payload: { sticker_id: rawMessage.sticker_id } }],
+      metadata,
+      quickReplies,
+    };
+  }
+  if (isRecord(rawMessage.attachment)) {
+    const res = handleSingleAttachment(ctx, pageId, rawMessage.attachment);
+    return {
+      messageType: res.messageType,
+      text,
+      attachments: [res.stored],
+      media: res.media,
+      location: res.location,
+      template: res.template,
+      metadata,
+      quickReplies,
+      attachmentId: res.attachmentId,
+      templateType: res.templateType,
+    };
+  }
+  if (Array.isArray(rawMessage.attachments)) {
+    if (rawMessage.attachments.length === 0 || rawMessage.attachments.length > MESSENGER_LIMITS.maxMultipleImages) {
+      throw messengerInvalidParam(`message.attachments allows 1 to ${MESSENGER_LIMITS.maxMultipleImages} images`, undefined, 'message');
+    }
+    const stored: StoredAttachment[] = [];
+    let firstMedia: StoredMediaInfo | undefined;
+    for (const item of rawMessage.attachments) {
+      if (!isRecord(item) || item.type !== 'image') {
+        throw messengerInvalidParam('Multiple attachments only support type image', undefined, 'message');
+      }
+      const res = handleSingleAttachment(ctx, pageId, item);
+      stored.push(res.stored);
+      firstMedia ??= res.media;
+    }
+    return { messageType: 'image', text, attachments: stored, media: firstMedia, metadata, quickReplies };
+  }
+  if (text !== undefined) {
+    return { messageType: 'text', text, attachments: [], metadata, quickReplies };
+  }
+  throw messengerInvalidParam('message must include text, attachment, attachments, or sticker_id', undefined, 'message');
+}
+
+export async function handleSendMessage(
+  ctx: RequestContext,
+  pathParams: Record<string, string>,
+): Promise<OutgoingResponse> {
+  const page = resolvePage(ctx, pathParams.id ?? 'me');
+  assertMessagingAccess(ctx, page);
+  const rec = validateRecipient(ctx.req.params.recipient);
+
+  let recipientId = rec.id;
+  let isPrivateReply = false;
+  if (rec.kind === 'post_id' || rec.kind === 'comment_id') {
+    recipientId = validatePrivateReply(ctx, page, rec);
+    isPrivateReply = true;
+  }
+
+  const contact = ctx.store.getObject(recipientId);
+  if (contact?.fields.messenger_blocked === true || contact?.fields.messenger_unavailable === true) {
+    throw personNotAvailable(recipientId);
+  }
+  if (!contact && (rec.kind === 'user_ref' || rec.kind === 'one_time_notif_token' || rec.kind === 'notification_messages_token' || isPrivateReply)) {
+    getOrCreateContact(ctx, recipientId);
+  } else if (!contact) {
+    throw personNotAvailable(recipientId);
+  }
+
+  const thread = getOrCreateThread(ctx, page.id, recipientId, 'messenger');
+  const senderAction = asNonEmptyString(ctx.req.params.sender_action);
+  if (senderAction) {
+    return handleSenderActionCall(ctx, page, thread, senderAction);
+  }
+
+  const meta = validateMessagingTypeAndTag(ctx.req.params);
+  const personaId = asNonEmptyString(ctx.req.params.persona_id);
+  if (personaId) {
+    const persona = ctx.store.getObject(personaId);
+    if (!persona || persona.type !== 'Persona' || persona.fields.page_id !== page.id) {
+      throw messengerInvalidParam(`Invalid persona_id: ${personaId}`, undefined, 'persona_id');
+    }
+  }
+
+  const rawMessage = parseJsonObject(ctx.req.params.message, 'message');
+  if (!rawMessage) {
+    throw messengerInvalidParam('The parameter message or sender_action is required', undefined, 'message');
+  }
+
+  const built = buildOutboundMessageFields(ctx, page.id, rawMessage);
+  const settings = getSettings(ctx, page.id);
+  if (!isPrivateReply && settings.enforce_window && rec.kind === 'psid' && !hasOpenWindow(ctx, thread, meta.tag, built.templateType)) {
+    throw outsideMessagingWindow();
+  }
+  if (meta.tag === 'CUSTOMER_FEEDBACK' && built.templateType !== 'customer_feedback') {
+    throw messengerInvalidParam('CUSTOMER_FEEDBACK tag can only be used with customer_feedback template', undefined, 'tag');
+  }
+
+  const replyToMid = asNonEmptyString(parseJsonObject(ctx.req.params.reply_to, 'reply_to')?.mid);
+  const replyTarget = replyToMid ? getMessage(ctx, replyToMid) : null;
+  const now = ctx.clock.nowMs();
+  const msg: MessengerMessageRecord = {
+    id: `m_${ctx.ids.nextId()}`,
+    thread_id: thread.id,
+    page_id: page.id,
+    contact_id: recipientId,
+    platform: 'messenger',
+    direction: 'out',
+    type: built.messageType,
+    at: now,
+    ...(built.text !== undefined ? { text: built.text } : {}),
+    ...(built.attachments.length > 0 ? { attachments: built.attachments } : {}),
+    ...(built.media ? { media: built.media } : {}),
+    ...(built.location ? { location: built.location } : {}),
+    ...(built.template ? { template: built.template } : {}),
+    ...(built.quickReplies ? { quick_replies: built.quickReplies } : {}),
+    ...(built.metadata ? { metadata: built.metadata } : {}),
+    ...(replyToMid ? { reply_to: replyToMid, is_self_reply: replyTarget?.direction === 'out' } : {}),
+    ...(ctx.app?.id ? { app_id: ctx.app.id } : {}),
+    ...(personaId ? { persona_id: personaId } : {}),
+    messaging_type: meta.messagingType,
+    ...(meta.tag ? { tag: meta.tag } : {}),
+    notification_type: meta.notificationType,
+    ...(isPrivateReply ? { private_reply_target: rec.id } : {}),
+    reactions: [],
+    status: 'accepted',
+    edited: false,
+    edit_count: 0,
+    unsent: false,
+  };
+  saveMessage(ctx, msg);
+  thread.updated_at = now;
+  saveThread(ctx, thread);
+
+  await emitOutboundLifecycle(ctx, page.id, recipientId, thread, msg, settings);
+
+  const responseBody: Record<string, unknown> = { recipient_id: recipientId, message_id: msg.id };
+  if (built.attachmentId) responseBody.attachment_id = built.attachmentId;
+  return { status: 200, body: responseBody };
+}
