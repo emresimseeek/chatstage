@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { authError, missingParameter, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { waExactError, waGraphError, waParamError } from './errors.ts';
 import {
   deleteMediaMeta,
@@ -94,7 +95,7 @@ export function storeMediaAsset(
   } as WaMediaMeta);
 }
 
-export function issueMediaDownloadUrl(ctx: RequestContext, meta: WaMediaMeta): string {
+export function issueMediaDownloadUrl(ctx: RequestContext, meta: WaMediaMeta, useRequestOrigin = true): string {
   const token = ctx.ids.nextOpaque('mt');
   const now = ctx.clock.nowMs();
   const activeTokens: Record<string, number> = {};
@@ -103,7 +104,7 @@ export function issueMediaDownloadUrl(ctx: RequestContext, meta: WaMediaMeta): s
   }
   activeTokens[token] = now + FIVE_MINUTES_MS;
   saveMediaMeta(ctx, { ...meta, download_tokens: activeTokens });
-  const base = ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl;
+  const base = resolvePublicBaseUrl(ctx, useRequestOrigin ? { req: ctx.req } : undefined);
   return `${base}/whatsapp_media/download?mid=${encodeURIComponent(meta.id)}&ext=${encodeURIComponent(token)}`;
 }
 

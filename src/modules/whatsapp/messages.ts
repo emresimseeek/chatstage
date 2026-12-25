@@ -47,13 +47,15 @@ import {
 } from './state.ts';
 import { resolveAndRenderTemplate } from './templates.ts';
 import type { WaContactRecord, WaMessageRecord, WaMessageStatus, WaMessageType } from './types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { dispatchStatusWebhook } from './webhooks.ts';
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val !== null && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
 }
 
-export function toContractMessage(msg: WaMessageRecord): Record<string, unknown> {
+export function toContractMessage(msg: WaMessageRecord, ctx?: SimContext): Record<string, unknown> {
+  const abs = (u: string): string => (ctx ? toAbsoluteUrl(ctx, u) : u);
   const out: Record<string, unknown> = {
     id: msg.id,
     channel: 'whatsapp',
@@ -67,11 +69,26 @@ export function toContractMessage(msg: WaMessageRecord): Record<string, unknown>
     unsent: msg.unsent,
   };
   if (msg.text !== undefined) out.text = msg.text;
-  if (msg.media) out.media = msg.media;
+  if (msg.media) out.media = msg.media.url ? { ...msg.media, url: abs(msg.media.url) } : msg.media;
   if (msg.location) out.location = msg.location;
   if (msg.contacts) out.contacts = msg.contacts;
   if (msg.interactive) out.interactive = msg.interactive;
-  if (msg.template) out.template = msg.template;
+  if (msg.template) {
+    const tpl = msg.template;
+    const nextHeader = tpl.header && typeof tpl.header.url === 'string' && tpl.header.url.length > 0
+      ? { ...tpl.header, url: abs(tpl.header.url) }
+      : tpl.header;
+    const cards = tpl.cards?.map((c) => (
+      c.header && typeof c.header.url === 'string' && c.header.url.length > 0
+        ? { ...c, header: { ...c.header, url: abs(c.header.url) } }
+        : c
+    ));
+    out.template = {
+      ...tpl,
+      ...(nextHeader ? { header: nextHeader } : {}),
+      ...(cards ? { cards } : {}),
+    };
+  }
   if (msg.reply_to) out.reply_to = msg.reply_to;
   if (msg.direction === 'out' && msg.status) out.status = msg.status;
   if (msg.error) out.error = { code: msg.error.code, title: msg.error.title };
@@ -313,7 +330,7 @@ function applyReactionMutation(ctx: SimContext, targetId: string, emoji: string)
   const nextReactions = emoji ? [...others, { by: 'business' as const, emoji }] : others;
   const updated = { ...target, reactions: nextReactions };
   saveMessage(ctx, updated);
-  ctx.events.emit('chat.message', toContractMessage(updated));
+  ctx.events.emit('chat.message', toContractMessage(updated, ctx));
   return null;
 }
 
@@ -450,7 +467,7 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   chat.business_typing = false;
   chat.pair_send_timestamps = [...recentPair, now];
   saveChat(ctx, chat);
-  ctx.events.emit('chat.message', toContractMessage(msg));
+  ctx.events.emit('chat.message', toContractMessage(msg, ctx));
 
   const windowOpen = chat.last_inbound_at !== null && now - chat.last_inbound_at <= CUSTOMER_SERVICE_WINDOW_MS;
   const suppliedHash = typeof ctx.req.params.recipient_identity_key_hash === 'string' ? ctx.req.params.recipient_identity_key_hash : undefined;
@@ -472,7 +489,7 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
     );
   } else if (linkedMedia) {
     // Download linked media after returning 200 so failures report webhook failed (131053).
-    scheduleLinkedMediaFetch(ctx, phone, contact, msg, linkedMedia, deliverPostAcceptStatuses, toContractMessage);
+    scheduleLinkedMediaFetch(ctx, phone, contact, msg, linkedMedia, deliverPostAcceptStatuses, (m) => toContractMessage(m, ctx));
   } else {
     await deliverPostAcceptStatuses(ctx, phone, contact, msg);
     await maybeAutoScalePortfolio(ctx, phone);

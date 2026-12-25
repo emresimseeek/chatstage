@@ -8,6 +8,7 @@ import type { Clock } from './clock.ts';
 import { generateAccessToken, generateAppSecret } from './ids.ts';
 import type { SimStore } from './store.ts';
 import type { SimConfig } from './types.ts';
+import { resolvePublicBaseUrl } from './url.ts';
 
 export const SESSION_COOKIE_NAME = 'chatstage_session';
 export const MIN_SECRET_LENGTH = 16;
@@ -390,9 +391,12 @@ export class AccessController {
     return verifyMediaSignature(mediaId, query, this.#realNow(), this.mediaSigningKey());
   }
 
-  signMedia(mediaId: string, ttlSeconds = 300): { url: string; exp: number; sig: string } {
+  signMedia(mediaId: string, ttlSeconds = 300, lastAppOrigin?: string): { url: string; exp: number; sig: string } {
     const { exp, sig } = signMediaQuery(mediaId, ttlSeconds, this.#realNow(), this.mediaSigningKey());
-    const base = this.#config.mode === 'server' ? this.#config.publicUrl : this.#config.httpPublicUrl;
+    const base = resolvePublicBaseUrl({
+      config: this.#config,
+      lastAppOrigin,
+    } as Parameters<typeof resolvePublicBaseUrl>[0]);
     return { url: `${base}/_sim/media/${encodeURIComponent(mediaId)}?exp=${exp}&sig=${encodeURIComponent(sig)}`, exp, sig };
   }
 

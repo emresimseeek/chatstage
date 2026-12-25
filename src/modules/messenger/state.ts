@@ -3,6 +3,7 @@
 // docs: business-messaging/messenger-platform/conversations.md
 import { unknownObject } from '../../core/errors.ts';
 import type { GraphObject, RequestContext, SimContext } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { messengerPermissionDenied, pageAccessTokenRequired } from './errors.ts';
 import {
   MESSENGER_LIMITS,
@@ -359,7 +360,8 @@ function objToMessage(obj: GraphObject): MessengerMessageRecord {
   return msg;
 }
 
-export function toContractMessage(msg: MessengerMessageRecord): Record<string, unknown> {
+export function toContractMessage(msg: MessengerMessageRecord, ctx?: SimContext): Record<string, unknown> {
+  const abs = (u: string): string => (ctx ? toAbsoluteUrl(ctx, u) : u);
   const out: Record<string, unknown> = {
     id: msg.id,
     channel: 'messenger',
@@ -373,10 +375,20 @@ export function toContractMessage(msg: MessengerMessageRecord): Record<string, u
     unsent: msg.unsent,
   };
   if (msg.text !== undefined) out.text = msg.text;
-  if (msg.media !== undefined) out.media = msg.media;
+  if (msg.media !== undefined) out.media = { ...msg.media, url: abs(msg.media.url) };
+  if (msg.attachments && msg.attachments.length > 0) {
+    out.attachments = msg.attachments.map((att) => {
+      const payload = { ...att.payload };
+      if (typeof payload.url === 'string' && payload.url.length > 0) payload.url = abs(payload.url);
+      return { type: att.type, payload };
+    });
+  }
   if (msg.location !== undefined) out.location = msg.location;
   if (msg.interactive !== undefined) out.interactive = msg.interactive;
   if (msg.template !== undefined) out.template = msg.template;
+  if (msg.quick_replies && msg.quick_replies.length > 0) out.quick_replies = msg.quick_replies;
+  if (msg.quick_reply_payload !== undefined) out.quick_reply_payload = msg.quick_reply_payload;
+  if (msg.postback !== undefined) out.postback = msg.postback;
   if (msg.reply_to !== undefined) out.reply_to = msg.reply_to;
   if (msg.direction === 'out' && msg.status !== undefined) out.status = msg.status;
   if (msg.error !== undefined) out.error = msg.error;

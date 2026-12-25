@@ -60,7 +60,7 @@ Nothing in this repository copies or guarantees undocumented server quirks, live
 - **Default fields**:
   - `GET /{phone}` and items of `GET /{waba}/phone_numbers` return `id`, `verified_name`, `code_verification_status`, `display_phone_number`, `quality_rating`, `platform_type`, `throughput`, and `webhook_configuration`.
   - `GET /{waba}` returns `id`, `name`, `timezone_id`, and `message_template_namespace` by default; `account_review_status`, `business_verification_status`, and `ownership_type` are computed when requested.
-  - `GET /{waba}/message_templates` returns `id`, `name`, `language`, `category`, `parameter_format`, `components`, `status`, `disable_ios_autofill`, and `is_primary_device_delivery_only`; `quality_score`, `rejected_reason`, and `last_updated_time` are returned only when requested. List projections omit `HEADER.text` when `format: "TEXT"`, while `GET /{template_id}` retains it.
+  - `GET /{waba}/message_templates` returns `id`, `name`, `language`, `category`, `parameter_format`, `components`, `status`, `disable_ios_autofill`, and `is_primary_device_delivery_only`; `quality_score`, `rejected_reason`, and `last_updated_time` are returned only when requested. Both list and node responses preserve `HEADER.text` and component `example` fields as documented.
   - `GET /{phone}/whatsapp_business_profile` returns only filled fields (or `{ data: [{ messaging_product: "whatsapp" }] }` when `?fields=` is omitted); `GET /{phone}/whatsapp_commerce_settings` returns `{ "data": [] }` until settings are posted.
   - New accounts include the sample `hello_world` template.
 - **Validation ordering and exact error shapes** (observed on the real API, December 2026):
@@ -122,7 +122,7 @@ Where WhatsApp OpenAPI v23.0 and newer Calling documentation disagree, `chatstag
   - `comments` and `message_echoes` webhook shapes follow `webhook_mode` (`facebook` vs `instagram`).
   - Reusable `payload.attachment_id` is accepted for both media types (`image`, `video`, `audio`, `file`) and `MEDIA_SHARE`.
   - `GET /{page}/conversations?platform=instagram` on an unlinked Page returns `400/100/2534013`.
-- **Unpublished subcodes**: messaging window (`10`), user consent (`100`), private reply unavailable (`100`), and `is_used_in_ad` welcome message flow restrictions (`100`) omit unverified numeric subcodes.
+- **Unpublished subcodes**: user consent (`100`), private reply unavailable (`100`), and `is_used_in_ad` welcome message flow restrictions (`100`) omit unverified numeric subcodes. Messaging window violations return `code: 10`, `error_subcode: 2534022`.
 - **Deterministic invented insights**: `GET /{ig_user_id}/insights` and `GET /{ig_media_id}/insights` return deterministic values derived via SHA-256 and marked `"Simulated (invented) metric: ..."`. Demographic breakdowns and copyright checks are not modeled.
 - **Media URLs**: remote URLs are validated syntactically (HTTP/HTTPS) and are not probed for image dimensions, aspect ratio, codecs, or live broadcasts.
 - **Not simulated**: `story_insights` webhook events (documentation example is a copy-paste error), `business_discovery`, collaborative media/invites, product tagging, upcoming events, Threads linking, `agencies`, `authorized_adaccounts`, `oembed`, live broadcast lifecycle, and Instagram Handover/standby routing.

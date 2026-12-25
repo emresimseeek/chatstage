@@ -3,6 +3,7 @@
 // docs: instagram-platform/webhooks/fields.md
 // docs: instagram-platform/webhooks/examples.md
 import type { SimContext, SubscribedAppRecord } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { findLinkedPage } from './auth.ts';
 import { getIgSettings } from './store.ts';
 import type { IgLoginMode, IgMessageRecord } from './types.ts';
@@ -114,7 +115,7 @@ export async function dispatchIgField(
   }
 }
 
-export function buildMessageWebhookObject(msg: IgMessageRecord): Record<string, unknown> {
+export function buildMessageWebhookObject(ctx: SimContext, msg: IgMessageRecord): Record<string, unknown> {
   const out: Record<string, unknown> = { mid: msg.id };
   if (msg.text !== undefined) out.text = msg.text;
   if (msg.direction === 'out') out.is_echo = true;
@@ -131,37 +132,40 @@ export function buildMessageWebhookObject(msg: IgMessageRecord): Record<string, 
   if (msg.handoff_reason !== undefined) out.handoff_reason = msg.handoff_reason;
   if (msg.referral) out.referral = msg.referral;
   if (msg.story?.kind === 'reply') {
-    out.reply_to = { story: { url: msg.story.url, id: msg.story.story_id } };
+    out.reply_to = { story: { url: toAbsoluteUrl(ctx, msg.story.url), id: msg.story.story_id } };
   } else if (msg.reply_to) {
     out.reply_to = { mid: msg.reply_to };
   }
-  const attachments = buildWebhookAttachments(msg);
+  const attachments = buildWebhookAttachments(ctx, msg);
   if (attachments.length > 0) out.attachments = attachments;
   return out;
 }
 
-function buildWebhookAttachments(msg: IgMessageRecord): Array<{ type: string; payload: Record<string, unknown> }> {
+function buildWebhookAttachments(ctx: SimContext, msg: IgMessageRecord): Array<{ type: string; payload: Record<string, unknown> }> {
   if (msg.unsent) return [];
-  if (msg.attachments && msg.attachments.length > 0) return msg.attachments;
+  if (msg.attachments && msg.attachments.length > 0) {
+    return msg.attachments.map((att) => {
+      const payload = { ...att.payload };
+      if (typeof payload.url === 'string' && payload.url.length > 0) {
+        payload.url = toAbsoluteUrl(ctx, payload.url);
+      }
+      return { type: att.type, payload };
+    });
+  }
   if (msg.story?.kind === 'mention') {
-    return [{ type: 'story_mention', payload: { url: msg.story.url } }];
+    return [{ type: 'story_mention', payload: { url: toAbsoluteUrl(ctx, msg.story.url) } }];
   }
   if (msg.share) {
     const payload: Record<string, unknown> = {};
-    if (msg.share.url) payload.url = msg.share.url;
+    if (msg.share.url) payload.url = toAbsoluteUrl(ctx, msg.share.url);
     if (msg.share.media_id) payload.id = msg.share.media_id;
     return [{ type: msg.share.kind, payload }];
   }
   if (msg.media) {
     const type = msg.type === 'document' ? 'file' : msg.type === 'sticker' ? 'image' : msg.type;
-    const url = msg.media.url.startsWith('http') ? msg.media.url : `${stubBaseUrl()}${msg.media.url}`;
-    return [{ type, payload: { url } }];
+    return [{ type, payload: { url: toAbsoluteUrl(ctx, msg.media.url) } }];
   }
   return [];
-}
-
-function stubBaseUrl(): string {
-  return '';
 }
 
 export async function emitMessageWebhook(
@@ -172,7 +176,7 @@ export async function emitMessageWebhook(
   const senderId = msg.direction === 'in' ? msg.contact : msg.business;
   const recipientId = msg.direction === 'in' ? msg.business : msg.contact;
   const payload = buildMessagingEnvelope(msg.business, senderId, recipientId, msg.at, {
-    message: buildMessageWebhookObject(msg),
+    message: buildMessageWebhookObject(ctx, msg),
   });
   const modes = resolveWebhookModes(ctx, mode);
   if (msg.direction === 'out') {

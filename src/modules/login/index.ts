@@ -13,6 +13,7 @@ import {
   unknownObject,
 } from '../../core/errors.ts';
 import { buildNestedEdgeRequest, parseFields } from '../../core/fields.ts';
+import { resolvePublicBaseUrl, toAbsoluteUrl } from '../../core/url.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { assertPageReadPermission } from '../../core/permissions.ts';
 import { nodeType } from '../../core/route-match.ts';
@@ -360,11 +361,11 @@ function handlePicture(ctx: RequestContext, pathParams: Record<string, string>):
   };
   const width = parseDim(ctx.req.query.get('width') ?? ctx.req.params.width);
   const height = parseDim(ctx.req.query.get('height') ?? ctx.req.params.height);
-  const baseUrl = ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl;
+  const baseUrl = resolvePublicBaseUrl(ctx, { req: ctx.req });
   const storedPic = asString(obj.fields.picture) ?? asString(obj.fields.profile_pic);
   const isSilhouette = !storedPic;
   const url = storedPic
-    ? (/^https?:\/\//i.test(storedPic) ? storedPic : `${baseUrl}${storedPic.startsWith('/') ? '' : '/'}${storedPic}`)
+    ? toAbsoluteUrl(ctx, storedPic, { req: ctx.req })
     : `${baseUrl}/_sim/media/${encodeURIComponent(obj.id)}-silhouette`;
   const redirectRaw = String(ctx.req.query.get('redirect') ?? ctx.req.params.redirect ?? 'true').toLowerCase();
   const redirect = redirectRaw !== '0' && redirectRaw !== 'false';

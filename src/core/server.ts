@@ -32,6 +32,7 @@ import { SpecRegistry } from './spec.ts';
 import { SimStore } from './store.ts';
 import { createLocalTls } from './tls.ts';
 import type { SimConfig, SimContext, SimModule } from './types.ts';
+import { captureRequestOrigin } from './url.ts';
 import { UsageTracker } from './usage.ts';
 import { WebhookDispatcher, type WebhookTransport } from './webhooks.ts';
 
@@ -222,6 +223,7 @@ function guardOAuthDialog(
 
 function makeRequestHandler(
   config: SimConfig,
+  simContext: SimContext,
   store: SimStore,
   spec: SpecRegistry,
   router: GraphRouter,
@@ -288,6 +290,7 @@ function makeRequestHandler(
       const incoming = await buildIncomingRequest(req, isHttps, config.maxBodyBytes, spec.latestVersion);
       const xff = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'] : undefined;
       incoming.remoteAddress = resolveClientAddress(req.socket.remoteAddress ?? '', xff, config.trustedProxies);
+      captureRequestOrigin(simContext, incoming);
       const out = await router.handle(incoming);
       status = out.status;
       sendOutgoingResponse(res, out);
@@ -304,6 +307,20 @@ function makeRequestHandler(
       }
     }
   };
+}
+
+function applyListeningPorts(config: SimConfig, httpPort: number, httpsPort: number): void {
+  const publicHost = config.host === '0.0.0.0' || config.host === '::' ? '127.0.0.1' : config.host;
+  config.httpPort = httpPort;
+  if (!config.explicitHttpPublicUrl && !(config.mode === 'server' && config.explicitPublicUrl)) {
+    config.httpPublicUrl = `http://${publicHost}:${httpPort}`;
+  }
+  if (httpsPort > 0) {
+    config.httpsPort = httpsPort;
+    if (!config.explicitPublicUrl) {
+      config.publicUrl = `https://${publicHost}:${httpsPort}`;
+    }
+  }
 }
 
 export async function createSimServer(opts: SimServerOptions = {}): Promise<SimServerInstance> {
@@ -361,7 +378,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
       return secretsView(config, store);
     },
   });
-  const handleRequest = makeRequestHandler(config, store, spec, router, access, controlHandler, () => shuttingDown);
+  const handleRequest = makeRequestHandler(config, simContext, store, spec, router, access, controlHandler, () => shuttingDown);
   const httpServer = createHttpServer((req, res) => { void handleRequest(req, res, false); });
   const httpPort = await listenOn(httpServer, config.httpPort, config.host);
 
@@ -376,6 +393,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     });
     httpsPort = await listenOn(httpsServer, config.httpsPort, config.host);
   }
+  applyListeningPorts(config, httpPort, httpsPort);
 
   const pruneTimer = config.mode === 'server'
     ? setInterval(() => {

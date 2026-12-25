@@ -82,25 +82,14 @@ function parseFilterArray(raw: string | null): string[] {
   return trimmed.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
 }
 
-function projectListComponents(components: readonly WaTemplateComponent[]): WaTemplateComponent[] {
-  return components.map((comp) => {
-    if (String(comp.type ?? '').toUpperCase() === 'HEADER' && String(comp.format ?? '').toUpperCase() === 'TEXT' && Object.hasOwn(comp, 'text')) {
-      const copy: WaTemplateComponent = { ...comp };
-      delete copy.text;
-      return copy;
-    }
-    return comp;
-  });
-}
-
-export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | null, forList = false): Record<string, unknown> {
+export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | null): Record<string, unknown> {
   const full: Record<string, unknown> = {
     id: tpl.id,
     name: tpl.name,
     language: tpl.language,
     category: tpl.category,
     parameter_format: tpl.parameter_format,
-    components: forList ? projectListComponents(tpl.components) : tpl.components,
+    components: tpl.components,
     status: tpl.status,
     disable_ios_autofill: tpl.disable_ios_autofill ?? false,
     is_primary_device_delivery_only: tpl.is_primary_device_delivery_only ?? false,
@@ -183,7 +172,7 @@ export function handleListTemplates(
   if (paging.before && decodeCursor(paging.before) === null) {
     throw internalError();
   }
-  const serialized = items.map((t) => serializeTemplate(t, fieldsParam, true));
+  const serialized = items.map((t) => serializeTemplate(t, fieldsParam));
   const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
   return {
     status: 200,

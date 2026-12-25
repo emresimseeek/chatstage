@@ -132,6 +132,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
     enableHttps,
     publicUrl,
     httpPublicUrl,
+    ...(explicitPublicUrl ? { explicitPublicUrl: explicitPublicUrl.replace(/\/+$/, '') } : {}),
+    ...(explicitHttpPublicUrl ? { explicitHttpPublicUrl: explicitHttpPublicUrl.replace(/\/+$/, '') } : {}),
     tlsNames: parseList(env.CHATSTAGE_TLS_NAMES, defaultTlsNames),
     caOutPath: env.CHATSTAGE_CA_OUT ? resolve(env.CHATSTAGE_CA_OUT) : join(dataDir, 'ca.pem'),
     trustPaths: parseList(env.CHATSTAGE_TRUST, []),

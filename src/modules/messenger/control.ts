@@ -2,6 +2,7 @@
 // docs: docs/control-api.md
 import { controlError, parseControlLimit, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import {
   getMessage,
   getOrCreateContact,
@@ -140,7 +141,7 @@ function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>)
         const last = listMessagesForThread(ctx, t.id, 1)[0];
         return {
           contact: t.contact_id,
-          last_message: last ? toContractMessage(last) : null,
+          last_message: last ? toContractMessage(last, ctx) : null,
           unread: t.unread,
           window_open_until: t.window_open_until,
         };
@@ -159,7 +160,7 @@ function handleGetChatMessages(ctx: RequestContext, pathParams: Record<string, s
   const limit = parseLimit(ctx.req.query.get('limit'));
   const thread = getOrCreateThread(ctx, business, contact, 'messenger');
   const msgs = listMessagesForThread(ctx, thread.id, limit);
-  return { status: 200, body: { data: msgs.map(toContractMessage), next: null } };
+  return { status: 200, body: { data: msgs.map((m) => toContractMessage(m, ctx)), next: null } };
 }
 
 async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
@@ -179,14 +180,15 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
 
   if (isRecord(ctx.req.params.media)) {
     const stored = storeControlMedia(ctx, business, ctx.req.params.media, type);
-    const url = stored ? `${ctx.config.httpPublicUrl}${stored.url}` : (typeof ctx.req.params.media.url === 'string' ? ctx.req.params.media.url : '');
-    if (stored) media = stored;
+    const url = stored ? toAbsoluteUrl(ctx, stored.url) : (typeof ctx.req.params.media.url === 'string' ? toAbsoluteUrl(ctx, ctx.req.params.media.url) : '');
+    if (stored) media = { ...stored, url };
     else if (url) media = { id: ctx.ids.nextId(), url, mime_type: String(ctx.req.params.media.mime_type ?? 'application/octet-stream'), size: 0 };
     const attType = type === 'document' ? 'file' : type;
     attachments.push({ type: attType, payload: { url } });
   } else if (type === 'sticker') {
     const stickerId = typeof ctx.req.params.sticker_id === 'number' ? ctx.req.params.sticker_id : 369239263222822;
-    const stickerUrl = typeof ctx.req.params.url === 'string' ? ctx.req.params.url : `${ctx.config.httpPublicUrl}/_sim/media/sticker_${stickerId}`;
+    const stickerUrl = typeof ctx.req.params.url === 'string' ? toAbsoluteUrl(ctx, ctx.req.params.url) : toAbsoluteUrl(ctx, `/_sim/media/sticker_${stickerId}`);
+    media = { id: `sticker_${stickerId}`, url: stickerUrl, mime_type: 'image/png', size: 0 };
     attachments.push({ type: 'sticker', payload: { sticker_id: stickerId, url: stickerUrl } });
   } else if (type === 'location' && isRecord(ctx.req.params.location)) {
     const lat = Number(ctx.req.params.location.latitude);
@@ -242,7 +244,7 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
   if (isAdReferral) thread.last_ad_referral_at = now;
   saveThread(ctx, thread);
 
-  const contractMsg = toContractMessage(msg);
+  const contractMsg = toContractMessage(msg, ctx);
   ctx.events.emit('chat.message', contractMsg);
   await emitInboundMessageWebhook(ctx, thread, msg);
   return { status: 201, body: contractMsg };
@@ -297,7 +299,7 @@ async function handleCustomerReaction(ctx: RequestContext, pathParams: Record<st
     saveThread(ctx, thread);
   }
   saveMessage(ctx, msg);
-  const contractMsg = toContractMessage(msg);
+  const contractMsg = toContractMessage(msg, ctx);
   ctx.events.emit('chat.message', contractMsg);
   await emitReactionWebhook(ctx, thread, msg.id, emoji, action);
   return { status: 200, body: contractMsg };
@@ -321,7 +323,7 @@ async function handleCustomerEdit(ctx: RequestContext, pathParams: Record<string
   msg.edit_count += 1;
   saveMessage(ctx, msg);
   const thread = getOrCreateThread(ctx, business, contact, 'messenger');
-  const contractMsg = toContractMessage(msg);
+  const contractMsg = toContractMessage(msg, ctx);
   ctx.events.emit('chat.message', contractMsg);
   await emitEditWebhook(ctx, thread, msg.id, newText, msg.edit_count);
   return { status: 200, body: contractMsg };
@@ -337,7 +339,7 @@ function handleCustomerUnsend(ctx: RequestContext, pathParams: Record<string, st
   msg.attachments = undefined;
   msg.media = undefined;
   saveMessage(ctx, msg);
-  const contractMsg = toContractMessage(msg);
+  const contractMsg = toContractMessage(msg, ctx);
   ctx.events.emit('chat.message', contractMsg);
   return { status: 200, body: contractMsg };
 }
@@ -367,7 +369,7 @@ async function handleManualStatus(ctx: RequestContext, pathParams: Record<string
     ctx.events.emit('chat.read', { channel: 'messenger', business: msg.page_id, contact: msg.contact_id, by: 'customer', up_to: msg.id });
     await emitReadWebhook(ctx, thread, thread.read_watermark);
   }
-  return { status: 200, body: toContractMessage(msg) };
+  return { status: 200, body: toContractMessage(msg, ctx) };
 }
 
 function handleGetSettings(ctx: RequestContext): OutgoingResponse {

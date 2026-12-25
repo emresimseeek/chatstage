@@ -5,6 +5,7 @@ import { unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
 import { adsError } from './constants.ts';
 import {
@@ -240,7 +241,7 @@ export function handleAccountCreatives(ctx: RequestContext, pathParams: Record<s
       id,
       account_id: stripActPrefix(account.id),
       status: 'ACTIVE',
-      thumbnail_url: `${ctx.config.httpPublicUrl}/_sim/media/${id}`,
+      thumbnail_url: `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${id}`,
     },
     created: now,
     updated: now,

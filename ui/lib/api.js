@@ -66,6 +66,18 @@ export const api = {
     request('GET', `/_sim/${enc(ch)}/chats/${enc(business)}/${enc(contact)}/messages${qs({ cursor, limit })}`),
   sendMessage: (ch, business, contact, payload) =>
     request('POST', `/_sim/${enc(ch)}/chats/${enc(business)}/${enc(contact)}/messages`, payload),
+  sendPostback: (ch, business, contact, title, payload, referral) => {
+    if (ch === 'messenger') {
+      return request('POST', `/_sim/messenger/chats/${enc(business)}/${enc(contact)}/postback`, { title, payload, ...(referral ? { referral } : {}) });
+    }
+    return request('POST', `/_sim/${enc(ch)}/chats/${enc(business)}/${enc(contact)}/messages`, {
+      type: 'postback',
+      text: title,
+      postback_title: title,
+      postback_payload: payload,
+      ...(referral ? { referral } : {}),
+    });
+  },
   markRead: (ch, business, contact, messageId) =>
     request('POST', `/_sim/${enc(ch)}/chats/${enc(business)}/${enc(contact)}/read`, { message_id: messageId }),
   sendTyping: (ch, business, contact, on) =>

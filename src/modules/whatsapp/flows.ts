@@ -2,6 +2,7 @@
 // docs: business-messaging/whatsapp/flows/guides/flowsapi.md
 import { internalError, invalidEnum, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { waParamError, waUserError } from './errors.ts';
 import { getFlow, listFlows, saveFlow, TYPE_WABA } from './state.ts';
 import type { WaFlowRecord } from './types.ts';
@@ -90,7 +91,7 @@ export function handleFlowAction(
         status: 200,
         body: {
           data: flow.flow_json
-            ? [{ name: 'flow.json', asset_type: 'FLOW_JSON', download_url: `${ctx.config.httpPublicUrl}/${flow.id}/assets` }]
+            ? [{ name: 'flow.json', asset_type: 'FLOW_JSON', download_url: `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/${flow.id}/assets` }]
             : [],
         },
       };

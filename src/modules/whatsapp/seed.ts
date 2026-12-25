@@ -138,8 +138,8 @@ function seedSampleTemplates(ctx: SimContext, wabaId: string, now: number): void
       quality_score: { score: 'GREEN', date: Math.floor(now / 1000) },
       rejected_reason: 'NONE',
       components: [
-        { type: 'HEADER', format: 'TEXT', text: 'Order #{{1}} Confirmed' },
-        { type: 'BODY', text: 'Your order is reserved at {{1}}. Show this message at the counter.' },
+        { type: 'HEADER', format: 'TEXT', text: 'Order #{{1}} Confirmed', example: { header_text: ['1234'] } },
+        { type: 'BODY', text: 'Your order is reserved at {{1}}. Show this message at the counter.', example: { body_text: [['Downtown Branch']] } },
         { type: 'FOOTER', text: 'Valid until 19:00 today' },
         { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'On my way' }, { type: 'QUICK_REPLY', text: 'Need help' }] },
       ],
@@ -158,7 +158,7 @@ function seedSampleTemplates(ctx: SimContext, wabaId: string, now: number): void
       rejected_reason: 'NONE',
       components: [
         { type: 'HEADER', format: 'TEXT', text: 'Kargonuz Yola Çıktı' },
-        { type: 'BODY', text: '#{{1}} numaralı siparişiniz kargoya verildi. Tahmini teslimat: {{2}}.' },
+        { type: 'BODY', text: '#{{1}} numaralı siparişiniz kargoya verildi. Tahmini teslimat: {{2}}.', example: { body_text: [['1234', 'yarın']] } },
         { type: 'FOOTER', text: 'Example Retail' },
       ],
       edit_timestamps: [],

@@ -197,6 +197,15 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       onUnsend: handleUnsend, onReact: handleReact,
       onTemplateButton: (msg, btn, label) => void sendCustomerPayload({ type: 'button', reply_to: msg.id, button: { payload: btn.payload || btn.id || label, text: label } }),
       onButtonReply: (msg, reply) => void sendCustomerPayload({ type: 'button_reply', reply_to: msg.id, interactive: { type: 'button_reply', button_reply: { id: reply.id, title: reply.title } } }),
+      onQuickReply: (msg, qr) => void sendCustomerPayload({ type: 'text', text: qr.title, quick_reply_payload: qr.payload, reply_to: msg.id }),
+      onPostback: async (_msg, pb) => {
+        if (!state.businessId || !state.contactId) return;
+        try {
+          await api.sendPostback(state.channel, state.businessId, state.contactId, pb.title, pb.payload);
+          showToast(pb.title, 'info');
+          void loadChats();
+        } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+      },
       onOpenList: (msg, action) => {
         closeOverlays();
         activeSheet = buildListSheet({ msg, action, onClose: closeOverlays, onPick: (m, r) => void sendCustomerPayload({ type: 'list_reply', reply_to: m.id, interactive: { type: 'list_reply', list_reply: { id: r.id, title: r.title, description: r.description } } }) });

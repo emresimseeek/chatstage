@@ -8,6 +8,7 @@ import { invalidParameter, missingParameter, unknownObject } from '../../core/er
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, NodeHooks, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import {
   assertBasicScope,
   assertCommentsScope,
@@ -211,7 +212,7 @@ export function handleCreateContainer(ctx: RequestContext, pathParams: Record<st
   recordContainerEvent(ctx, target.igUser.id, containerId);
 
   if (isResumable) {
-    return { status: 200, body: { id: containerId, uri: `${ctx.config.publicUrl}/ig-api-upload/${ctx.req.version}/${containerId}` } };
+    return { status: 200, body: { id: containerId, uri: `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/ig-api-upload/${ctx.req.version}/${containerId}` } };
   }
   return { status: 200, body: { id: containerId } };
 }

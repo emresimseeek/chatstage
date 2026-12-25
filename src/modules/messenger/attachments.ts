@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { missingParameter, resolveLocale } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { attachmentUploadFailed, messengerInvalidParam, wrongAttachmentFileCountError } from './errors.ts';
 import {
   assertMessagingAccess,
@@ -105,16 +106,17 @@ function handleMediaAttachment(
   const messageType = attType === 'file' ? 'document' : attType;
   if (file && !validated.attachmentId && !validated.url) {
     const saved = saveUploadedMedia(ctx, pageId, attType, validated.isReusable);
+    const absUrl = toAbsoluteUrl(ctx, saved.media.url, { req: ctx.req });
     return {
-      stored: { type: attType, payload: { url: `${ctx.config.httpPublicUrl}${saved.media.url}` } },
+      stored: { type: attType, payload: { url: absUrl } },
       messageType,
-      media: saved.media,
+      media: { ...saved.media, url: absUrl },
       ...(saved.attachmentId ? { attachmentId: saved.attachmentId } : {}),
     };
   }
   if (validated.attachmentId) {
     const saved = getReusableAttachment(ctx, validated.attachmentId)!;
-    const url = saved.url ?? '';
+    const url = saved.url ? toAbsoluteUrl(ctx, saved.url, { req: ctx.req }) : '';
     return {
       stored: { type: attType, payload: { attachment_id: saved.id, ...(url ? { url } : {}) } },
       messageType,

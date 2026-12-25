@@ -1,5 +1,6 @@
 // Object-store helpers for the Instagram simulator module (no SQL; uses SimStore only).
 import type { GraphObject, SimContext } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import {
   DEFAULT_IG_SETTINGS,
   MS_24_HOURS,
@@ -270,7 +271,8 @@ export function recordHashtagSearch(
   });
 }
 
-export function toPublicMessage(msg: IgMessageRecord): Record<string, unknown> {
+export function toPublicMessage(msg: IgMessageRecord, ctx?: SimContext): Record<string, unknown> {
+  const abs = (u: string): string => (ctx ? toAbsoluteUrl(ctx, u) : u);
   const out: Record<string, unknown> = {
     id: msg.id,
     channel: 'instagram',
@@ -284,11 +286,31 @@ export function toPublicMessage(msg: IgMessageRecord): Record<string, unknown> {
     unsent: msg.unsent,
   };
   if (msg.text !== undefined) out.text = msg.text;
-  if (msg.media !== undefined) out.media = msg.media;
+  if (msg.media !== undefined) out.media = { ...msg.media, url: abs(msg.media.url) };
+  if (msg.attachments && msg.attachments.length > 0) {
+    out.attachments = msg.attachments.map((att) => {
+      const payload = { ...att.payload };
+      if (typeof payload.url === 'string' && payload.url.length > 0) payload.url = abs(payload.url);
+      return { type: att.type, payload };
+    });
+  }
   if (msg.interactive !== undefined) out.interactive = msg.interactive;
+  if (msg.type === 'template' && msg.interactive && out.template === undefined) {
+    out.template = msg.interactive;
+  }
+  if (Array.isArray(msg.interactive?.quick_replies) && msg.interactive.quick_replies.length > 0) {
+    out.quick_replies = msg.interactive.quick_replies;
+  }
+  if (msg.quick_reply_payload !== undefined) out.quick_reply_payload = msg.quick_reply_payload;
+  if (msg.postback_title !== undefined || msg.postback_payload !== undefined) {
+    out.postback = {
+      ...(msg.postback_title !== undefined ? { title: msg.postback_title } : {}),
+      ...(msg.postback_payload !== undefined ? { payload: msg.postback_payload } : {}),
+    };
+  }
   if (msg.reply_to !== undefined) out.reply_to = msg.reply_to;
-  if (msg.story !== undefined) out.story = msg.story;
-  if (msg.share !== undefined) out.share = msg.share;
+  if (msg.story !== undefined) out.story = { ...msg.story, url: abs(msg.story.url) };
+  if (msg.share !== undefined) out.share = msg.share.url ? { ...msg.share, url: abs(msg.share.url) } : msg.share;
   if (msg.referral !== undefined) out.referral = msg.referral;
   if (msg.direction === 'out' && msg.status !== undefined) out.status = msg.status;
   if (msg.error !== undefined) out.error = msg.error;

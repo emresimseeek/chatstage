@@ -154,7 +154,7 @@ async function handleSenderActionCall(
     targetMsg.reactions.push({ by: 'business', emoji: validated.reaction, reaction: 'other', at: now });
   }
   saveMessage(ctx, targetMsg);
-  ctx.events.emit('chat.message', toContractMessage(targetMsg));
+  ctx.events.emit('chat.message', toContractMessage(targetMsg, ctx));
   await emitReactionWebhook(ctx, thread, targetMsg.id, validated.reaction ?? '', validated.action);
   return { status: 200, body: { recipient_id: thread.contact_id } };
 }
@@ -167,7 +167,7 @@ async function emitOutboundLifecycle(
   msg: MessengerMessageRecord,
   settings: MessengerSettings,
 ): Promise<void> {
-  ctx.events.emit('chat.message', toContractMessage(msg));
+  ctx.events.emit('chat.message', toContractMessage(msg, ctx));
   ctx.events.emit('chat.status', { channel: 'messenger', id: msg.id, status: 'accepted' });
   await emitEchoWebhook(ctx, thread, msg);
 

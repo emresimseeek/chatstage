@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { invalidParameter, missingParameter } from '../../core/errors.ts';
 import { runExclusiveChecks, runParamChecks } from '../../core/param-check.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { assertMessagesScope, resolveIgTarget } from './auth.ts';
 import {
   IG_MESSAGE_PRECHECK_RULES,
@@ -179,7 +180,7 @@ function handleSenderAction(
       msg.reactions.push({ by: 'business', emoji, reaction });
     }
     saveIgMessage(ctx, msg);
-    ctx.events.emit('chat.message', toPublicMessage(msg));
+    ctx.events.emit('chat.message', toPublicMessage(msg, ctx));
     return { status: 200, body: { recipient_id: recipientId } };
   }
   throw igEnumParamError('sender_action', IG_SENDER_ACTIONS, action);
@@ -254,7 +255,7 @@ function processAttachmentItem(ctx: RequestContext, igUserId: string, item: unkn
   if (refAttId) {
     const stored = getIgAttachment(ctx, refAttId);
     if (!stored) throw igMediaNotFound(refAttId);
-    const resolved = stored.url ?? `/_sim/media/${stored.media_id ?? refAttId}`;
+    const resolved = toAbsoluteUrl(ctx, stored.url ?? `/_sim/media/${stored.media_id ?? refAttId}`, { req: ctx.req });
     return { type: msgType, attachment: { type: lower, payload: { url: resolved } }, media: { id: stored.id, url: resolved } };
   }
   if (url) {
@@ -276,14 +277,15 @@ function processAttachmentItem(ctx: RequestContext, igUserId: string, item: unkn
   });
   const attachmentId = ctx.ids.nextId();
   const mediaUrl = `/_sim/media/${mediaId}`;
+  const absMediaUrl = toAbsoluteUrl(ctx, mediaUrl, { req: ctx.req });
   saveIgAttachment(ctx, {
     id: attachmentId, owner_id: igUserId, type: lower, media_id: mediaId, url: mediaUrl,
     mime_type: uploaded.contentType, filename: uploaded.filename, is_reusable: true, created_at: ctx.clock.nowMs(),
   });
   return {
     type: msgType,
-    attachment: { type: lower, payload: { url: mediaUrl } },
-    media: { id: mediaId, url: mediaUrl, mime_type: uploaded.contentType, filename: uploaded.filename, size: uploaded.data.length },
+    attachment: { type: lower, payload: { url: absMediaUrl } },
+    media: { id: mediaId, url: absMediaUrl, mime_type: uploaded.contentType, filename: uploaded.filename, size: uploaded.data.length },
     attachmentId,
   };
 }
@@ -406,7 +408,7 @@ export async function handleSendMessage(
   conv.updated_at = now;
   saveConversation(ctx, conv);
 
-  ctx.events.emit('chat.message', toPublicMessage(record));
+  ctx.events.emit('chat.message', toPublicMessage(record, ctx));
   await emitMessageWebhook(ctx, record, target.loginMode);
   if (settings.delivery === 'auto' && settings.delivered_after_ms === 0) {
     record.status = 'delivered';

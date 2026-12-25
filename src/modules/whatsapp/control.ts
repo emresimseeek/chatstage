@@ -100,7 +100,7 @@ function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>)
     const lastMsg = c.last_message_id ? getMessage(ctx, c.last_message_id) : null;
     return {
       contact: c.contact,
-      last_message: lastMsg ? toContractMessage(lastMsg) : null,
+      last_message: lastMsg ? toContractMessage(lastMsg, ctx) : null,
       unread: c.unread,
       window_open_until: windowOpenUntil(c.last_inbound_at),
     };
@@ -111,7 +111,7 @@ function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>)
 function handleGetChatMessages(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const business = pathParams.business ?? '';
   const contact = pathParams.contact ?? '';
-  const msgs = listMessagesForChat(ctx, business, contact).reverse().map(toContractMessage);
+  const msgs = listMessagesForChat(ctx, business, contact).reverse().map((m) => toContractMessage(m, ctx));
   return { status: 200, body: paginateControl(msgs, ctx.req.query) };
 }
 
@@ -129,7 +129,7 @@ function buildInboundMediaPayload(
   const caption = typeof mediaIn.caption === 'string' ? mediaIn.caption : undefined;
   const buf = dataB64 ? Buffer.from(dataB64, 'base64') : Buffer.from('sample');
   const meta = storeMediaAsset(ctx, { ownerId: phone.id, mimeType, data: buf, filename, source: 'inbound' });
-  const mediaUrl = issueMediaDownloadUrl(ctx, meta);
+  const mediaUrl = issueMediaDownloadUrl(ctx, meta, false);
   const webhookMedia: Record<string, unknown> = {
     mime_type: meta.mime_type,
     sha256: meta.sha256,
@@ -269,7 +269,7 @@ async function handleCustomerMessage(ctx: RequestContext, pathParams: Record<str
   }
   saveChat(ctx, chat);
   await dispatchInboundWebhook(ctx, phone, contact, webhookMsg);
-  const contractMsg = toContractMessage(msg);
+  const contractMsg = toContractMessage(msg, ctx);
   ctx.events.emit('chat.message', contractMsg);
   return { status: 201, body: contractMsg };
 }
@@ -293,7 +293,7 @@ async function handleCustomerReaction(ctx: RequestContext, pathParams: Record<st
     type: 'reaction',
     reaction: { message_id: targetId, ...(emoji ? { emoji } : {}) },
   });
-  ctx.events.emit('chat.message', toContractMessage(updated));
+  ctx.events.emit('chat.message', toContractMessage(updated, ctx));
   return { status: 200, body: { ok: true } };
 }
 
@@ -316,8 +316,8 @@ async function handleCustomerEditOrUnsend(ctx: RequestContext, pathParams: Recor
       type: 'edit',
       edit: { original_message_id: messageId, message: { type: 'text', text: { body: newText } } },
     });
-    ctx.events.emit('chat.message', toContractMessage(updated));
-    return { status: 200, body: toContractMessage(updated) };
+    ctx.events.emit('chat.message', toContractMessage(updated, ctx));
+    return { status: 200, body: toContractMessage(updated, ctx) };
   }
   const updated = { ...target, unsent: true };
   saveMessage(ctx, updated);
@@ -327,8 +327,8 @@ async function handleCustomerEditOrUnsend(ctx: RequestContext, pathParams: Recor
     type: 'revoke',
     revoke: { original_message_id: messageId },
   });
-  ctx.events.emit('chat.message', toContractMessage(updated));
-  return { status: 200, body: toContractMessage(updated) };
+  ctx.events.emit('chat.message', toContractMessage(updated, ctx));
+  return { status: 200, body: toContractMessage(updated, ctx) };
 }
 
 async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
@@ -372,7 +372,7 @@ async function handleManualStatus(ctx: RequestContext, pathParams: Record<string
   const contact = ensureContact(ctx, msg.contact);
   const errorCode = typeof ctx.req.params.error_code === 'number' ? ctx.req.params.error_code : undefined;
   const updated = await applyMessageStatus(ctx, phone, contact, msg, status, errorCode);
-  return { status: 200, body: toContractMessage(updated) };
+  return { status: 200, body: toContractMessage(updated, ctx) };
 }
 
 function handleControlSettings(ctx: RequestContext): OutgoingResponse {

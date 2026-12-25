@@ -9,6 +9,7 @@
 // docs: ads-commerce/marketing-api/asyncrequests.md
 import { unknownObject, unsupportedRequest } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { AD_PREVIEW_FORMATS, adsError } from './constants.ts';
 import {
   applyAdsHeadersAndThrottle,
@@ -195,7 +196,7 @@ export function handlePreviews(ctx: RequestContext, pathParams: Record<string, s
     status: 200,
     body: {
       data: [{
-        body: buildPreviewHtml(asString(node.fields.name) ?? node.id, adFormat, ctx.config.httpPublicUrl),
+        body: buildPreviewHtml(asString(node.fields.name) ?? node.id, adFormat, resolvePublicBaseUrl(ctx, { req: ctx.req })),
       }],
     },
   };
@@ -221,7 +222,7 @@ export function handleGeneratePreviews(ctx: RequestContext, pathParams: Record<s
     status: 200,
     body: {
       data: [{
-        body: buildPreviewHtml('Generated Preview', adFormat, ctx.config.httpPublicUrl),
+        body: buildPreviewHtml('Generated Preview', adFormat, resolvePublicBaseUrl(ctx, { req: ctx.req })),
       }],
     },
   };

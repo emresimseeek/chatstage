@@ -6,6 +6,7 @@ import { unknownObject, unsupportedRequest } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { ACCOUNT_STATUS, adsError } from './constants.ts';
 import {
   applyAdsHeadersAndThrottle,
@@ -102,7 +103,7 @@ export function handleAccountAdImages(ctx: RequestContext, pathParams: Record<st
   const mediaId = ctx.ids.nextId();
   const now = ctx.clock.nowMs();
   ctx.store.putMedia({ id: mediaId, ownerId: account.id, mimeType: contentType, sha256: hash, fileSize: data.length, data, createdAt: now });
-  const url = `${ctx.config.httpPublicUrl}/_sim/media/${mediaId}`;
+  const url = `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${mediaId}`;
   const id = `${stripActPrefix(account.id)}:${hash}`;
   const imgObj: GraphObject = {
     id,
@@ -139,7 +140,7 @@ export function handleAccountAdVideos(ctx: RequestContext, pathParams: Record<st
   const now = ctx.clock.nowMs();
   const title = asString(ctx.req.params.title) ?? asString(ctx.req.params.name) ?? `Video ${id}`;
   const uploaded = ctx.req.files[0];
-  let url = asString(ctx.req.params.file_url) ?? `${ctx.config.httpPublicUrl}/_sim/media/${id}`;
+  let url = asString(ctx.req.params.file_url) ?? `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${id}`;
   if (uploaded) {
     ctx.store.putMedia({
       id,
@@ -150,7 +151,7 @@ export function handleAccountAdVideos(ctx: RequestContext, pathParams: Record<st
       data: uploaded.data,
       createdAt: now,
     });
-    url = `${ctx.config.httpPublicUrl}/_sim/media/${id}`;
+    url = `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${id}`;
   }
   const obj: GraphObject = {
     id,

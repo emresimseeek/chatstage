@@ -7,7 +7,7 @@
 // docs: facebook-login/guides/permissions/request-revoke.md
 // docs: facebook-login/facebook-login-for-business.md
 // docs: development/create-an-app/app-dashboard/data-deletion-callback.md
-import { buildDebugTokenData, extractAccessToken, extractAppSecretProof, resolveAuth } from '../../core/auth.ts';
+import { buildDebugTokenData, extractAccessToken, extractAppSecretProof, resolveAuth } from '../../core/auth.ts'; import { resolvePublicBaseUrl } from '../../core/url.ts';
 import {
   GraphError,
   incorrectSignature,
@@ -70,7 +70,7 @@ function parseList(raw: unknown): string[] {
 }
 
 function handleSdkJs(ctx: RequestContext): OutgoingResponse {
-  const origin = ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl;
+  const origin = resolvePublicBaseUrl(ctx, { req: ctx.req });
   return {
     status: 200,
     body: null,
@@ -425,7 +425,7 @@ function handleDataDeletionCallback(ctx: RequestContext): OutgoingResponse {
     throw new GraphError({ status: 400, code: 100, type: 'OAuthException', message: '(#100) Invalid signed_request signature or payload' });
   }
   const confirmationCode = issueConfirmationCode(ctx, 'del');
-  const baseUrl = ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl;
+  const baseUrl = resolvePublicBaseUrl(ctx, { req: ctx.req });
   const statusUrl = `${baseUrl}/data_deletion/status/${confirmationCode}`;
   invalidateUserTokens(ctx, app.id, data.user_id, 'User requested data deletion');
   clearUserPermissions(ctx, app.id, data.user_id);

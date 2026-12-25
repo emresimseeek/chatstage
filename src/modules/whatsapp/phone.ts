@@ -11,6 +11,7 @@ import { invalidEnum, missingParameter, resolveLocale, unknownObject } from '../
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { waExactError, waGraphError, waParamError } from './errors.ts';
 import { validateBlockUsersSchema } from './schema.ts';
 import {
@@ -469,7 +470,7 @@ export function handleQrCodes(ctx: RequestContext, pathParams: Record<string, st
     phone_id: phone.id,
     prefilled_message: prefilled,
     deep_link_url: `https://wa.me/message/${code}`,
-    ...(fmt ? { format: fmt, qr_image_url: `${ctx.config.publicUrl}/qr/${code}.${fmt.toLowerCase()}` } : {}),
+    ...(fmt ? { format: fmt, qr_image_url: `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/qr/${code}.${fmt.toLowerCase()}` } : {}),
   });
   return { status: 200, body: { code: qr.code, prefilled_message: qr.prefilled_message, deep_link_url: qr.deep_link_url, ...(qr.qr_image_url ? { qr_image_url: qr.qr_image_url } : {}) } };
 }

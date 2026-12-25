@@ -157,6 +157,8 @@ export interface SimConfig {
   enableHttps: boolean;
   publicUrl: string;
   httpPublicUrl: string;
+  explicitPublicUrl?: string;
+  explicitHttpPublicUrl?: string;
   tlsNames: string[];
   caOutPath: string;
   trustPaths: string[];
@@ -189,6 +191,8 @@ export interface SimContext {
   webhooks: WebhookDispatcher;
   faults: FaultManager;
   usage: UsageTracker;
+  /** Last HTTP(S) origin used by the application on Graph API calls. */
+  lastAppOrigin?: string;
   /** Reset handler registered by server to re-run seed after wiping store. */
   resetWorld?: (mode?: 'full' | 'minimal') => 'full' | 'minimal';
 }

@@ -159,12 +159,13 @@ export function igNotEnoughViewers(): GraphError {
   });
 }
 
-// Messaging errors: exact subcodes for messaging window / consent / private reply are not published
-// on the linked messaging pages (see docs/differences.md).
+// docs: business-messaging/instagram-messaging/features/send-message.md
+// Error code 10, subcode 2534022 for messages sent outside the allowed messaging window.
 export function igOutsideMessagingWindow(windowLabel: string): GraphError {
   return igError({
     status: 400,
     code: 10,
+    subcode: 2534022,
     message: `(#10) This message is sent outside of allowed window (${windowLabel}).`,
   });
 }

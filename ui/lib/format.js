@@ -83,11 +83,12 @@ export function messagePreview(msg, t) {
     case 'sticker': return '[Sticker]';
     case 'location': return msg.location?.name ? `[Location] ${msg.location.name}` : '[Location]';
     case 'contacts': return '[Contact card]';
-    case 'template': return msg.template?.body || `[Template] ${msg.template?.name || ''}`;
-    case 'interactive': return msg.interactive?.body?.text || '[Interactive]';
+    case 'template': return msg.template?.body || msg.template?.text || msg.template?.elements?.[0]?.title || `[Template] ${msg.template?.name || msg.template?.template_type || ''}`;
+    case 'interactive': return msg.interactive?.body?.text || msg.text || '[Interactive]';
+    case 'postback': return msg.postback?.title || msg.text || '[Postback]';
     case 'button_reply': return msg.interactive?.button_reply?.title || msg.text || '[Button reply]';
     case 'list_reply': return msg.interactive?.list_reply?.title || msg.text || '[List reply]';
-    default: return `[${msg.type || 'message'}]`;
+    default: return msg.story ? `[Story ${msg.story.kind}]` : `[${msg.type || 'message'}]`;
   }
 }
 

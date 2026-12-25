@@ -5,6 +5,13 @@ import { formatBytes, formatTime, messagePreview } from '../lib/format.js';
 import { renderWaRichText, stripWaFormatting } from '../lib/wa-format.js';
 import { getLang, t } from '../i18n/index.js';
 import { renderAvatar } from './avatars.js';
+import {
+  extractQuickReplies,
+  isChannelTemplate,
+  renderChannelTemplate,
+  renderQuickRepliesRow,
+  renderStoryBanner,
+} from './bubbles-rich.js';
 import { QUICK_REACTIONS } from './emoji.js';
 import { icon } from './icons.js';
 import { openLightbox } from './modals.js';
@@ -98,6 +105,7 @@ function renderCallPermissionButtons(msg, handlers) {
 
 function renderTemplateContent(msg, handlers) {
   const tpl = msg.template;
+  if (isChannelTemplate(tpl)) return renderChannelTemplate(msg, tpl, handlers);
   const nodes = [];
   if (tpl.header?.text) nodes.push(el('div', { class: 'tpl-header' }, tpl.header.text));
   if (tpl.header?.location) {
@@ -140,9 +148,11 @@ function renderTemplateContent(msg, handlers) {
 
 function renderInteractiveContent(msg, handlers) {
   const inter = msg.interactive;
+  if (isChannelTemplate(inter)) return renderChannelTemplate(msg, inter, handlers);
   const nodes = [];
   if (inter.header?.text) nodes.push(el('div', { class: 'tpl-header' }, inter.header.text));
   if (inter.body?.text) nodes.push(renderWaRichText(inter.body.text, 'bubble-text'));
+  else if (msg.text) nodes.push(renderWaRichText(msg.text, 'bubble-text'));
   if (inter.footer?.text) nodes.push(el('div', { class: 'tpl-footer' }, inter.footer.text));
   const itype = String(inter.type || '').toLowerCase();
   const action = inter.action || {};
@@ -183,7 +193,20 @@ function renderInteractiveContent(msg, handlers) {
 function buildBodyContent(msg, handlers) {
   if (msg.unsent) return [el('span', {}, t('chat.unsent'))];
   const nodes = [];
-  if (msg.type === 'image' && msg.media) {
+  if (msg.story) {
+    const sb = renderStoryBanner(msg.story);
+    if (sb) nodes.push(sb);
+  }
+  const multiImages = Array.isArray(msg.attachments) ? msg.attachments.filter((a) => a?.type === 'image' && a?.payload?.url) : [];
+  if (msg.type === 'image' && multiImages.length > 1) {
+    const row = el('div', { class: 'tpl-carousel-row' });
+    for (const img of multiImages) {
+      const src = safeUrl(img.payload.url);
+      if (src) row.appendChild(el('img', { class: 'media-img', src, alt: 'Image', style: { maxWidth: '180px' }, onClick: (ev) => { ev.stopPropagation(); openLightbox(src, msg.media?.caption); } }));
+    }
+    nodes.push(row);
+    if (msg.media?.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
+  } else if (msg.type === 'image' && msg.media) {
     const src = safeUrl(msg.media.url);
     if (src) {
       nodes.push(el('img', {
@@ -192,9 +215,11 @@ function buildBodyContent(msg, handlers) {
       }));
     }
     if (msg.media.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
-  } else if (msg.type === 'sticker' && msg.media) {
-    const src = safeUrl(msg.media.url);
+  } else if (msg.type === 'sticker') {
+    const stickerAtt = Array.isArray(msg.attachments) ? msg.attachments.find((a) => a?.payload?.url) : null;
+    const src = safeUrl(msg.media?.url || stickerAtt?.payload?.url || '');
     if (src) nodes.push(el('img', { class: 'sticker-img', src, alt: 'Sticker' }));
+    else nodes.push(el('span', { class: 'muted' }, '[Sticker]'));
   } else if (msg.type === 'video' && msg.media) {
     const src = safeUrl(msg.media.url);
     if (src) nodes.push(el('video', { class: 'media-video', src, controls: true, onClick: (ev) => ev.stopPropagation() }));
@@ -235,10 +260,13 @@ function buildBodyContent(msg, handlers) {
         ),
       ));
     }
-  } else if (msg.type === 'template' && msg.template) {
-    nodes.push(...renderTemplateContent(msg, handlers));
+  } else if (msg.type === 'template' && (msg.template || msg.interactive)) {
+    nodes.push(...renderTemplateContent(msg.template ? msg : { ...msg, template: msg.interactive }, handlers));
   } else if (msg.type === 'interactive' && msg.interactive) {
     nodes.push(...renderInteractiveContent(msg, handlers));
+  } else if (msg.share) {
+    nodes.push(el('div', { class: 'card-sub' }, `[${msg.share.kind || 'share'}]`));
+    if (msg.share.url) nodes.push(el('div', { class: 'bubble-text' }, msg.share.url));
   } else if (msg.type === 'unsupported') {
     nodes.push(el('span', { class: 'muted' }, t('chat.unsupported')));
   } else {
@@ -250,13 +278,21 @@ function buildBodyContent(msg, handlers) {
 export function buildMessageRow({ entry, channel, business, byId, selectedId, showSeen, isNew, handlers }) {
   const { msg, isFirst, isLast, isMid } = entry;
   const interType = String(msg.interactive?.type || '').toLowerCase();
+  const tplObj = msg.template || (msg.type === 'template' ? msg.interactive : null);
+  const quickReplies = extractQuickReplies(msg);
   const hasBtns = Boolean(
-    (msg.type === 'template' && ((Array.isArray(msg.template?.buttons) && msg.template.buttons.length > 0) || msg.template?.call_permission_request))
+    (msg.type === 'template' && (
+      (Array.isArray(tplObj?.buttons) && tplObj.buttons.length > 0)
+      || tplObj?.call_permission_request
+      || isChannelTemplate(tplObj)
+    ))
     || (msg.type === 'interactive' && (
       Array.isArray(msg.interactive?.action?.buttons)
       || Array.isArray(msg.interactive?.action?.sections)
+      || isChannelTemplate(msg.interactive)
       || ['cta_url', 'location_request_message', 'address_message', 'flow', 'call_permission_request'].includes(interType)
-    )),
+    ))
+    || quickReplies.length > 0,
   );
   const cls = [
     'msg-row', msg.direction,
@@ -344,6 +380,10 @@ export function buildMessageRow({ entry, channel, business, byId, selectedId, sh
     if (reactRow.childNodes.length > 0) row.appendChild(reactRow);
   }
 
+  if (quickReplies.length > 0 && !msg.unsent) {
+    const qrRow = renderQuickRepliesRow(msg, quickReplies, handlers);
+    if (qrRow) row.appendChild(qrRow);
+  }
   if (showSeen && msg.direction === 'in') {
     row.appendChild(channel === 'messenger'
       ? el('div', { class: 'seen-line' }, renderAvatar(business, 'avatar-seen', false))

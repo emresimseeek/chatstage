@@ -135,7 +135,7 @@ describe('whatsapp round-2 real API alignment', () => {
     const h = createHarness();
     const listRes = await h.graph('GET', `/${SEED_IDS.wabaId}/message_templates`);
     const hello = (listRes.body as { data: Array<{ name: string; components: Array<Record<string, unknown>> }> }).data.find((t) => t.name === 'hello_world');
-    assert.deepEqual(hello?.components[0], { type: 'HEADER', format: 'TEXT' });
+    assert.deepEqual(hello?.components[0], { type: 'HEADER', format: 'TEXT', text: 'Hello World' });
 
     const noComps = await h.graph('POST', `/${SEED_IDS.wabaId}/message_templates`, { name: 'zz_x', language: 'en', category: 'UTILITY' });
     assert.equal((noComps.body as { error: { error_subcode: number } }).error.error_subcode, 2388230);

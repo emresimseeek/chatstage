@@ -2,6 +2,7 @@
 // docs: business-messaging/messenger-platform/webhooks.md
 // docs: business-messaging/messenger-platform/webhooks/webhook-events/*.md
 import type { SimContext, WebhookDelivery } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { getSettings } from './state.ts';
 import type { MessengerMessageRecord, MessengerThreadRecord, StoredAttachment } from './types.ts';
 
@@ -50,14 +51,18 @@ export function buildWebhookMessageAttachments(
   const settings = getSettings(ctx, pageId);
   const out: Array<Record<string, unknown>> = [];
   for (const att of msg.attachments ?? []) {
+    const payload = { ...att.payload };
+    if (typeof payload.url === 'string' && payload.url.length > 0) {
+      payload.url = toAbsoluteUrl(ctx, payload.url);
+    }
     if (att.type === 'sticker' && settings.sticker_transition_dual_attachment) {
-      out.push({ type: 'sticker', payload: { ...att.payload } });
-      if (typeof att.payload.url === 'string') {
-        out.push({ type: 'image', payload: { url: att.payload.url } });
+      out.push({ type: 'sticker', payload });
+      if (typeof payload.url === 'string') {
+        out.push({ type: 'image', payload: { url: payload.url } });
       }
       continue;
     }
-    out.push({ type: att.type, payload: { ...att.payload } });
+    out.push({ type: att.type, payload });
   }
   return out;
 }
@@ -197,7 +202,7 @@ export function emitEchoWebhook(
     messageObj.reply_to = { mid: msg.reply_to, is_self_reply: msg.is_self_reply === true };
   }
   if (msg.attachments && msg.attachments.length > 0) {
-    messageObj.attachments = msg.attachments.map((att) => normalizeEchoAttachment(att));
+    messageObj.attachments = msg.attachments.map((att) => normalizeEchoAttachment(ctx, att));
   }
   return dispatchMessengerWebhook(
     ctx,
@@ -213,7 +218,7 @@ export function emitEchoWebhook(
   );
 }
 
-function normalizeEchoAttachment(att: StoredAttachment): Record<string, unknown> {
+function normalizeEchoAttachment(ctx: SimContext, att: StoredAttachment): Record<string, unknown> {
   // docs: webhooks/webhook-events/message-echoes.md — attachment_id in echo template media payload is numeric if possible.
   if (att.type === 'template' && att.payload.template_type === 'media' && Array.isArray(att.payload.elements)) {
     const elements = att.payload.elements.map((el) => {
@@ -227,7 +232,11 @@ function normalizeEchoAttachment(att: StoredAttachment): Record<string, unknown>
     });
     return { type: att.type, payload: { ...att.payload, elements } };
   }
-  return { type: att.type, payload: { ...att.payload } };
+  const payload = { ...att.payload };
+  if (typeof payload.url === 'string' && payload.url.length > 0) {
+    payload.url = toAbsoluteUrl(ctx, payload.url);
+  }
+  return { type: att.type, payload };
 }
 
 export function emitDeliveryWebhook(

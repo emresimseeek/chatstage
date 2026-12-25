@@ -2,6 +2,7 @@
 // plus story mention, story reply, comments, mentions and container status controls.
 import { controlError as err, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import {
   getIgContact,
   getIgMessage,
@@ -37,7 +38,7 @@ function parseMediaUpload(ctx: RequestContext, ownerId: string, raw: unknown): I
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.data_base64 === 'string' && obj.data_base64.length > 0) {
-    return storeBase64Media(ctx, {
+    const stored = storeBase64Media(ctx, {
       ownerId,
       dataBase64: obj.data_base64,
       mimeType: asStr(obj.mime_type) ?? 'application/octet-stream',
@@ -46,9 +47,10 @@ function parseMediaUpload(ctx: RequestContext, ownerId: string, raw: unknown): I
       voice: typeof obj.voice === 'boolean' ? obj.voice : undefined,
       sha256Encoding: 'hex',
     });
+    return { ...stored, url: toAbsoluteUrl(ctx, stored.url) };
   }
   const url = asStr(obj.url);
-  if (url) return { url, ...(asStr(obj.mime_type) ? { mime_type: asStr(obj.mime_type) } : {}) };
+  if (url) return { url: toAbsoluteUrl(ctx, url), ...(asStr(obj.mime_type) ? { mime_type: asStr(obj.mime_type) } : {}) };
   return undefined;
 }
 
@@ -109,7 +111,7 @@ function handleListChats(ctx: RequestContext, pathParams: Record<string, string>
         const last = listMessagesForChat(ctx, business, c.contact, 1)[0] ?? null;
         return {
           contact: c.contact,
-          last_message: last ? toPublicMessage(last) : null,
+          last_message: last ? toPublicMessage(last, ctx) : null,
           unread: c.unread,
           window_open_until: getWindowOpenUntil(c, false),
         };
@@ -127,7 +129,7 @@ function handleChatMessages(ctx: RequestContext, pathParams: Record<string, stri
   if (ctx.req.method === 'GET') {
     const limit = Number.parseInt(ctx.req.query.get('limit') ?? '100', 10);
     const msgs = listMessagesForChat(ctx, business, contactId, Number.isFinite(limit) ? limit : 100);
-    return { status: 200, body: { data: msgs.map(toPublicMessage), next: null } };
+    return { status: 200, body: { data: msgs.map((m) => toPublicMessage(m, ctx)), next: null } };
   }
   return createCustomerMessage(ctx, business, contactId, ctx.req.params);
 }
@@ -212,7 +214,7 @@ async function createCustomerMessage(
   conv.unread += 1;
   saveConversation(ctx, conv);
 
-  const pub = toPublicMessage(msg);
+  const pub = toPublicMessage(msg, ctx);
   ctx.events.emit('chat.message', pub);
 
   if (isPostback) {
@@ -266,9 +268,9 @@ async function handleCustomerReaction(ctx: RequestContext, pathParams: Record<st
     msg.reactions.push({ by: 'customer', emoji, reaction: asStr(ctx.req.params.reaction) ?? 'love' });
   }
   saveIgMessage(ctx, msg);
-  ctx.events.emit('chat.message', toPublicMessage(msg));
+  ctx.events.emit('chat.message', toPublicMessage(msg, ctx));
   await emitReactionWebhook(ctx, business, contactId, messageId, action, emoji || undefined, asStr(ctx.req.params.reaction));
-  return { status: 200, body: toPublicMessage(msg) };
+  return { status: 200, body: toPublicMessage(msg, ctx) };
 }
 
 async function handleEditMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
@@ -283,9 +285,9 @@ async function handleEditMessage(ctx: RequestContext, pathParams: Record<string,
   msg.edited = true;
   msg.edit_count += 1;
   saveIgMessage(ctx, msg);
-  ctx.events.emit('chat.message', toPublicMessage(msg));
+  ctx.events.emit('chat.message', toPublicMessage(msg, ctx));
   await emitMessageEditWebhook(ctx, business, contactId, id, text, msg.edit_count);
-  return { status: 200, body: toPublicMessage(msg) };
+  return { status: 200, body: toPublicMessage(msg, ctx) };
 }
 
 async function handleUnsendMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
@@ -295,9 +297,9 @@ async function handleUnsendMessage(ctx: RequestContext, pathParams: Record<strin
   msg.unsent = true;
   delete msg.text;
   saveIgMessage(ctx, msg);
-  ctx.events.emit('chat.message', toPublicMessage(msg));
+  ctx.events.emit('chat.message', toPublicMessage(msg, ctx));
   await emitMessageWebhook(ctx, msg);
-  return { status: 200, body: toPublicMessage(msg) };
+  return { status: 200, body: toPublicMessage(msg, ctx) };
 }
 
 function handleMessageStatus(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
@@ -314,7 +316,7 @@ function handleMessageStatus(ctx: RequestContext, pathParams: Record<string, str
   }
   saveIgMessage(ctx, msg);
   ctx.events.emit('chat.status', { channel: 'instagram', id: msg.id, status, ...(msg.error ? { error: msg.error } : {}) });
-  return { status: 200, body: toPublicMessage(msg) };
+  return { status: 200, body: toPublicMessage(msg, ctx) };
 }
 
 function handleSettings(ctx: RequestContext): OutgoingResponse {

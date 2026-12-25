@@ -239,7 +239,7 @@ async function handleCoreControl(
     if (!sim.store.getMedia(mediaId)) { sendControlError(res, 404, 'not_found', `Media '${mediaId}' not found`); return true; }
     const params = await readJsonParams(req, Math.min(sim.config.maxBodyBytes, 16 * 1024));
     const ttl = typeof params.ttlSeconds === 'number' && Number.isFinite(params.ttlSeconds) ? params.ttlSeconds : 300;
-    const signed = opts.access?.signMedia(mediaId, ttl);
+    const signed = opts.access?.signMedia(mediaId, ttl, sim.lastAppOrigin);
     if (!signed) { sendControlError(res, 500, 'sign_unavailable', 'Media signing unavailable'); return true; }
     sendJson(res, 200, signed);
     return true;

@@ -2,6 +2,7 @@
 // docs: business-messaging/whatsapp/support/health-status.md
 // docs: business-messaging/whatsapp/business-phone-numbers/phone-numbers.md
 import type { GraphObject, SimContext } from '../../core/types.ts';
+import { resolvePublicBaseUrl } from '../../core/url.ts';
 import { findBusinessForWaba, findWabaForPhone, getSettings } from './state.ts';
 
 export const PHONE_DEFAULT_FIELDS: readonly string[] = [
@@ -44,7 +45,7 @@ export function computePhoneWebhookConfig(ctx: SimContext, phone: GraphObject): 
   }
   const app = ctx.store.listApps()[0];
   const appSub = app ? ctx.store.getSubscriptions(app.id, 'whatsapp_business_account')[0] : undefined;
-  return { application: appSub?.callbackUrl ?? `${ctx.config.publicUrl}/webhooks` };
+  return { application: appSub?.callbackUrl ?? `${resolvePublicBaseUrl(ctx)}/webhooks` };
 }
 
 export function computeWabaReviewStatus(waba: GraphObject): string {
