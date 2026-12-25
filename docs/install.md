@@ -35,12 +35,12 @@ CHATSTAGE_DATA=/tmp/chatstage-data npm start
 Published multi-architecture images (`linux/amd64`, `linux/arm64`) are available on GitHub Container Registry with exact version (`<version>`) and minor (`<major>.<minor>`) tags. No `latest` tag is published.
 
 ```sh
-docker pull ghcr.io/emresimseeek/chatstage:1.0.0
+docker pull ghcr.io/emresimseeek/chatstage:1.0.1
 docker run --rm \
   -p 127.0.0.1:4700:4700 \
   -p 127.0.0.1:4743:4743 \
   -v chatstage-data:/data \
-  ghcr.io/emresimseeek/chatstage:1.0.0
+  ghcr.io/emresimseeek/chatstage:1.0.1
 ```
 
 The container image runs as uid/gid `1000` with a read-only-compatible root filesystem, `CHATSTAGE_HOST=0.0.0.0`, `CHATSTAGE_HTTP_PORT=4700`, `CHATSTAGE_DATA=/data`, a built-in `/healthz` healthcheck, and graceful shutdown on `SIGTERM`.
@@ -78,7 +78,7 @@ By default, `ingress.enabled` is `false` and `config.enableHttps` is `true`. App
 
 ```sh
 helm install chatstage oci://ghcr.io/emresimseeek/charts/chatstage \
-  --version 1.0.0 \
+  --version 1.0.1 \
   --namespace chatstage \
   --set secrets.password.secretName=chatstage-auth \
   --set secrets.controlKey.secretName=chatstage-auth
@@ -150,7 +150,7 @@ To publish the Graph API through a TLS-terminating Ingress instead of cluster-in
 
 ```sh
 helm upgrade --install chatstage oci://ghcr.io/emresimseeek/charts/chatstage \
-  --version 1.0.0 \
+  --version 1.0.1 \
   --namespace chatstage \
   --set secrets.password.secretName=chatstage-auth \
   --set secrets.controlKey.secretName=chatstage-auth \
