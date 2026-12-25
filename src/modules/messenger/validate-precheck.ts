@@ -1,7 +1,7 @@
 // Pre-recipient validation checks for Messenger Send API requests.
 // Order observed on real API (December 2026): recipient format -> tag/attachment type -> PSID validity.
 import { messengerInvalidParam } from './errors.ts';
-import { DEPRECATED_MESSAGE_TAGS, SUPPORTED_MESSAGE_TAGS } from './types.ts';
+import { DEPRECATED_MESSAGE_TAGS, MESSENGER_LIMITS, SUPPORTED_MESSAGE_TAGS } from './types.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -85,7 +85,19 @@ export function validateTagEnumPrecheck(params: Record<string, unknown>): void {
   }
 }
 
-/** Pre-checks message.attachment.type before recipient existence (observed on real API, December 2026). */
+/** Pre-checks notification_type enum before recipient existence (observed on real API, December 2026). */
+export function validateNotificationTypePrecheck(params: Record<string, unknown>): void {
+  const raw = asNonEmptyString(params.notification_type);
+  if (!raw) return;
+  const allowed = ['REGULAR', 'SILENT_PUSH', 'NO_PUSH'];
+  if (!allowed.includes(raw)) {
+    throw messengerInvalidParam(`Param notification_type must be one of {${allowed.join(', ')}}`);
+  }
+}
+
+const VALID_QUICK_REPLY_TYPES = new Set(['text', 'user_phone_number', 'user_email', 'location']);
+
+/** Pre-checks message.text length, quick_replies content_type and attachment.type before recipient existence. */
 export function validateMessageAttachmentTypePrecheck(params: Record<string, unknown>): void {
   const rawMessage = params.message;
   let msg: Record<string, unknown> | undefined;
@@ -99,7 +111,21 @@ export function validateMessageAttachmentTypePrecheck(params: Record<string, unk
       msg = undefined;
     }
   }
-  const att = msg && isRecord(msg.attachment) ? msg.attachment : undefined;
+  if (!msg) return;
+  if (typeof msg.text === 'string' && msg.text.length > MESSENGER_LIMITS.maxTextLength) {
+    throw messengerInvalidParam(`Length of param message[text] must be less than or equal to ${MESSENGER_LIMITS.maxTextLength}`);
+  }
+  if (Array.isArray(msg.quick_replies)) {
+    for (let i = 0; i < msg.quick_replies.length; i += 1) {
+      const qr = msg.quick_replies[i];
+      if (!isRecord(qr)) continue;
+      const ct = asNonEmptyString(qr.content_type);
+      if (!ct || !VALID_QUICK_REPLY_TYPES.has(ct)) {
+        throw messengerInvalidParam(`Param message[quick_replies][${i}][content_type] has an invalid value. Please check our developer doc for details.`);
+      }
+    }
+  }
+  const att = isRecord(msg.attachment) ? msg.attachment : undefined;
   const attType = att ? asNonEmptyString(att.type) : undefined;
   if (attType && !SUPPORTED_ATTACHMENT_TYPES.has(attType)) {
     throw messengerInvalidParam('Param message[attachment][type] is not supported. Please check developer docs for details');

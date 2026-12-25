@@ -51,6 +51,7 @@ export function parseJsonObject(value: unknown, fieldName: string): Record<strin
 
 export {
   validateMessageAttachmentTypePrecheck,
+  validateNotificationTypePrecheck,
   validateRecipient,
   validateTagEnumPrecheck,
   type ValidatedRecipient,

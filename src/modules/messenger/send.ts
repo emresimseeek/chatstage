@@ -2,6 +2,7 @@
 // docs: business-messaging/messenger-platform/send-messages.md
 // docs: business-messaging/messenger-platform/reference/messenger-platform-send-api.md
 // docs: business-messaging/messenger-platform/discovery/private-replies.md
+import { GraphError, resolveLocale } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
 import { handleSingleAttachment, handleUploadAttachment } from './attachments.ts';
@@ -36,6 +37,7 @@ import {
   validateMessageAttachmentTypePrecheck,
   validateMessagingTypeAndTag,
   validateMessagingTypeEnum,
+  validateNotificationTypePrecheck,
   validateQuickReplies,
   validateRecipient,
   validateSenderAction,
@@ -62,6 +64,20 @@ function asNonEmptyString(value: unknown): string | undefined {
 function validatePrivateReply(ctx: RequestContext, page: GraphObject, rec: ValidatedRecipient): string {
   const target = ctx.store.getObject(rec.id);
   if (!target) {
+    if (rec.kind === 'comment_id') {
+      const isTr = resolveLocale(ctx.req) === 'tr';
+      throw new GraphError({
+        status: 400,
+        code: 100,
+        subcode: 1893060,
+        type: 'OAuthException',
+        message: 'Invalid parameter',
+        userTitle: isTr ? 'Özel Yanıt Yorum Kodu Geçersiz' : 'Invalid Private Reply Comment ID',
+        userMessage: isTr
+          ? `Sağlanan comment_id (${rec.id}) geçerli değil. Yorum silinmiş olabilir veya kod formatı yanlış olabilir. Lütfen comment_id değerini doğrulayın ve tekrar deneyin.`
+          : `The provided comment_id (${rec.id}) is not valid. The comment may have been deleted or the ID format may be incorrect. Please verify the comment_id and try again.`,
+      });
+    }
     throw messengerInvalidParam(`Target ${rec.kind} '${rec.id}' does not exist`, undefined, 'recipient');
   }
   const now = ctx.clock.nowMs();
@@ -244,6 +260,17 @@ function buildOutboundMessageFields(
 }
 
 function resolveSendRecipient(ctx: RequestContext, page: GraphObject, rec: ValidatedRecipient): { recipientId: string; isPrivateReply: boolean } {
+  if (rec.kind === 'customer_matching') {
+    const token = ctx.token;
+    if (token && token.type !== 'app' && !token.scopes.includes('*') && !token.scopes.includes('pages_messaging_phone_number')) {
+      throw new GraphError({
+        status: 403,
+        code: 230,
+        type: 'OAuthException',
+        message: '(#230) Requires pages_messaging_phone_number permission to manage the object',
+      });
+    }
+  }
   const isPrivateReply = rec.kind === 'post_id' || rec.kind === 'comment_id';
   const recipientId = isPrivateReply ? validatePrivateReply(ctx, page, rec) : rec.id;
   const contact = ctx.store.getObject(recipientId);
@@ -270,8 +297,9 @@ export async function handleSendMessage(
   assertMessagingAccess(ctx, page);
   // Real API order (observed December 2026): spec param/enum checks -> recipient format -> tag/attachment type -> PSID validity -> message/sender_action.
   const rec = validateRecipient(ctx.req.params.recipient);
-  validateEndpointParams(ctx.spec, 'Page', 'messages', 'POST', ctx.req.params, { skipRequired: true, skipParams: ['recipient', 'tag', 'messaging_type'] });
+  validateEndpointParams(ctx.spec, 'Page', 'messages', 'POST', ctx.req.params, { skipRequired: true, skipParams: ['recipient', 'tag', 'messaging_type', 'notification_type'] });
   validateMessagingTypeEnum(ctx.req.params);
+  validateNotificationTypePrecheck(ctx.req.params);
   validateTagEnumPrecheck(ctx.req.params);
   validateMessageAttachmentTypePrecheck(ctx.req.params);
   const { recipientId, isPrivateReply } = resolveSendRecipient(ctx, page, rec);

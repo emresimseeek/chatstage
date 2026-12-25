@@ -50,7 +50,6 @@ function parseStringList(raw: unknown): string[] {
 
 const WRITABLE_PROFILE_FIELDS = new Set([
   'get_started',
-  'greeting',
   'ice_breakers',
   'persistent_menu',
   'whitelisted_domains',
@@ -84,9 +83,10 @@ function validatePersistentMenu(raw: unknown): Array<Record<string, unknown>> {
   }
   let hasDefault = false;
   const out: Array<Record<string, unknown>> = [];
-  for (const entry of raw) {
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
     if (!isRecord(entry) || !asNonEmptyString(entry.locale)) {
-      throw messengerInvalidParam('Each persistent_menu entry requires locale', undefined, 'persistent_menu');
+      throw messengerInvalidParam(`The parameter persistent_menu[${i}][locale] is required`);
     }
     if (entry.locale === 'default') hasDefault = true;
     const actions = entry.call_to_actions;
@@ -229,7 +229,12 @@ export function handleMessengerProfile(
       else if (key === 'ice_breakers') patch.ice_breakers = validateIceBreakers(val);
       else if (key === 'whitelisted_domains') patch.whitelisted_domains = validateWhitelistedDomains(val);
       else if (key === 'commands') patch.commands = validateCommands(val);
-      else if (key === 'account_linking_url') {
+      else if (key === 'get_started') {
+        if (!isRecord(val) || !asNonEmptyString(val.payload)) {
+          throw messengerInvalidParam('The parameter get_started[payload] is required');
+        }
+        patch.get_started = val;
+      } else if (key === 'account_linking_url') {
         const url = asNonEmptyString(val);
         if (!url || !url.startsWith('https://')) {
           throw messengerInvalidParam('account_linking_url must use https protocol', undefined, 'account_linking_url');
@@ -362,6 +367,18 @@ export function handleCustomLabels(
 ): OutgoingResponse {
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
+  if (page.fields.inbox_label_tos_accepted === false) {
+    throw new GraphError({
+      status: 400,
+      code: 2,
+      subcode: 2018344,
+      type: 'OAuthException',
+      message: 'Service temporarily unavailable',
+      userTitle: 'Privacy ToS not accepted',
+      userMessage: `To use the inbox label API, you need to accept the privacy ToS. Click the link to accept. https://www.facebook.com/${page.id}/inbox/page_contact_tos/`,
+      omitWwwAuthenticate: true,
+    });
+  }
 
   if (ctx.req.method === 'GET') {
     const items = ctx.store.listConnected(page.id, 'custom_labels').map((o) => ({

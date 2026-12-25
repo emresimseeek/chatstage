@@ -100,9 +100,15 @@ export function handlePageRatings(
   pathParams: Record<string, string>,
 ): OutgoingResponse {
   const page = resolvePageNode(ctx, pathParams.id ?? 'me');
-  assertPageAccess(ctx, page, {
-    anyScopes: ['pages_read_engagement', 'pages_read_user_engagement'],
-  });
+  // Observed on real API: /{page}/ratings requires pages_read_user_content (400 code 283).
+  if (ctx.token && ctx.token.type !== 'app' && !ctx.token.scopes.includes('*') && !ctx.token.scopes.includes('pages_read_user_content')) {
+    throw new GraphError({
+      status: 400,
+      code: 283,
+      type: 'OAuthException',
+      message: '(#283) Requires pages_read_user_content permission to manage the object',
+    });
+  }
   const ratings = ctx.store.listConnected(page.id, 'ratings').map((r) => ({
     created_time: Math.floor(r.created / 1000),
     recommendation_type: r.fields.recommendation_type ?? 'positive',
@@ -110,6 +116,26 @@ export function handlePageRatings(
     reviewer: r.fields.reviewer,
   }));
   return { status: 200, body: { data: ratings } };
+}
+
+export function handlePageTabs(
+  ctx: RequestContext,
+  pathParams: Record<string, string>,
+): OutgoingResponse {
+  resolvePageNode(ctx, pathParams.id ?? 'me');
+  const isTr = resolveLocale(ctx.req) === 'tr';
+  // docs: pages-api/error-codes.md (200/2069033); observed on real API for New Pages Experience.
+  throw new GraphError({
+    status: 400,
+    code: 200,
+    subcode: 2069033,
+    type: 'OAuthException',
+    message: 'Permissions error',
+    userTitle: isTr ? 'Yeni Sayfa Deneyiminde Kullanılamayan Özellik' : 'Feature Not Available on New Pages Experience',
+    userMessage: isTr
+      ? "Bu API'nin ilgili kullanıcı arayüzü özelliği kullanımdan kaldırıldı veya yeni Sayfalar deneyimi için mevcut değil."
+      : 'The corresponding UI feature of this API is deprecated or not available for the new Pages experience.',
+  });
 }
 
 export function handlePageBlocked(
@@ -166,6 +192,31 @@ export function handlePageBlocked(
   throw invalidParameter(`Unsupported method ${ctx.req.method}`);
 }
 
+const VALID_PAGE_INSIGHT_METRICS = new Set([
+  'page_impressions',
+  'page_impressions_unique',
+  'page_impressions_paid',
+  'page_impressions_organic',
+  'page_post_engagements',
+  'page_engaged_users',
+  'page_fans',
+  'page_fan_adds',
+  'page_fan_removes',
+  'page_follows',
+  'page_views_total',
+  'page_actions_post_reactions_total',
+  'page_video_views',
+  'page_daily_follows',
+  'page_daily_follows_unique',
+  'page_daily_unfollows_unique',
+  'page_media_view',
+  'page_total_actions',
+  'page_messages_active_threads_unique',
+  'page_messages_new_conversations_unique',
+  'page_messages_blocked_conversations_unique',
+  'page_messages_reported_conversations_unique',
+]);
+
 export function handlePageInsights(
   ctx: RequestContext,
   pathParams: Record<string, string>,
@@ -185,6 +236,12 @@ export function handlePageInsights(
       userMessage: localizedErrorText('no_metric_specified_msg', locale),
       isTransient: true,
     });
+  }
+  const metrics = metric.split(',').map((m) => m.trim()).filter(Boolean);
+  for (const m of metrics) {
+    if (!VALID_PAGE_INSIGHT_METRICS.has(m)) {
+      throw invalidParameter('The value must be a valid insights metric');
+    }
   }
   assertPageAccess(ctx, page, {
     anyScopes: ['pages_read_engagement', 'read_insights'],

@@ -154,15 +154,23 @@ export function getModifier(selection: FieldSelection, name: string): FieldModif
   return selection.modifiers.find((m) => m.name === name);
 }
 
-export function getNumericModifier(selection: FieldSelection, name: string): number | undefined {
+export function tryGetNumericModifier(selection: FieldSelection, name: string): { valid: boolean; value?: number } {
   const mod = getModifier(selection, name);
   const arg = mod?.args[0];
   if (arg === undefined) {
-    return undefined;
+    return { valid: true };
   }
   const parsed = Number.parseInt(arg, 10);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw invalidParameter(`Modifier ${name} expects a non-negative integer`, 'fields');
+  if (!Number.isFinite(parsed) || parsed < 0 || !/^\d+$/.test(arg)) {
+    return { valid: false };
   }
-  return parsed;
+  return { valid: true, value: parsed };
+}
+
+export function getNumericModifier(selection: FieldSelection, name: string): number | undefined {
+  const res = tryGetNumericModifier(selection, name);
+  if (!res.valid) {
+    return undefined;
+  }
+  return res.value;
 }

@@ -20,6 +20,7 @@ import {
   handlePageRatings,
   handlePageRoles,
   handlePageSettings,
+  handlePageTabs,
   pagesControlRoutes,
 } from './manage.ts';
 import {
@@ -100,6 +101,8 @@ const pagesModule: SimModule = {
     { method: 'GET', pattern: '/:id/insights', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/insights'], handler: handlePageInsights },
     { method: 'GET', pattern: '/me/ratings', coverage: ['Page/ratings'], handler: handlePageRatings },
     { method: 'GET', pattern: '/:id/ratings', coverage: ['Page/ratings'], handler: handlePageRatings },
+    { method: 'GET', pattern: '/me/tabs', coverage: ['Page/tabs'], handler: handlePageTabs },
+    { method: 'GET', pattern: '/:id/tabs', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/tabs'], handler: handlePageTabs },
     { method: 'GET', pattern: '/me/blocked', coverage: ['Page/blocked'], handler: handlePageBlocked },
     { method: 'POST', pattern: '/me/blocked', coverage: ['Page/blocked'], handler: handlePageBlocked },
     { method: 'DELETE', pattern: '/me/blocked', coverage: ['Page/blocked'], handler: handlePageBlocked },

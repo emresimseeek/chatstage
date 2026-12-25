@@ -107,6 +107,13 @@ export function handleGetThreadOwner(
   return { status: 200, body: { data: [{ thread_owner: details }] } };
 }
 
+function requireValidPsid(ctx: RequestContext, psid: string): void {
+  const contact = ctx.store.getObject(psid);
+  if (!contact || contact.type !== 'User') {
+    throw messengerCannotSendToId();
+  }
+}
+
 export async function handlePassThreadControl(
   ctx: RequestContext,
   pathParams: Record<string, string>,
@@ -114,6 +121,7 @@ export async function handlePassThreadControl(
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
   const psid = extractRecipientId(ctx.req.params.recipient);
+  requireValidPsid(ctx, psid);
   const targetAppId = ctx.req.params.target_app_id !== undefined
     ? String(ctx.req.params.target_app_id).trim()
     : '';
@@ -142,10 +150,7 @@ export async function handleTakeThreadControl(
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
   const psid = extractRecipientId(ctx.req.params.recipient);
-  const contact = ctx.store.getObject(psid);
-  if (!contact || contact.type !== 'User') {
-    throw messengerCannotSendToId();
-  }
+  requireValidPsid(ctx, psid);
   const metadata = typeof ctx.req.params.metadata === 'string' ? ctx.req.params.metadata : undefined;
   const callerAppId = ctx.app?.id ?? ctx.token?.appId ?? '';
   const thread = getOrCreateThread(ctx, page.id, psid, 'messenger');
@@ -173,6 +178,7 @@ export async function handleRequestThreadControl(
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
   const psid = extractRecipientId(ctx.req.params.recipient);
+  requireValidPsid(ctx, psid);
   const metadata = typeof ctx.req.params.metadata === 'string' ? ctx.req.params.metadata : undefined;
   const callerAppId = ctx.app?.id ?? ctx.token?.appId ?? '';
   const thread = getOrCreateThread(ctx, page.id, psid, 'messenger');
@@ -193,6 +199,7 @@ export function handleReleaseThreadControl(
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
   const psid = extractRecipientId(ctx.req.params.recipient);
+  requireValidPsid(ctx, psid);
   const thread = getOrCreateThread(ctx, page.id, psid, 'messenger');
   thread.owner_app_id = null;
   thread.owner_expiration = null;
@@ -208,6 +215,7 @@ export function handleExtendThreadControl(
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
   const psid = extractRecipientId(ctx.req.params.recipient);
+  requireValidPsid(ctx, psid);
   const duration = ctx.req.params.duration !== undefined
     ? Number(ctx.req.params.duration)
     : MESSENGER_LIMITS.threadControlDefaultDurationSec;

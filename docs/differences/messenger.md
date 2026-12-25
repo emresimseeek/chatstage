@@ -40,3 +40,14 @@
 11. **Page read permissions (observed on the real API, December 2026)**
     - `GET /{page}` (default fields or `id,name,category` or `instagram_business_account`) and `GET /me` with a Page token require `pages_read_engagement` (`400 #100`); `pages_manage_metadata` alone is refused.
     - `GET /{page}/feed` without `pages_read_engagement` returns `400 #10` (not `403 #200`).
+
+12. **Round 3 observations (real API, December 2026)**
+    - `POST /{page}/messages` validates `notification_type` (`{REGULAR, SILENT_PUSH, NO_PUSH}` without `- got "..."`), `message.text` length (`<= 2000`), and `message.quick_replies[i].content_type` before recipient existence.
+    - `recipient.phone_number` requires `pages_messaging_phone_number` (`403 #230`); invalid `comment_id` returns `400/100/1893060` with localized user title/message.
+    - `POST /{page}/messenger_profile` does not accept `greeting` alone (not in the endpoint's one-of list); missing `get_started.payload` and `persistent_menu[i].locale` omit the trailing period.
+    - `pass_thread_control`, `release_thread_control`, `request_thread_control`, and `extend_thread_control` validate PSID existence (`#100 Parameter error: You cannot send messages to this id`).
+    - `GET /{page}/custom_labels` and `POST /{page}/custom_labels` return `400/2/2018344` ("Privacy ToS not accepted") when `inbox_label_tos_accepted` is `false` on the Page object (defaults to `true` so label creation tests continue to work).
+    - `GET /{page}/tabs` returns `400/200/2069033` (feature unavailable on New Pages Experience, localized).
+    - `GET /{page}/ratings` returns `400/283` (`pages_read_user_content`).
+    - `GET /{page}/insights?metric=<bad>` validates the metric name before checking permissions (`400 #100 The value must be a valid insights metric`).
+    - `GET /t_<unknown>` returns `400/33/1893013` (localized invalid conversation ID).

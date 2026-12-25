@@ -71,10 +71,11 @@ function checkErrorBody(
 const ERROR_CASES: readonly ErrorCase[] = [
   {
     module: 'core',
-    name: 'Error 190: Missing access token',
+    name: 'Error 104: Missing access token',
     docPage: 'ads-commerce/marketing-api/error-reference.md',
-    expectedStatuses: [400, 401],
-    expectedCodes: [190],
+    // Observed on the real API, December 2026: missing token returns 400 code 104 (not 190).
+    expectedStatuses: [400],
+    expectedCodes: [104],
     expectedTypes: ['OAuthException'],
     impact: 'high',
     trigger: async (env) => {
@@ -232,10 +233,12 @@ const ERROR_CASES: readonly ErrorCase[] = [
   },
   {
     module: 'core',
-    name: 'Error 104: Incorrect appsecret_proof signature',
+    name: 'Error 100: Incorrect appsecret_proof signature',
     docPage: 'ads-commerce/marketing-api/error-reference.md',
-    expectedStatuses: [400, 401],
-    expectedCodes: [104, 190],
+    // Observed on the real API, December 2026: invalid appsecret_proof returns 400 code 100 GraphMethodException.
+    expectedStatuses: [400],
+    expectedCodes: [100],
+    expectedTypes: ['GraphMethodException'],
     impact: 'medium',
     trigger: async (env) => {
       const r = await env.graph('GET', `/${env.seed.businessId}`, {

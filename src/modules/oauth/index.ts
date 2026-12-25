@@ -85,7 +85,11 @@ function handleClientCredentials(ctx: RequestContext): OutgoingResponse {
   if (!clientId) throw missingParameter('client_id');
   if (!clientSecret) throw missingParameter('client_secret');
   const app = ctx.store.getApp(clientId);
-  if (!app || app.secret !== clientSecret) throw invalidParameter('Invalid client_id or client_secret');
+  if (!app) throw invalidParameter('Invalid client_id');
+  if (app.secret !== clientSecret) {
+    // Observed on real API: wrong client_secret returns 400 code 1 "Error validating client secret."
+    throw new GraphError({ status: 400, code: 1, type: 'OAuthException', message: 'Error validating client secret.' });
+  }
   return { status: 200, body: { access_token: `${app.id}|${app.secret}`, token_type: 'bearer' } };
 }
 
@@ -97,7 +101,10 @@ function handleExchangeToken(ctx: RequestContext): OutgoingResponse {
   if (!clientSecret) throw missingParameter('client_secret');
   if (!exchangeToken) throw missingParameter('fb_exchange_token');
   const app = ctx.store.getApp(clientId);
-  if (!app || app.secret !== clientSecret) throw invalidParameter('Invalid client_id or client_secret');
+  if (!app) throw invalidParameter('Invalid client_id');
+  if (app.secret !== clientSecret) {
+    throw new GraphError({ status: 400, code: 1, type: 'OAuthException', message: 'Error validating client secret.' });
+  }
   const existing = ctx.store.getToken(exchangeToken);
   const now = ctx.clock.nowSeconds();
   if (!existing || !existing.isValid || (existing.expiresAt !== null && existing.expiresAt <= now)) {
@@ -228,7 +235,16 @@ function handleOauthAccessToken(ctx: RequestContext): OutgoingResponse {
   if (grantType === 'client_credentials') return handleClientCredentials(ctx);
   if (grantType === 'fb_exchange_token') return handleExchangeToken(ctx);
   if (grantType === 'fb_attenuate_token') return handleAttenuateToken(ctx);
-  if (asString(ctx.req.params.code)) return handleCodeExchange(ctx);
+  if (grantType === 'authorization_code' || (!grantType && asString(ctx.req.params.code))) return handleCodeExchange(ctx);
+  if (grantType) {
+    // Observed on real API: unsupported grant_type returns 400 code 100 without (#100) prefix.
+    throw new GraphError({
+      status: 400,
+      code: 100,
+      type: 'OAuthException',
+      message: `Invalid grant_type: '${grantType}'. Supported types: authorization_code, client_credentials`,
+    });
+  }
   throw invalidParameter('Unsupported or missing grant_type / code parameter', 'grant_type');
 }
 

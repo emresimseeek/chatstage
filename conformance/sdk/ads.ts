@@ -155,9 +155,9 @@ export async function runAdsSdk(env: ConformanceEnv, results: CheckResult[]): Pr
       const ad = new sdk.Ad(adId, {}, undefined, api);
       const adSet = new sdk.AdSet(adSetId, {}, undefined, api);
       const camp = new sdk.Campaign(campaignId, {}, undefined, api);
-      await camp.update({ status: 'ACTIVE' });
-      await adSet.update({ status: 'ACTIVE' });
-      await ad.update({ status: 'ACTIVE' });
+      await camp.update([], { status: 'ACTIVE' });
+      await adSet.update([], { status: 'ACTIVE' });
+      await ad.update([], { status: 'ACTIVE' });
       await env.control('POST', '/_sim/ads/advance', { hours: 24 });
       const insights = await camp.getInsights(['impressions', 'clicks', 'spend'], { date_preset: 'maximum' });
       const first = insights[0];

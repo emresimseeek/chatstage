@@ -5,6 +5,7 @@ import {
   appTokenMeError,
   internalError,
   invalidParameter,
+  missingAccessToken,
   missingParameter,
   missingPermission,
   pageTokenRequired,
@@ -14,6 +15,7 @@ import {
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { assertPageReadPermission } from '../../core/permissions.ts';
+import { nodeType } from '../../core/route-match.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
 import type { RequestContext, SimContext, SimModule } from '../../core/types.ts';
 
@@ -179,7 +181,8 @@ async function handleAppSubscriptions(
     throw unknownObject(appId);
   }
   if (ctx.token?.type !== 'app' || ctx.token.appId !== app.id) {
-    throw missingPermission('app access token required for subscriptions');
+    // Observed on real API: non-app token on /{app}/subscriptions returns 400 code 104 without www-authenticate.
+    throw missingAccessToken(true);
   }
 
   if (ctx.req.method === 'GET') {
@@ -313,9 +316,32 @@ function handleSubscribedApps(
   throw invalidParameter(`Unsupported method ${ctx.req.method}`);
 }
 
+function handleAppTestUsers(
+  ctx: RequestContext,
+  pathParams: Record<string, string>,
+): { status: number; body: Record<string, unknown> } {
+  const appId = pathParams.appId ?? '';
+  const app = ctx.store.getApp(appId);
+  if (!app) throw unknownObject(appId);
+  if (ctx.token?.type !== 'app' || ctx.token.appId !== app.id) {
+    throw missingAccessToken(true);
+  }
+  const users = ctx.store.listConnected(app.id, 'test_users').map((u) => ({
+    id: u.id,
+    login_url: typeof u.fields.login_url === 'string' ? u.fields.login_url : '',
+  }));
+  return { status: 200, body: { data: users } };
+}
+
 const loginModule: SimModule = {
   name: 'login',
   routes: [
+    {
+      method: 'GET',
+      pattern: '/:appId/accounts/test-users',
+      match: (ctx, p) => nodeType(ctx, p.appId ?? '') === 'Application',
+      handler: handleAppTestUsers,
+    },
     {
       method: 'GET',
       pattern: '/me',

@@ -136,8 +136,25 @@ export async function handleBatchRequest(ctx: RequestContext): Promise<OutgoingR
   }
 
   const namedResults = new Map<string, unknown>();
+  const referencedNames = new Set<string>();
+  for (const entry of items) {
+    if (entry !== null && typeof entry === 'object') {
+      const b = entry as BatchItemInput;
+      for (const text of [b.relative_url, b.body]) {
+        if (typeof text !== 'string') continue;
+        for (const m of text.matchAll(/\{result=([^:}]+):[^}]+\}/g)) {
+          if (m[1]) referencedNames.add(m[1]);
+        }
+      }
+    }
+  }
   const outputs: Array<BatchItemOutput | null> = [];
-  const includeHeaders = ctx.req.params.include_headers !== 'false' && ctx.req.params.include_headers !== false;
+  const isJsonBody = (ctx.req.headers['content-type'] ?? '').toLowerCase().includes('application/json');
+  const queryIncludeHeaders = ctx.req.query.get('include_headers');
+  // Observed on real API: include_headers=false inside a JSON batch body is ignored; query/form controls it.
+  const includeHeaders = queryIncludeHeaders !== null
+    ? queryIncludeHeaders !== 'false'
+    : (isJsonBody ? true : ctx.req.params.include_headers !== 'false' && ctx.req.params.include_headers !== false);
 
   for (const entry of items) {
     if (entry === null || typeof entry !== 'object') {
@@ -168,7 +185,8 @@ export async function handleBatchRequest(ctx: RequestContext): Promise<OutgoingR
     if (spec.name && res.status >= 200 && res.status < 300) {
       namedResults.set(spec.name, res.body);
     }
-    if (spec.omit_response_on_success && res.status >= 200 && res.status < 300) {
+    const implicitOmit = Boolean(spec.name && referencedNames.has(spec.name) && spec.omit_response_on_success !== false);
+    if ((spec.omit_response_on_success || implicitOmit) && res.status >= 200 && res.status < 300) {
       outputs.push(null);
       continue;
     }

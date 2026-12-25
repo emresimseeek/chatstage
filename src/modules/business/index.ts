@@ -163,6 +163,11 @@ function handleAssignedUsers(ctx: RequestContext, pp: Record<string, string>): O
     if (!bizFilter) {
       throw missingParameter('business');
     }
+    const bizNode = ctx.store.getObject(bizFilter);
+    if (!bizNode || bizNode.type !== 'Business') {
+      // Observed on real API: invalid business ID on assigned_users returns (#100).
+      throw invalidParameter('Param business is not a valid business id ID');
+    }
     const data = ctx.store.listConnected(asset.id, 'assigned_users')
       .map((u) => {
         const meta = getAssignment(ctx.store, asset.id, u.id);

@@ -2,6 +2,7 @@
 // docs: business-messaging/messenger-platform/send-messages.md
 // docs: business-messaging/messenger-platform/webhooks.md
 // docs: business-messaging/messenger-platform/conversations.md
+import { GraphError, resolveLocale } from '../../core/errors.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { RequestContext, SimModule } from '../../core/types.ts';
 import { messengerControlRoutes } from './control.ts';
@@ -96,6 +97,24 @@ const messengerModule: SimModule = {
     { method: 'DELETE', pattern: '/:id/label', coverage: ['PageUserMessageThreadLabel/label'], handler: handleThreadLabelAssociation },
 
     // Conversations & Handover Protocol
+    {
+      method: 'GET',
+      pattern: '/:id',
+      match: (ctx, p) => {
+        const id = p.id ?? '';
+        return id.startsWith('t_') && !ctx.store.getObject(id);
+      },
+      handler: (ctx) => {
+        const isTr = resolveLocale(ctx.req) === 'tr';
+        throw new GraphError({
+          status: 400,
+          code: 33,
+          subcode: 1893013,
+          type: 'OAuthException',
+          message: isTr ? '(#33) Geçersiz yazışma kodu sağlandı' : '(#33) Invalid conversation id provided',
+        });
+      },
+    },
     { method: 'GET', pattern: '/me/conversations', match: (ctx) => nodeType(ctx, 'me') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/conversations'], handler: handleGetConversations },
     { method: 'GET', pattern: '/:id/conversations', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page' && !isInstagramPlatformRequest(ctx), coverage: ['Page/conversations'], handler: handleGetConversations },
     { method: 'GET', pattern: '/:id/thread_owner', coverage: ['Page/thread_owner'], handler: handleGetThreadOwner },

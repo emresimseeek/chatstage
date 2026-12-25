@@ -12,29 +12,16 @@ import {
   unknownPath,
   unsupportedRequest,
 } from './errors.ts';
-import { getNumericModifier, parseFields, type FieldSelection } from './fields.ts';
+import { getNumericModifier, parseFields, tryGetNumericModifier, type FieldSelection } from './fields.ts';
 import { applyErrorHeaders, buildBaseGraphHeaders } from './headers.ts';
 import { paginate, parsePagingParams } from './paging.ts';
 import { assertNodeEdgePermission } from './permissions.ts';
+import { applyFilterClauses, applySortClauses, getSpecFieldSet, isInvalidVersionSegment, isSuppressHttpCode, parseFilteringParam, parseSortParam } from './query.ts';
 import {
-  collectSimulatedEdges,
-  compareRouteSpecificity,
-  isEdgeSimulated,
-  matchPattern,
-  nodeType,
-  type CompiledRoute,
+  collectSimulatedEdges, compareRouteSpecificity, isEdgeSimulated, matchPattern, nodeType, type CompiledRoute,
 } from './route-match.ts';
 import { unwrapListType } from './spec.ts';
-import type {
-  GraphObject,
-  IncomingRequest,
-  NodeHooks,
-  OutgoingResponse,
-  Params,
-  RequestContext,
-  SimContext,
-  SimModule,
-} from './types.ts';
+import type { GraphObject, IncomingRequest, NodeHooks, OutgoingResponse, Params, RequestContext, SimContext, SimModule } from './types.ts';
 import { isValidateOnly, validateParams } from './validate.ts';
 
 export { collectSimulatedEdges, isEdgeSimulated, matchPattern, nodeType, type CompiledRoute };
@@ -77,6 +64,9 @@ export class GraphRouter {
         const suffix = req.segments.length > 0 ? `/${req.segments.join('/')}` : `/${req.version}`;
         throw unknownPath(suffix);
       }
+      if (!req.explicitVersion && req.segments.length >= 2 && isInvalidVersionSegment(req.segments[0] ?? '', true) && !this.#sim.store.getObject(req.segments[0] ?? '')) {
+        throw unknownPath(`/${req.segments.slice(1).join('/')}`);
+      }
 
       const ctx: RequestContext = {
         ...this.#sim,
@@ -105,10 +95,10 @@ export class GraphRouter {
         ctx.app = auth.app;
         Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id));
         if (req.method === 'POST' && req.params.batch !== undefined) {
-          return this.#finalize(await handleBatchRequest(ctx), responseHeaders);
+          return this.#finalize(await handleBatchRequest(ctx), responseHeaders, req);
         }
         if (req.method === 'GET' && (req.query.has('ids') || typeof req.params.ids === 'string')) {
-          return this.#finalize(await handleIdsLookup(ctx), responseHeaders);
+          return this.#finalize(await handleIdsLookup(ctx), responseHeaders, req);
         }
         throw unsupportedRequest(req.method, '/');
       }
@@ -129,19 +119,14 @@ export class GraphRouter {
       Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, nodeId, undefined, targetObj?.type));
 
       if (this.#sim.faults.isAccountRestricted(nodeId)) {
-        throw new GraphError({
-          status: 403,
-          code: 1404163,
-          type: 'OAuthException',
-          message: `Account ${nodeId} is restricted`,
-        });
+        throw new GraphError({ status: 403, code: 1404163, type: 'OAuthException', message: `Account ${nodeId} is restricted` });
       }
 
       if (req.segments.length === 1) {
-        return this.#finalize(await this.#handleNode(ctx, this.#resolveMeId(ctx, nodeId)), responseHeaders);
+        return this.#finalize(await this.#handleNode(ctx, this.#resolveMeId(ctx, nodeId)), responseHeaders, req);
       }
       if (req.segments.length === 2 && edgeName) {
-        return this.#finalize(await this.#handleEdge(ctx, this.#resolveMeId(ctx, nodeId), edgeName), responseHeaders);
+        return this.#finalize(await this.#handleEdge(ctx, this.#resolveMeId(ctx, nodeId), edgeName), responseHeaders, req);
       }
       throw unknownPath(`/${req.segments.slice(1).join('/')}`);
     } catch (err) {
@@ -152,13 +137,13 @@ export class GraphRouter {
         } else if (!responseHeaders['X-App-Usage'] && err.code === 190 && err.message.includes('Page Access Token')) {
           Object.assign(responseHeaders, this.#sim.usage.headers(appIdForUsage));
         }
-        return this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders);
+        return this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders, req);
       }
       const cause = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       console.error(`[meta-sim] unhandled error on ${req.method} ${req.path} (${traceId}): ${cause}`);
       const fallback = internalError();
       applyErrorHeaders(responseHeaders, fallback);
-      return this.#finalize({ status: 500, body: toErrorBody(fallback, traceId) }, responseHeaders);
+      return this.#finalize({ status: 500, body: toErrorBody(fallback, traceId) }, responseHeaders, req);
     }
   }
 
@@ -196,13 +181,14 @@ export class GraphRouter {
         assertNodeEdgePermission(ctx, targetObj, req.segments[1], req.method);
       }
       Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, targetId, undefined, targetObj?.type));
-      return this.#finalize(await entry.route.handler(ctx, matched), responseHeaders);
+      return this.#finalize(await entry.route.handler(ctx, matched), responseHeaders, req);
     }
     return null;
   }
 
-  #finalize(res: OutgoingResponse, headers: Record<string, string>): OutgoingResponse {
-    return { ...res, headers: { ...headers, ...(res.headers ?? {}) } };
+  #finalize(res: OutgoingResponse, headers: Record<string, string>, req: IncomingRequest): OutgoingResponse {
+    const status = res.status >= 400 && isSuppressHttpCode(req) ? 200 : res.status;
+    return { ...res, status, headers: { ...headers, ...(res.headers ?? {}) } };
   }
 
   #resolveMeId(ctx: RequestContext, nodeId: string): string {
@@ -280,36 +266,34 @@ export class GraphRouter {
     assertNodeEdgePermission(ctx, parent, edge, method);
     const edgeSpec = this.#sim.spec.getEdge(parent.type, edge, method);
     if (!edgeSpec) {
-      if (method === 'GET' && this.#sim.spec.hasEdgeAnywhere(edge)) {
-        throw unknownField(edge, parent.type);
+      if (this.#sim.spec.hasEdgeAnywhere(edge)) {
+        if (method === 'GET') throw unknownField(edge, parent.type);
+        throw unsupportedRequest(method, ctx.req.segments[0] ?? nodeId);
       }
       const hasAnyEdge = this.#sim.spec.getObject(parent.type)?.apis.some((a) => a.endpoint === edge) ?? false;
-      if (!hasAnyEdge) {
-        throw unknownPath(`/${edge}`);
-      }
+      if (!hasAnyEdge) throw unknownPath(`/${edge}`);
       throw unsupportedRequest(method, `${nodeId}/${edge}`);
     }
     const validated = validateParams(edgeSpec, ctx.req.params, this.#sim.spec);
     const hookKey = `${parent.type}/${edge}`;
 
     if (method === 'GET') {
+      const allowedFields = getSpecFieldSet(this.#sim.spec, edgeSpec.return);
+      const filters = parseFilteringParam(ctx.req.query.get('filtering') ?? ctx.req.params.filtering, allowedFields);
+      const sort = parseSortParam(ctx.req.query.get('sort') ?? ctx.req.params.sort, allowedFields);
       const items = this.#sim.store.listConnected(parent.id, edge);
       const fieldsParam = ctx.req.query.get('fields') ?? (typeof ctx.req.params.fields === 'string' ? ctx.req.params.fields : undefined);
       const selections = parseFields(fieldsParam);
       const fieldNames = selections.map((s) => s.name);
-      for (const hook of this.#getHooks(hookKey)) {
-        hook.beforeRead?.(ctx, parent, fieldNames);
-      }
-      const serialized = items.map((child) => {
-        for (const hook of this.#getHooks(child.type)) {
-          hook.beforeRead?.(ctx, child, fieldNames);
-        }
+      for (const hook of this.#getHooks(hookKey)) hook.beforeRead?.(ctx, parent, fieldNames);
+      let serialized = items.map((child) => {
+        for (const hook of this.#getHooks(child.type)) hook.beforeRead?.(ctx, child, fieldNames);
         return this.serializeObject(ctx, child, selections);
       });
+      serialized = applySortClauses(applyFilterClauses(serialized, filters), sort);
       const pagingInput = parsePagingParams(ctx.req.query, ctx.req.params);
       const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
-      const paged = paginate(serialized, pagingInput, baseUrl, ctx.req.query);
-      return { status: 200, body: paged };
+      return { status: 200, body: paginate(serialized, pagingInput, baseUrl, ctx.req.query) };
     }
 
     if (method === 'POST') {
@@ -383,31 +367,28 @@ export class GraphRouter {
     const out: Record<string, unknown> = {};
     const nodeHooks = this.#getHooks(obj.type);
     const objSpec = this.#sim.spec.getObject(obj.type);
-    // Observed on real API: a single top-level unknown field errors, while nested or multi-field lists ignore unknowns.
-    const ignoreUnknown = isNested || selections.length > 1;
+    // Observed on real API: top-level nodes reject unknown fields even alongside known ones (except WABA multi-field lists); edge sub-selections ignore unknowns.
+    const ignoreUnknown = isNested || (obj.type === 'WhatsAppBusinessAccount' && selections.length > 1);
 
     for (const sel of selections) {
       const computed = this.#readComputedField(nodeHooks, ctx, obj, sel.name);
       if (computed.found) {
-        out[sel.name] = this.#expandValue(ctx, computed.value, sel);
+        out[sel.name] = this.#expandValue(ctx, computed.value, sel, isNested);
         continue;
       }
       const fieldType = this.#sim.spec.getFieldType(obj.type, sel.name);
       const getEdge = this.#sim.spec.getEdge(obj.type, sel.name, 'GET');
 
       if (fieldType !== undefined) {
-        out[sel.name] = this.#readSpecField(ctx, obj, sel, fieldType);
+        out[sel.name] = this.#readSpecField(ctx, obj, sel, fieldType, isNested);
         continue;
       }
       if (getEdge) {
-        out[sel.name] = this.#expandEdge(ctx, obj, sel);
+        const expanded = this.#expandEdge(ctx, obj, sel);
+        if (expanded !== undefined) out[sel.name] = expanded;
         continue;
       }
-      if (objSpec) {
-        if (ignoreUnknown) continue;
-        throw unknownField(sel.name, obj.type);
-      }
-      if (Object.hasOwn(obj.fields, sel.name)) {
+      if (!objSpec && Object.hasOwn(obj.fields, sel.name)) {
         out[sel.name] = obj.fields[sel.name];
         continue;
       }
@@ -438,19 +419,28 @@ export class GraphRouter {
     return { found: false, value: undefined };
   }
 
-  #expandObjectRef(ctx: RequestContext, rec: Record<string, unknown>, subfields: readonly FieldSelection[]): unknown {
+  #expandObjectRef(
+    ctx: RequestContext,
+    rec: Record<string, unknown>,
+    subfields: readonly FieldSelection[],
+    isNested: boolean,
+  ): unknown {
     if (typeof rec.id === 'string') {
       const linked = this.#sim.store.getObject(rec.id);
       if (linked) return this.serializeObject(ctx, linked, subfields, true);
     }
     const out: Record<string, unknown> = {};
     for (const sub of subfields) {
-      if (Object.hasOwn(rec, sub.name)) out[sub.name] = rec[sub.name];
+      if (Object.hasOwn(rec, sub.name)) {
+        out[sub.name] = rec[sub.name];
+      } else if (!isNested) {
+        throw unknownField(sub.name);
+      }
     }
     return out;
   }
 
-  #readSpecField(ctx: RequestContext, obj: GraphObject, sel: FieldSelection, fieldType: string): unknown {
+  #readSpecField(ctx: RequestContext, obj: GraphObject, sel: FieldSelection, fieldType: string, isNested: boolean): unknown {
     const raw = obj.fields[sel.name];
     if (sel.subfields && sel.subfields.length > 0) {
       const { inner } = unwrapListType(fieldType);
@@ -461,7 +451,7 @@ export class GraphRouter {
         }
       }
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-        return this.#expandObjectRef(ctx, raw as Record<string, unknown>, sel.subfields);
+        return this.#expandObjectRef(ctx, raw as Record<string, unknown>, sel.subfields, isNested);
       }
     }
     if (raw !== undefined) return raw;
@@ -471,9 +461,12 @@ export class GraphRouter {
   }
 
   #expandEdge(ctx: RequestContext, obj: GraphObject, sel: FieldSelection): unknown {
+    const limitRes = tryGetNumericModifier(sel, 'limit');
+    // Observed on real API: unreadable modifier (e.g. `.limit(x)`) omits the edge rather than returning 400.
+    if (!limitRes.valid) return undefined;
     const items = this.#sim.store.listConnected(obj.id, sel.name);
     const serialized = items.map((child) => this.serializeObject(ctx, child, sel.subfields ?? [], true));
-    const limit = getNumericModifier(sel, 'limit');
+    const limit = limitRes.value ?? getNumericModifier(sel, 'limit');
     const afterMod = sel.modifiers.find((m) => m.name === 'after')?.args[0];
     const beforeMod = sel.modifiers.find((m) => m.name === 'before')?.args[0];
     return paginate(serialized, {
@@ -483,10 +476,10 @@ export class GraphRouter {
     });
   }
 
-  #expandValue(ctx: RequestContext, value: unknown, sel: FieldSelection): unknown {
+  #expandValue(ctx: RequestContext, value: unknown, sel: FieldSelection, isNested: boolean): unknown {
     if (!sel.subfields || sel.subfields.length === 0) return value;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      return this.#expandObjectRef(ctx, value as Record<string, unknown>, sel.subfields);
+      return this.#expandObjectRef(ctx, value as Record<string, unknown>, sel.subfields, isNested);
     }
     return value;
   }

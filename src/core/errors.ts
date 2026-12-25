@@ -17,6 +17,7 @@ export interface GraphErrorOptions {
   userMessage?: string;
   isTransient?: boolean;
   fbtraceId?: string;
+  omitWwwAuthenticate?: boolean;
 }
 
 export class GraphError extends Error {
@@ -30,6 +31,7 @@ export class GraphError extends Error {
   readonly userMessage?: string;
   readonly isTransient?: boolean;
   readonly fbtraceId?: string;
+  readonly omitWwwAuthenticate: boolean;
 
   constructor(options: GraphErrorOptions) {
     super(options.message);
@@ -44,6 +46,7 @@ export class GraphError extends Error {
     this.userMessage = options.userMessage;
     this.isTransient = options.isTransient;
     this.fbtraceId = options.fbtraceId;
+    this.omitWwwAuthenticate = options.omitWwwAuthenticate ?? false;
   }
 }
 
@@ -113,6 +116,7 @@ export function localizedErrorText(key: string, locale: ErrorLocale): string | u
 }
 
 export function shouldSendWwwAuthenticate(err: GraphError): boolean {
+  if (err.omitWwwAuthenticate) return false;
   if (err.code >= 130000) return false;
   if (err.code === 190 && err.message === 'Authentication Error') return false;
   if (err.code === 100 && err.message === 'name is required') return false;
@@ -222,12 +226,13 @@ export function unknownObject(id: string, method = 'GET'): GraphError {
   return unsupportedRequest(method, id);
 }
 
-export function missingAccessToken(): GraphError {
+export function missingAccessToken(omitWwwAuthenticate = false): GraphError {
   return new GraphError({
     status: 400,
     code: 104,
     type: 'OAuthException',
     message: 'An access token is required to request this resource.',
+    omitWwwAuthenticate,
   });
 }
 
