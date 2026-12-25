@@ -11,7 +11,7 @@ const SDP_TYPES: readonly string[] = ['answer', 'offer'];
 const ENABLED_DISABLED_BARE: readonly string[] = ['ENABLED', 'DISABLED'];
 const ENABLED_DISABLED_NULL: readonly (string | null)[] = ['ENABLED', 'DISABLED', null];
 const ICON_VISIBILITY_NULL: readonly (string | null)[] = ['DEFAULT', 'DISABLE_ALL', null];
-const SRTP_PROTOCOL_NULL: readonly (string | null)[] = ['DTLS-SRTP', 'SDES', null];
+const SRTP_PROTOCOL_NULL: readonly (string | null)[] = ['DTLS', 'SDES', null];
 const PERMISSION_MODE_NULL: readonly (string | null)[] = [
   'ALLOW_APPROVED_PERMISSION_ONLY', 'ALLOW_UNLESS_PERMISSION_REVOKED', null,
 ];
@@ -31,8 +31,8 @@ const CALLING_ALLOWED_KEYS = new Set([
 const CALL_HOURS_ALLOWED_KEYS = new Set(['status', 'timezone_id', 'weekly_operating_hours', 'holiday_schedule']);
 const WEEKLY_HOUR_ALLOWED_KEYS = new Set(['day_of_week', 'open_time', 'close_time']);
 const HOLIDAY_ALLOWED_KEYS = new Set(['date', 'start_time', 'end_time', 'open_time', 'close_time']);
-const SIP_ALLOWED_KEYS = new Set(['status', 'servers']);
-const SIP_SERVER_ALLOWED_KEYS = new Set(['hostname', 'port', 'request_uri_user_params', 'sip_user_password']);
+const SIP_ALLOWED_KEYS = new Set(['status', 'webhook_delivery', 'servers']);
+const SIP_SERVER_ALLOWED_KEYS = new Set(['app_id', 'hostname', 'port', 'request_uri_user_params', 'sip_user_password']);
 const AUDIO_ALLOWED_KEYS = new Set(['additional_codecs']);
 const CALL_ICONS_ALLOWED_KEYS = new Set(['restrict_to_user_countries']);
 const VOICEMAIL_ALLOWED_KEYS = new Set(['status', 'triggers', 'audio']);

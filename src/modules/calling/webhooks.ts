@@ -120,6 +120,42 @@ export async function sendCallConnectWebhook(
   return dispatchCallField(ctx, wabaId, value, call.direction === 'in');
 }
 
+export async function sendSipCallCreatedWebhook(
+  ctx: SimContext,
+  phone: GraphObject,
+  call: StoredCall,
+): Promise<WebhookDelivery[]> {
+  const wabaId = findWabaIdForPhone(ctx, phone.id);
+  const businessDigits = phoneDisplayDigits(phone);
+  const { from, to, direction } = callEndpoints(call, businessDigits);
+  const contact = buildContactEntry(ctx, call.contact);
+  const userId = typeof contact.user_id === 'string' ? contact.user_id : undefined;
+  const parentUserId = typeof contact.parent_user_id === 'string' ? contact.parent_user_id : undefined;
+  // docs: calling/sip.md: SIP webhooks do not include SDP information
+  const callObj: Record<string, unknown> = {
+    id: call.id,
+    to,
+    ...(call.direction === 'out' && userId ? { to_user_id: userId } : {}),
+    ...(call.direction === 'out' && parentUserId ? { to_parent_user_id: parentUserId } : {}),
+    from,
+    ...(call.direction === 'in' && userId ? { from_user_id: userId } : {}),
+    ...(call.direction === 'in' && parentUserId ? { from_parent_user_id: parentUserId } : {}),
+    event: 'call_created',
+    timestamp: String(ctx.clock.nowSeconds()),
+    direction,
+    ...(call.biz_opaque_callback_data ? { biz_opaque_callback_data: call.biz_opaque_callback_data } : {}),
+    ...(call.deeplink_payload ? { deeplink_payload: call.deeplink_payload } : {}),
+    ...(call.cta_payload ? { cta_payload: call.cta_payload } : {}),
+  };
+  const value: Record<string, unknown> = {
+    messaging_product: 'whatsapp',
+    metadata: { display_phone_number: businessDigits, phone_number_id: phone.id },
+    contacts: [contact],
+    calls: [callObj],
+  };
+  return dispatchCallField(ctx, wabaId, value, false);
+}
+
 export async function sendCallStatusWebhook(
   ctx: SimContext,
   phone: GraphObject,
@@ -271,6 +307,7 @@ export async function sendSettingsUpdateWebhook(
   const wabaId = findWabaIdForPhone(ctx, phone.id);
   const sanitizedSip = {
     status: callingSettings.sip.status,
+    ...(callingSettings.sip.webhook_delivery !== undefined ? { webhook_delivery: callingSettings.sip.webhook_delivery } : {}),
     servers: callingSettings.sip.servers.map(({ sip_user_password: _hidden, ...rest }) => rest),
   };
   const value: Record<string, unknown> = {

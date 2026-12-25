@@ -96,12 +96,15 @@ function sanitizeCallingForResponse(
   if (rawStored?.sip) {
     const sipServers = settings.sip.servers.map((srv) => {
       const s: Record<string, unknown> = { hostname: srv.hostname };
+      if (srv.app_id) s.app_id = srv.app_id;
       if (srv.port !== undefined) s.port = srv.port;
       if (srv.request_uri_user_params) s.request_uri_user_params = srv.request_uri_user_params;
       if (includeSipCredentials && srv.sip_user_password) s.sip_user_password = srv.sip_user_password;
       return s;
     });
-    out.sip = { status: settings.sip.status, servers: sipServers };
+    const sipOut: Record<string, unknown> = { status: settings.sip.status, servers: sipServers };
+    if (settings.sip.webhook_delivery !== undefined) sipOut.webhook_delivery = settings.sip.webhook_delivery;
+    out.sip = sipOut;
   }
   if (rawStored?.audio) out.audio = settings.audio;
   if (rawStored?.voicemail) out.voicemail = settings.voicemail;
@@ -137,7 +140,7 @@ export function handleGetSettings(ctx: RequestContext, pathParams: Record<string
 
 const ENABLED_DISABLED_ENUM: readonly (string | null)[] = ['ENABLED', 'DISABLED', null];
 const ICON_VISIBILITY_ENUM: readonly (string | null)[] = ['DEFAULT', 'DISABLE_ALL', null];
-const SRTP_PROTOCOL_ENUM: readonly (string | null)[] = ['DTLS-SRTP', 'SDES', null];
+const SRTP_PROTOCOL_ENUM: readonly (string | null)[] = ['DTLS', 'SDES', null];
 const PERMISSION_MODE_ENUM: readonly (string | null)[] = [
   'ALLOW_APPROVED_PERMISSION_ONLY',
   'ALLOW_UNLESS_PERMISSION_REVOKED',
@@ -180,6 +183,7 @@ function applyCallingUpdate(
   phone: GraphObject,
   current: CallingSettings,
   patch: Record<string, unknown>,
+  appId?: string,
 ): { next: CallingSettings; notify: boolean } {
   const next: CallingSettings = {
     ...current,
@@ -216,7 +220,7 @@ function applyCallingUpdate(
   }
   if (patch.call_hours !== undefined) next.call_hours = parseCallHours(patch.call_hours, ctx.clock.nowMs());
   if (patch.sip !== undefined) {
-    const parsedSip = parseSipSettings(patch.sip, next.sip, ctx);
+    const parsedSip = parseSipSettings(patch.sip, next.sip, ctx, appId);
     notify ||= parsedSip.status !== next.sip.status;
     next.sip = parsedSip;
   }
@@ -227,7 +231,7 @@ function applyCallingUpdate(
   }
   if (patch.srtp_key_exchange_protocol !== undefined) {
     const val = typeof patch.srtp_key_exchange_protocol === 'string' ? patch.srtp_key_exchange_protocol.toUpperCase() : '';
-    if (val !== 'DTLS-SRTP' && val !== 'SDES') {
+    if (val !== 'DTLS' && val !== 'SDES') {
       throw callSchemaEnumError('calling.srtp_key_exchange_protocol', SRTP_PROTOCOL_ENUM, patch.srtp_key_exchange_protocol);
     }
     notify ||= val !== next.srtp_key_exchange_protocol;
@@ -271,7 +275,7 @@ export async function handleUpdateSettings(
     const existingRaw = envelope.calling && typeof envelope.calling === 'object' && !Array.isArray(envelope.calling)
       ? (envelope.calling as Record<string, unknown>)
       : {};
-    const result = applyCallingUpdate(ctx, phone, getCallingSettings(phone), patch);
+    const result = applyCallingUpdate(ctx, phone, getCallingSettings(phone), patch, ctx.app?.id);
     const storedCalling: Record<string, unknown> = {
       ...existingRaw,
       status: result.next.status,

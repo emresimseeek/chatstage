@@ -41,6 +41,20 @@ All runtime settings are read from `CHATSTAGE_*` environment variables (`src/cor
 | `CHATSTAGE_CONTROL_KEY_FILE` | *(auto-generated)* | Path to a file containing the bearer control API key for `server` mode (at least 16 characters). If unset, `chatstage` generates `<CHATSTAGE_DATA>/control-key` (mode `0600`) on first start and reuses it. |
 | `CHATSTAGE_ICE_SERVERS` | `[]` | JSON array of `RTCIceServer` objects (`{ urls, username?, credential? }`) passed to the browser for WebRTC calling. |
 
+## SIP calling (optional, off by default)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CHATSTAGE_SIP_PORT` | *(unset, disabled)* | Enables the SIP-over-TLS listener on this port when set (Meta uses `5061`; `0` picks an ephemeral port). |
+| `CHATSTAGE_SIP_HOST` | `CHATSTAGE_HOST` | Bind address for the SIP-over-TLS listener. |
+| `CHATSTAGE_SIP_MEDIA_PORTS` | *(unset)* | UDP port range for SDES/SRTP media sockets in `start-end` form (for example `40000-40099`). |
+| `CHATSTAGE_SIP_MEDIA_ADDRESS` | *(unset)* | IP address or hostname advertised in SDP `c=` lines for server-side media. |
+| `CHATSTAGE_SIP_MAX_CONNECTIONS` | `128` | Maximum concurrent inbound SIP TLS connections. |
+| `CHATSTAGE_SIP_MAX_DIALOGS` | `256` | Maximum concurrent open SIP dialogs. |
+| `CHATSTAGE_SIP_MAX_MESSAGE_BYTES` | `65536` | Maximum size of a single SIP message over TLS in bytes. |
+
+Outbound SIP-over-TLS connections reuse `CHATSTAGE_TRUST` for additional trusted CA files and `CHATSTAGE_OUTBOUND_HOSTS` for allowlisting private/loopback SIP hosts in `server` mode.
+
 ## Retention (`server` mode)
 
 Background pruning runs every 60 seconds using real wall-clock timestamps (`stored_at`), unaffected by changes to the simulated clock.

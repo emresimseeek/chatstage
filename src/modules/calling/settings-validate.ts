@@ -138,7 +138,7 @@ export function parseCallHours(raw: unknown, nowMs: number): CallHoursSettings {
   return { status: 'ENABLED', timezone_id: timezoneId, weekly_operating_hours: weekly, holiday_schedule: holidays };
 }
 
-export function parseSipSettings(raw: unknown, existing: SipSettings, ctx: SimContext): SipSettings {
+export function parseSipSettings(raw: unknown, existing: SipSettings, ctx: SimContext, appId?: string): SipSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw callingError(400, 100, '(#100) sip must be an object');
   }
@@ -146,6 +146,14 @@ export function parseSipSettings(raw: unknown, existing: SipSettings, ctx: SimCo
   const status = typeof rec.status === 'string' ? rec.status.toUpperCase() : existing.status;
   if (status !== 'ENABLED' && status !== 'DISABLED') {
     throw callSchemaEnumError('calling.sip.status', ENABLED_DISABLED_ENUM, rec.status);
+  }
+  let webhookDelivery = existing.webhook_delivery;
+  if (rec.webhook_delivery !== undefined) {
+    const wd = typeof rec.webhook_delivery === 'string' ? rec.webhook_delivery.toUpperCase() : '';
+    if (wd !== 'ENABLED' && wd !== 'DISABLED') {
+      throw callSchemaEnumError('calling.sip.webhook_delivery', ENABLED_DISABLED_ENUM, rec.webhook_delivery);
+    }
+    webhookDelivery = wd;
   }
   let servers: SipServerConfig[] = existing.servers;
   if (rec.servers !== undefined) {
@@ -164,11 +172,29 @@ export function parseSipSettings(raw: unknown, existing: SipSettings, ctx: SimCo
       if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
         throw callingError(400, 100, '(#100) sip.servers[].port must be an integer between 1 and 65535');
       }
-      const existingPwd = existing.servers[idx]?.sip_user_password;
-      const reqParams = s.request_uri_user_params && typeof s.request_uri_user_params === 'object' && !Array.isArray(s.request_uri_user_params)
-        ? Object.fromEntries(Object.entries(s.request_uri_user_params as Record<string, unknown>).map(([k, v]) => [k, String(v)]))
-        : undefined;
+      let reqParams: Record<string, string> | undefined;
+      if (s.request_uri_user_params !== undefined) {
+        if (!s.request_uri_user_params || typeof s.request_uri_user_params !== 'object' || Array.isArray(s.request_uri_user_params)) {
+          throw callingError(400, 100, '(#100) sip.servers[].request_uri_user_params must be an object');
+        }
+        reqParams = {};
+        for (const [k, v] of Object.entries(s.request_uri_user_params as Record<string, unknown>)) {
+          const valStr = String(v);
+          // docs: calling/sip.md: max key/value size is 128 characters
+          if (k.length > 128 || valStr.length > 128) {
+            throw callingError(400, 100, '(#100) sip.servers[].request_uri_user_params key and value must be at most 128 characters');
+          }
+          reqParams[k] = valStr;
+        }
+      }
+      const prev = existing.servers[idx];
+      // docs: calling/sip.md: resetting password requires disabling SIP, clearing servers, and adding back
+      const existingPwd = prev?.sip_user_password;
+      const serverAppId = typeof s.app_id === 'string' && s.app_id.trim()
+        ? s.app_id.trim()
+        : (prev?.app_id ?? appId);
       return {
+        ...(serverAppId ? { app_id: serverAppId } : {}),
         hostname: s.hostname.trim(),
         ...(port !== undefined ? { port } : {}),
         ...(reqParams ? { request_uri_user_params: reqParams } : {}),
@@ -176,7 +202,14 @@ export function parseSipSettings(raw: unknown, existing: SipSettings, ctx: SimCo
       };
     });
   }
-  return { status, servers };
+  if (status === 'ENABLED' && servers.length === 0) {
+    throw callingError(400, 100, '(#100) At least one SIP server must be configured when SIP status is ENABLED');
+  }
+  return {
+    status,
+    ...(webhookDelivery !== undefined ? { webhook_delivery: webhookDelivery } : {}),
+    servers,
+  };
 }
 
 export function parseVoicemailSettings(raw: unknown, existing: VoicemailSettings): VoicemailSettings {

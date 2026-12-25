@@ -37,6 +37,12 @@ config:
   tlsNames: ""
   # Optional JSON array of RTCIceServer objects, e.g. '[{"urls":"stun:stun.example.invalid:3478"}]'
   iceServersJson: "[]"
+  # Optional SIP-over-TLS calling listener (off by default).
+  sip:
+    enabled: false
+    port: 5061
+    mediaPorts: ""
+    mediaAddress: ""
   logRequests: true
   # Default true so in-cluster applications can call Graph API over HTTPS without an ingress.
   enableHttps: true

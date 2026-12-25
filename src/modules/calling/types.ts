@@ -74,6 +74,7 @@ export interface CallHoursSettings {
 }
 
 export interface SipServerConfig {
+  app_id?: string;
   hostname: string;
   port?: number;
   request_uri_user_params?: Record<string, string>;
@@ -82,6 +83,7 @@ export interface SipServerConfig {
 
 export interface SipSettings {
   status: 'ENABLED' | 'DISABLED';
+  webhook_delivery?: 'ENABLED' | 'DISABLED';
   servers: SipServerConfig[];
 }
 
@@ -115,7 +117,7 @@ export interface CallingSettings {
   sip: SipSettings;
   audio: { additional_codecs: string[] };
   voicemail: VoicemailSettings;
-  srtp_key_exchange_protocol?: 'DTLS-SRTP' | 'SDES';
+  srtp_key_exchange_protocol?: 'DTLS' | 'SDES';
   restrictions?: { restrictions_list: CallingRestriction[] };
 }
 
@@ -131,6 +133,7 @@ export interface StoredCall {
   contact: string;
   direction: CallDirection;
   state: CallState;
+  signaling?: 'GRAPH_API' | 'SIP';
   sdp_offer: string;
   sdp_answer: string | null;
   pre_accept_sdp: string | null;
@@ -157,6 +160,7 @@ export interface PublicCall {
   contact: string;
   direction: CallDirection;
   state: CallState;
+  signaling?: 'GRAPH_API' | 'SIP';
   sdp_offer: string;
   sdp_answer: string | null;
   started_at: number;

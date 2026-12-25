@@ -202,6 +202,13 @@ export interface SimConfig {
   outboundHosts: string[];
   outboundTimeoutMs: number;
   outboundMaxBytes: number;
+  sipPort?: number;
+  sipHost?: string;
+  sipMediaPorts?: { start: number; end: number };
+  sipMediaAddress?: string;
+  sipMaxConnections?: number;
+  sipMaxDialogs?: number;
+  sipMaxMessageBytes?: number;
   iceServers: IceServerConfig[];
   retention: RetentionConfig;
   sessionTtlMs: number;

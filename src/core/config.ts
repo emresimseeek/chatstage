@@ -46,6 +46,20 @@ function parseBool(raw: string | undefined, fallback: boolean): boolean {
   return fallback;
 }
 
+function parsePortRange(raw: string | undefined, name: string): { start: number; end: number } | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const match = /^(\d{1,5})\s*-\s*(\d{1,5})$/.exec(raw.trim());
+  if (!match?.[1] || !match[2]) {
+    throw new Error(`Invalid port range for ${name}: ${raw} (expected start-end)`);
+  }
+  const start = Number.parseInt(match[1], 10);
+  const end = Number.parseInt(match[2], 10);
+  if (start < 1 || end > 65535 || start > end) {
+    throw new Error(`Invalid port range for ${name}: ${raw} (must satisfy 1 <= start <= end <= 65535)`);
+  }
+  return { start, end };
+}
+
 function parseIceServers(raw: string | undefined): IceServerConfig[] {
   if (raw === undefined || raw.trim() === '') return [];
   let parsed: unknown;
@@ -123,6 +137,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
   const maxBodyMb = parsePositiveInt(env.CHATSTAGE_MAX_BODY_MB, 25, 'CHATSTAGE_MAX_BODY_MB');
   const outboundTimeoutMs = parsePositiveInt(env.CHATSTAGE_OUTBOUND_TIMEOUT_MS, 5000, 'CHATSTAGE_OUTBOUND_TIMEOUT_MS');
   const outboundMaxMb = parsePositiveInt(env.CHATSTAGE_OUTBOUND_MAX_MB, 10, 'CHATSTAGE_OUTBOUND_MAX_MB');
+  const sipPortRaw = env.CHATSTAGE_SIP_PORT?.trim();
+  const sipPort = sipPortRaw ? parsePort(sipPortRaw, 5061) : undefined;
+  const sipHost = env.CHATSTAGE_SIP_HOST?.trim() || undefined;
+  const sipMediaPorts = parsePortRange(env.CHATSTAGE_SIP_MEDIA_PORTS, 'CHATSTAGE_SIP_MEDIA_PORTS');
+  const sipMediaAddress = env.CHATSTAGE_SIP_MEDIA_ADDRESS?.trim() || undefined;
+  const sipMaxConnections = parsePositiveInt(env.CHATSTAGE_SIP_MAX_CONNECTIONS, 128, 'CHATSTAGE_SIP_MAX_CONNECTIONS');
+  const sipMaxDialogs = parsePositiveInt(env.CHATSTAGE_SIP_MAX_DIALOGS, 256, 'CHATSTAGE_SIP_MAX_DIALOGS');
+  const sipMaxMessageBytes = parsePositiveInt(env.CHATSTAGE_SIP_MAX_MESSAGE_BYTES, 64 * 1024, 'CHATSTAGE_SIP_MAX_MESSAGE_BYTES');
 
   return {
     mode,
@@ -147,6 +169,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
     outboundHosts: parseList(env.CHATSTAGE_OUTBOUND_HOSTS, []).map((h) => h.toLowerCase()),
     outboundTimeoutMs,
     outboundMaxBytes: outboundMaxMb * 1024 * 1024,
+    ...(sipPort !== undefined ? { sipPort } : {}),
+    ...(sipHost ? { sipHost } : {}),
+    ...(sipMediaPorts ? { sipMediaPorts } : {}),
+    ...(sipMediaAddress ? { sipMediaAddress } : {}),
+    sipMaxConnections,
+    sipMaxDialogs,
+    sipMaxMessageBytes,
     iceServers: parseIceServers(env.CHATSTAGE_ICE_SERVERS),
     retention: parseRetention(env),
     sessionTtlMs: SESSION_TTL_MS,

@@ -174,3 +174,17 @@ Where WhatsApp OpenAPI v23.0 and newer Calling documentation disagree, `chatstag
 - The Ads view loads ad accounts via `GET /{businessId}/owned_ad_accounts` and fetches fields per account.
 - App webhook subscriptions shown in the screen are derived from `GET /_sim/webhooks`.
 - Built-in control API errors sometimes omit `error.code`; the screen accepts both shapes.
+
+## WhatsApp Business Calling over SIP
+
+The SIP guide leaves several details open or unspecified; this simulator makes the following choices:
+
+- **Off by default:** The SIP-over-TLS listener starts only when `CHATSTAGE_SIP_PORT` is set.
+- **One SIP server per phone number:** `servers` remains an array for API compatibility, and the simulator routes user-initiated calls to `servers[0]`. Per-app multi-server conflict handling is not simulated.
+- **Digest authentication:** The simulator challenges inbound business-initiated `INVITE` requests with `407 Proxy Authentication Required`, `realm="wa.meta.vc"`, `algorithm=MD5`, `qop="auth"`, and a 60-second nonce TTL. Invalid or expired answers receive `403 Forbidden`. On outbound user-initiated `INVITE` requests, the simulator answers both `401` and `407` challenges once using the normalized business phone number (digits only) as `username` and the stored `sip_user_password`.
+- **Single-hop TLS:** No UDP retransmission timers are used over TLS (RFC 3261 sections 17.1.2/17.2.2). Incoming `REGISTER` receives `403 Forbidden`; re-`INVITE` on an existing dialog receives `500 Internal Server Error`; `OPTIONS` receives `200 OK`.
+- **mTLS:** Optional client-certificate verification for inbound Meta-to-business connections is not enforced by the simulator server itself; outbound connections verify the business server's certificate chain and hostname strictly using system roots plus `CHATSTAGE_TRUST`.
+- **SIP `webhook_delivery`:** Disabled by default. When set to `ENABLED`, the simulator sends `call_created` and `terminate` webhooks without SDP bodies.
+- **Messaging account header:** If `x-wa-meta-messaging-account-id` is present and not numeric digits, inbound `INVITE` receives `400` and an accepted outbound call is immediately terminated with `BYE`. Multi-account authorization checks are not simulated.
+- **SRTP key exchange setting:** Updated `calling.srtp_key_exchange_protocol` to match Meta's documented values `DTLS` and `SDES` (previously `DTLS-SRTP`).
+- **Password reset:** `sip_user_password` is kept while the SIP server entry remains configured and is regenerated only after disabling SIP, clearing `servers: []`, and re-adding the server.

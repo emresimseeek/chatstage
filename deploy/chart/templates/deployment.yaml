@@ -55,6 +55,11 @@ spec:
               containerPort: 4743
               protocol: TCP
             {{- end }}
+            {{- if and .Values.config.sip .Values.config.sip.enabled }}
+            - name: sip-tls
+              containerPort: {{ .Values.config.sip.port }}
+              protocol: TCP
+            {{- end }}
           env:
             - name: CHATSTAGE_MODE
               value: "server"
@@ -105,6 +110,18 @@ spec:
               value: {{ .Values.config.outboundMaxMb | quote }}
             - name: CHATSTAGE_ICE_SERVERS
               value: {{ .Values.config.iceServersJson | quote }}
+            {{- if and .Values.config.sip .Values.config.sip.enabled }}
+            - name: CHATSTAGE_SIP_PORT
+              value: {{ .Values.config.sip.port | quote }}
+            {{- if .Values.config.sip.mediaPorts }}
+            - name: CHATSTAGE_SIP_MEDIA_PORTS
+              value: {{ .Values.config.sip.mediaPorts | quote }}
+            {{- end }}
+            {{- if .Values.config.sip.mediaAddress }}
+            - name: CHATSTAGE_SIP_MEDIA_ADDRESS
+              value: {{ .Values.config.sip.mediaAddress | quote }}
+            {{- end }}
+            {{- end }}
             - name: CHATSTAGE_RETENTION_REQUEST_LOG_MAX
               value: {{ .Values.config.retention.requestLogMaxRows | quote }}
             - name: CHATSTAGE_RETENTION_REQUEST_LOG_DAYS
