@@ -2,6 +2,10 @@
 import { svgIcon } from '../lib/dom.js';
 
 export const icon = {
+  brand: (size = 24) => svgIcon([
+    { d: 'M6.7 3h10.6a4.2 4.2 0 0 1 4.2 4.2v6.1a4.2 4.2 0 0 1-4.2 4.2h-5.8L6 21.2l1.3-3.7h-.6a4.2 4.2 0 0 1-4.2-4.2V7.2A4.2 4.2 0 0 1 6.7 3z' },
+    { d: 'M7 8.3h10M7 12.2h6.5' },
+  ], size),
   phone: (size = 18) => svgIcon([
     { tag: 'rect', x: 6, y: 2.5, width: 12, height: 19, rx: 2.5 },
     { d: 'M10.5 18.5h3' },

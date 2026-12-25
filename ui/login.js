@@ -2,6 +2,7 @@
 import { api } from './lib/api.js';
 import { clear, el } from './lib/dom.js';
 import { getLang } from './i18n/index.js';
+import { icon } from './components/icons.js';
 
 const COPY = {
   en: {
@@ -103,7 +104,7 @@ export function mountLoginScreen(container, { onAuthenticated }) {
   const shell = el('div', { class: 'login-shell' },
     el('div', { class: 'login-card' },
       el('div', { class: 'login-head' },
-        el('div', { class: 'login-brand' }, 'cs'),
+        el('div', { class: 'login-brand', 'aria-hidden': 'true' }, icon.brand(22)),
         el('div', {},
           el('h1', { class: 'login-title' }, 'chatstage'),
           el('p', { class: 'login-sub' }, label('subtitle')),
