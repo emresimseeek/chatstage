@@ -27,6 +27,26 @@ import { validateParams } from './validate.ts';
 
 export { matchPattern, nodeType, type CompiledRoute };
 
+function isValidateOnly(params: Params): boolean {
+  const raw = params.execution_options;
+  if (Array.isArray(raw)) {
+    return raw.includes('validate_only');
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        return Array.isArray(parsed) && parsed.includes('validate_only');
+      } catch {
+        return false;
+      }
+    }
+    return trimmed === 'validate_only';
+  }
+  return false;
+}
+
 export class GraphRouter {
   readonly #sim: SimContext;
   readonly #routes: CompiledRoute[] = [];
@@ -211,6 +231,10 @@ export class GraphRouter {
           params = hook.beforeUpdate(ctx, obj, params);
         }
       }
+      if (isValidateOnly(params)) {
+        return { status: 200, body: { success: true } };
+      }
+      delete params.execution_options;
       const updated: GraphObject = {
         ...obj,
         fields: { ...obj.fields, ...params, id: obj.id },
@@ -272,6 +296,10 @@ export class GraphRouter {
           params = hook.beforeCreate(ctx, params);
         }
       }
+      if (isValidateOnly(params)) {
+        return { status: 200, body: { success: true } };
+      }
+      delete params.execution_options;
       const newId = this.#sim.ids.nextId();
       const now = this.#sim.clock.nowMs();
       const obj: GraphObject = {
