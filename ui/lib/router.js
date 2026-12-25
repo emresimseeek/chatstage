@@ -1,5 +1,5 @@
 // Hash-based URL router so every view, channel, business, contact, and sub-route is addressable.
-export const VALID_VIEWS = ['phone', 'whatsapp', 'business', 'ads', 'webhooks', 'faults'];
+export const VALID_VIEWS = ['phone', 'connect', 'whatsapp', 'business', 'ads', 'webhooks', 'faults'];
 export const VALID_CHANNELS = ['whatsapp', 'messenger', 'instagram'];
 
 export function parseRoute(hash) {

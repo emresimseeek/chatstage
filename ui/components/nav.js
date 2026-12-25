@@ -1,75 +1,102 @@
-// Narrow left navigation rail with view links, connection dot, theme & language switchers.
+// 56px navigation rail (bottom bar on phones) with tooltips and a Settings popover menu.
 import { clear, el } from '../lib/dom.js';
 import { getLang, setLang, t } from '../i18n/index.js';
 import { buildRouteHash } from '../lib/router.js';
 import { icon } from './icons.js';
+import { openMenu, withTooltip } from './kit.js';
 
 const NAV_ITEMS = [
-  { view: 'phone', labelKey: 'nav.phone', iconFn: icon.phone },
-  { view: 'whatsapp', labelKey: 'nav.whatsapp', iconFn: icon.chat },
-  { view: 'business', labelKey: 'nav.business', iconFn: icon.business },
-  { view: 'ads', labelKey: 'nav.ads', iconFn: icon.ads },
+  { view: 'phone', labelKey: 'nav.customers', iconFn: icon.chats },
+  { view: 'connect', labelKey: 'nav.connect', iconFn: icon.connect },
+  { view: 'whatsapp', labelKey: 'nav.whatsapp', iconFn: icon.fileText },
   { view: 'webhooks', labelKey: 'nav.webhooks', iconFn: icon.webhooks },
-  { view: 'faults', labelKey: 'nav.faults', iconFn: icon.faults },
+  { view: 'faults', labelKey: 'nav.limitsFaults', iconFn: icon.faults },
+  { view: 'ads', labelKey: 'nav.ads', iconFn: icon.ads },
+  { view: 'business', labelKey: 'nav.business', iconFn: icon.business },
 ];
 
-export function createNavRail({ onThemeToggle, getTheme, onServerSettings }) {
-  const root = el('nav', { class: 'nav-rail', 'aria-label': 'Primary navigation' });
-  const top = el('div', { class: 'nav-top' });
-  const bottom = el('div', { class: 'nav-bottom' });
-  root.append(top, bottom);
+export function createNavRail({ onThemeToggle, getTheme, onServerSettings, onLogout, mode = 'local' }) {
+  const root = el('nav', { class: 'nav-rail', 'aria-label': t('app.name') });
+  const itemsWrap = el('div', { class: 'nav-items' });
+  const footWrap = el('div', { class: 'nav-foot' });
+
+  const logo = withTooltip(
+    el('a', { class: 'nav-logo', href: '#/phone', 'aria-label': t('app.name') }, icon.brand(28)),
+    t('app.name'),
+  );
+  root.append(logo, itemsWrap, footWrap);
 
   let activeView = 'phone';
   let connStatus = 'connecting';
 
-  function render() {
-    clear(top);
-    clear(bottom);
-    top.appendChild(el('div', { class: 'nav-brand', title: 'chatstage', role: 'img', 'aria-label': 'chatstage' }, icon.brand(24)));
-    for (const item of NAV_ITEMS) {
-      const cls = `nav-item${activeView === item.view ? ' active' : ''}`;
-      const href = buildRouteHash({ view: item.view, channel: 'whatsapp' });
-      top.appendChild(el('a', {
-        class: cls,
-        href,
-        'aria-current': activeView === item.view ? 'page' : undefined,
-      }, item.iconFn(18), el('span', {}, t(item.labelKey))));
-    }
+  function statusLabel() {
+    if (connStatus === 'live') return t('conn.live');
+    if (connStatus === 'lost') return t('conn.lost');
+    return t('conn.connecting');
+  }
 
+  function openSettingsMenu(anchor) {
     const theme = getTheme();
-    bottom.appendChild(el('div', {
-      class: 'conn-indicator',
-      title: t(connStatus === 'live' ? 'conn.live' : connStatus === 'lost' ? 'conn.lost' : 'conn.connecting'),
-      role: 'status',
-      'aria-label': t(connStatus === 'live' ? 'conn.live' : connStatus === 'lost' ? 'conn.lost' : 'conn.connecting'),
-    }, el('span', { class: `conn-dot ${connStatus}` })));
-
+    const lang = getLang();
+    const menuItems = [
+      { type: 'status', state: connStatus === 'live' ? 'ok' : connStatus === 'lost' ? 'bad' : 'warn', label: statusLabel() },
+      { type: 'sep' },
+      {
+        icon: theme === 'dark' ? icon.sun(17) : icon.moon(17),
+        label: t('nav.theme.toggle'),
+        meta: theme === 'dark' ? t('nav.theme.light') : t('nav.theme.dark'),
+        onSelect: () => onThemeToggle?.(),
+      },
+      {
+        icon: icon.globe(17),
+        label: t('nav.lang.toggle'),
+        meta: lang === 'en' ? 'TR' : 'EN',
+        onSelect: () => setLang(lang === 'en' ? 'tr' : 'en'),
+      },
+    ];
     if (typeof onServerSettings === 'function') {
-      bottom.appendChild(el('button', {
-        type: 'button',
-        class: 'nav-util',
-        title: t('nav.server'),
-        'aria-label': t('nav.server'),
-        onClick: onServerSettings,
-      }, icon.server(16)));
+      menuItems.push({
+        icon: icon.server(17),
+        label: t('nav.server'),
+        onSelect: () => onServerSettings(),
+      });
+    }
+    if (mode === 'server' && typeof onLogout === 'function') {
+      menuItems.push({ type: 'sep' });
+      menuItems.push({
+        icon: icon.signOut(17),
+        label: t('nav.signOut'),
+        danger: true,
+        onSelect: () => onLogout(),
+      });
+    }
+    const isMobile = window.innerWidth <= 640;
+    openMenu(anchor, menuItems, { align: isMobile ? 'right' : 'left', placement: 'top' });
+  }
+
+  function render() {
+    clear(itemsWrap);
+    clear(footWrap);
+    for (const item of NAV_ITEMS) {
+      const label = t(item.labelKey);
+      const isOn = activeView === item.view;
+      const link = el('a', {
+        class: `nav-btn${isOn ? ' on' : ''}`,
+        href: buildRouteHash({ view: item.view, channel: item.view === 'phone' ? 'whatsapp' : undefined }),
+        'aria-label': label,
+        'aria-current': isOn ? 'page' : undefined,
+      }, item.iconFn(21));
+      itemsWrap.appendChild(withTooltip(link, label));
     }
 
-    bottom.appendChild(el('button', {
+    const settingsBtn = el('button', {
       type: 'button',
-      class: 'nav-util',
-      title: t('nav.theme.toggle'),
-      'aria-label': t('nav.theme.toggle'),
-      onClick: onThemeToggle,
-    }, theme === 'dark' ? icon.sun(16) : icon.moon(16)));
-
-    const lang = getLang();
-    bottom.appendChild(el('button', {
-      type: 'button',
-      class: 'nav-util',
-      title: t('nav.lang.toggle'),
-      'aria-label': t('nav.lang.toggle'),
-      onClick: () => setLang(lang === 'en' ? 'tr' : 'en'),
-    }, lang.toUpperCase()));
+      class: 'nav-btn',
+      'aria-label': t('nav.settings'),
+      'aria-haspopup': 'menu',
+      onClick: (ev) => openSettingsMenu(ev.currentTarget),
+    }, icon.settings(21), connStatus === 'lost' ? el('span', { class: 'nav-conn-dot', 'aria-hidden': 'true' }) : null);
+    footWrap.appendChild(withTooltip(settingsBtn, t('nav.settings')));
   }
 
   render();

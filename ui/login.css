@@ -1,217 +1,62 @@
-/* Login screen and server settings/secrets overlay using design tokens. */
+/* Sign-in screen and server settings body using calm kit tokens. */
 .login-shell {
   position: fixed;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-6);
-  background: var(--bg-canvas);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--ground);
   z-index: 1000;
 }
 
 .login-card {
   width: 100%;
-  max-width: 380px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  padding: var(--sp-6);
-  box-shadow: var(--shadow-pop);
+  max-width: 360px;
+  background: var(--panel);
+  border-radius: 20px;
+  padding: 32px 28px 28px;
+  box-shadow: 0 0 0 1px var(--edge), var(--lift);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.login-head {
-  display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: 24px;
+  animation: kPopIn var(--dur-mid) var(--ease-out);
 }
 
 .login-brand {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-md);
-  background: var(--accent);
-  color: var(--accent-text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: var(--t-13);
-  flex-shrink: 0;
-}
-
-.login-title {
-  margin: 0;
-  font-size: var(--t-17);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.login-sub {
-  margin: 2px 0 0;
-  font-size: var(--t-12);
-  color: var(--text-muted);
+  color: var(--brand-teal);
+  display: grid;
+  place-items: center;
 }
 
 .login-form {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.login-label {
-  font-size: var(--t-12);
-  font-weight: 600;
-  color: var(--text-secondary);
+  gap: 14px;
 }
 
 .login-error {
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-sm);
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-size: var(--t-12);
-}
-
-.login-ok {
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-sm);
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-size: var(--t-12);
-}
-
-.server-fab { display: none; }
-
-.secret-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  background: var(--backdrop);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-4);
-}
-
-.secret-modal {
-  width: 100%;
-  max-width: 560px;
-  max-height: 90vh;
-  overflow-y: auto;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-pop);
-  display: flex;
-  flex-direction: column;
-}
-
-.secret-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--sp-4);
-  border-bottom: 1px solid var(--border);
-}
-
-.secret-head h2 {
-  margin: 0;
-  font-size: var(--t-15);
-  font-weight: 600;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--bad);
+  min-height: 18px;
 }
 
 .secret-body {
-  padding: var(--sp-4);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.secret-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  gap: 20px;
 }
 
 .secret-section {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.secret-section-ids {
-  padding: var(--sp-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-md);
-  background: var(--bg-subtle);
+  gap: 8px;
 }
 
 .secret-section-title {
-  font-size: var(--t-12);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-secondary);
-}
-
-.secret-section-hint {
-  margin: -6px 0 0;
-  font-size: var(--t-12);
-  color: var(--text-muted);
-}
-
-.secret-label-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-
-.secret-label-meta {
-  font-size: 11px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.secret-value-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.secret-value {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 10px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border);
-  background: var(--code-bg);
-  color: var(--code-text);
-  font-family: var(--font-mono);
-  font-size: var(--t-12);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.secret-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-  padding: var(--sp-3) var(--sp-4);
-  border-top: 1px solid var(--border);
-}
-
-.secret-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
 }

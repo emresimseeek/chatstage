@@ -5,6 +5,7 @@ import { SimEventStream } from './lib/events.js';
 import { getLang, onLangChange, t } from './i18n/index.js';
 import { navigate, parseRoute } from './lib/router.js';
 import { createNavRail } from './components/nav.js';
+import { button, emptyState, head, panel } from './components/kit.js';
 import { closeModal } from './components/modals.js';
 import { mountLoginScreen, openServerSettingsModal } from './login.js';
 import { createAdsView } from './views/ads.js';
@@ -46,17 +47,43 @@ async function syncClock() {
   } catch { /* fallback to system clock */ }
 }
 
+function createConnectFallback(mode, onLogout) {
+  const root = panel({ className: 'k-flex-1' });
+  root.style.flex = '1';
+  const render = () => {
+    clear(root);
+    root.append(
+      head({ title: t('nav.connect') }),
+      emptyState({
+        message: t('conn.openSettingsHint'),
+        action: button({
+          label: t('nav.server'),
+          variant: 'main',
+          onClick: () => { void openServerSettingsModal({ mode, onLogout }); },
+        }),
+      }),
+    );
+  };
+  render();
+  return { el: root, mount: render, handleEvent() {}, refreshLabels: render };
+}
+
 function mountApp(appEl, mode, onLogout) {
   clear(appEl);
   const stream = new SimEventStream('/_sim/events?stream=1');
+  const openServer = () => {
+    void openServerSettingsModal({ mode, onLogout: () => { cleanup(); onLogout(); } });
+  };
   const nav = createNavRail({
+    mode,
     getTheme: () => theme,
     onThemeToggle: () => {
       applyTheme(theme === 'dark' ? 'light' : 'dark');
       nav.rerender();
     },
-    onServerSettings: mode === 'server'
-      ? () => { void openServerSettingsModal({ mode, onLogout: () => { cleanup(); onLogout(); } }); }
+    onServerSettings: openServer,
+    onLogout: mode === 'server'
+      ? async () => { try { await api.logout(); } catch { /* ignore */ } cleanup(); onLogout(); }
       : null,
   });
 
@@ -94,6 +121,7 @@ function mountApp(appEl, mode, onLogout) {
       getSimNowMs,
       onRouteChange: (next) => navigate(next, true),
     }),
+    connect: createConnectFallback(mode, () => { cleanup(); onLogout(); }),
     whatsapp: createWhatsappView(),
     webhooks: createWebhooksView(),
     faults: createFaultsView(),
@@ -111,7 +139,7 @@ function mountApp(appEl, mode, onLogout) {
       connBanner.hidden = false;
       connBanner.append(
         el('span', {}, t('conn.lost')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => stream.reconnectNow() }, t('conn.retry')),
+        button({ label: t('conn.retry'), size: 'sm', onClick: () => stream.reconnectNow() }),
       );
     } else {
       connBanner.hidden = true;

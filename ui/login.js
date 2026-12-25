@@ -1,23 +1,20 @@
-// Server-mode login screen and settings modal (secrets, renew, backup, logout).
+// Sign-in screen (logo, one password field, one button, error under field) and server settings dialog.
 import { api } from './lib/api.js';
 import { clear, el } from './lib/dom.js';
 import { getLang } from './i18n/index.js';
 import { icon } from './components/icons.js';
+import { button, dialog, field, input, keyValue, toast } from './components/kit.js';
 
 const COPY = {
   en: {
-    subtitle: 'Enter administrator password to continue.',
     password: 'Password',
     signIn: 'Sign in',
     signingIn: 'Signing in…',
-    settingsBtn: 'Server',
-    settingsTitle: 'Server settings & secrets',
-    close: 'Close',
+    settingsTitle: 'Server settings',
     appSection: 'App credentials & tokens',
     idsSection: 'Channel & account IDs',
-    idsHint: 'Enter these IDs in your application settings. They are separate from the App ID above.',
     phoneNumberId: 'Phone Number ID',
-    wabaId: 'WhatsApp Business Account ID',
+    wabaId: 'WABA ID',
     pageId: 'Page ID',
     instagramId: 'Instagram Account ID',
     appId: 'App ID',
@@ -25,32 +22,22 @@ const COPY = {
     userToken: 'User Token',
     pageToken: 'Page Token',
     systemToken: 'System Token',
-    reveal: 'Show',
-    hide: 'Hide',
-    copy: 'Copy',
-    copied: 'Copied',
     renew: 'Renew secrets',
     renewConfirm: 'Confirm renew',
     renewed: 'App secret and seed tokens renewed.',
     backup: 'Create backup',
     backupOk: 'Backup written: ',
     logout: 'Sign out',
-    localHint: 'Local mode uses fixed visible seed secrets.',
-    serverHint: 'Server secrets are random, stored in SQLite and kept across reset.',
   },
   tr: {
-    subtitle: 'Devam etmek için yönetici parolasını girin.',
-    password: 'Password',
+    password: 'Parola',
     signIn: 'Giriş yap',
     signingIn: 'Giriş yapılıyor…',
-    settingsBtn: 'Server',
-    settingsTitle: 'Server ayarları ve secret değerleri',
-    close: 'Kapat',
+    settingsTitle: 'Server ayarları',
     appSection: 'App bilgileri ve token değerleri',
     idsSection: 'Kanal ve hesap ID değerleri',
-    idsHint: 'Application ayarlarına bu ID değerlerini girin. Yukarıdaki App ID değerinden farklıdır.',
     phoneNumberId: 'Phone Number ID',
-    wabaId: 'WhatsApp Business Account ID',
+    wabaId: 'WABA ID',
     pageId: 'Page ID',
     instagramId: 'Instagram Account ID',
     appId: 'App ID',
@@ -58,18 +45,12 @@ const COPY = {
     userToken: 'User Token',
     pageToken: 'Page Token',
     systemToken: 'System Token',
-    reveal: 'Göster',
-    hide: 'Gizle',
-    copy: 'Kopyala',
-    copied: 'Kopyalandı',
     renew: 'Secret yenile',
     renewConfirm: 'Yenilemeyi onayla',
     renewed: 'App secret ve seed token değerleri yenilendi.',
     backup: 'Backup al',
     backupOk: 'Backup oluşturuldu: ',
     logout: 'Çıkış yap',
-    localHint: 'Local mode sabit seed secret değerlerini kullanır.',
-    serverHint: 'Server secret değerleri random üretilir, SQLite içinde tutulur ve reset sonrası korunur.',
   },
 };
 
@@ -80,19 +61,19 @@ function label(key) {
 
 export function mountLoginScreen(container, { onAuthenticated }) {
   clear(container);
-  const input = el('input', {
+  const pwInput = input({
     type: 'password',
-    class: 'input',
+    id: 'sim-login-password',
     autocomplete: 'current-password',
     required: true,
-    id: 'sim-login-password',
+    placeholder: label('password'),
   });
   const errBox = el('div', { class: 'login-error', hidden: true, role: 'alert' });
-  const submitBtn = el('button', { type: 'submit', class: 'btn btn-primary' }, label('signIn'));
+  const submitBtn = button({ label: label('signIn'), variant: 'main', type: 'submit' });
+  submitBtn.style.width = '100%';
 
   const form = el('form', { class: 'login-form' },
-    el('label', { class: 'login-label', for: 'sim-login-password' }, label('password')),
-    input,
+    field({ label: label('password'), htmlFor: 'sim-login-password', control: pwInput }),
     errBox,
     submitBtn,
   );
@@ -103,8 +84,8 @@ export function mountLoginScreen(container, { onAuthenticated }) {
     submitBtn.disabled = true;
     submitBtn.textContent = label('signingIn');
     try {
-      await api.login(input.value);
-      input.value = '';
+      await api.login(pwInput.value);
+      pwInput.value = '';
       onAuthenticated();
     } catch (err) {
       errBox.textContent = err instanceof Error ? err.message : 'Login failed';
@@ -117,144 +98,73 @@ export function mountLoginScreen(container, { onAuthenticated }) {
 
   const shell = el('div', { class: 'login-shell' },
     el('div', { class: 'login-card' },
-      el('div', { class: 'login-head' },
-        el('div', { class: 'login-brand', 'aria-hidden': 'true' }, icon.brand(22)),
-        el('div', {},
-          el('h1', { class: 'login-title' }, 'chatstage'),
-          el('p', { class: 'login-sub' }, label('subtitle')),
-        ),
-      ),
+      el('div', { class: 'login-brand', 'aria-label': 'chatstage' }, icon.brand(34)),
       form,
     ),
   );
   container.appendChild(shell);
-  input.focus();
+  pwInput.focus();
 }
 
 export function createServerSettingsButton({ mode, onLogout }) {
-  return el('button', {
-    type: 'button',
-    class: 'server-fab',
+  return button({
+    label: label('settingsTitle'),
     onClick: () => { void openServerSettingsModal({ mode, onLogout }); },
-  }, label('settingsBtn'));
+  });
+}
+
+function collectAccountEntries(biz) {
+  const entries = [];
+  const wa = biz.whatsapp?.[0];
+  if (wa?.id) {
+    entries.push({ key: label('phoneNumberId'), value: wa.id, copy: true });
+    if (wa.waba_id) entries.push({ key: label('wabaId'), value: wa.waba_id, copy: true });
+  }
+  const page = biz.messenger?.[0];
+  if (page?.id) entries.push({ key: label('pageId'), value: page.id, copy: true });
+  const ig = biz.instagram?.[0];
+  if (ig?.id) entries.push({ key: label('instagramId'), value: ig.id, copy: true });
+  return entries;
 }
 
 export async function openServerSettingsModal({ mode, onLogout }) {
-  const existing = document.getElementById('sim-secret-modal');
-  if (existing) existing.remove();
-
   const body = el('div', { class: 'secret-body' });
-  const statusBox = el('div', { class: 'login-ok', hidden: true });
-  const errBox = el('div', { class: 'login-error', hidden: true });
   let confirmRenew = false;
+  let cachedBiz = { whatsapp: [], messenger: [], instagram: [] };
+  let dlg;
 
-  const backdrop = el('div', { class: 'secret-backdrop', id: 'sim-secret-modal' });
-  const close = () => backdrop.remove();
-  backdrop.addEventListener('click', (ev) => {
-    if (ev.target === backdrop) close();
-  });
-
-  const renewBtn = el('button', { type: 'button', class: 'btn btn-sm' }, label('renew'));
-  const backupBtn = el('button', { type: 'button', class: 'btn btn-sm' }, label('backup'));
-  const logoutBtn = el('button', { type: 'button', class: 'btn btn-sm' }, label('logout'));
+  const renewBtn = button({ label: label('renew'), size: 'sm' });
+  const backupBtn = button({ label: label('backup'), size: 'sm' });
+  const logoutBtn = button({ label: label('logout'), variant: 'danger', size: 'sm' });
   if (mode !== 'server') {
     renewBtn.hidden = true;
     logoutBtn.hidden = true;
   }
 
-  function setStatus(msg, isError = false) {
-    statusBox.hidden = isError || !msg;
-    errBox.hidden = !isError || !msg;
-    if (isError) errBox.textContent = msg;
-    else statusBox.textContent = msg;
-  }
-
-  function buildSecretRow(title, val, secret, meta = '') {
-    let revealed = !secret;
-    const valEl = el('div', { class: 'secret-value' }, revealed ? val : '••••••••••••••••••••');
-    const copyBtn = el('button', { type: 'button', class: 'btn btn-sm' }, label('copy'));
-    copyBtn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(val);
-        copyBtn.textContent = label('copied');
-        setTimeout(() => { copyBtn.textContent = label('copy'); }, 1200);
-      } catch { /* ignore */ }
-    });
-    const rowActions = el('div', { class: 'secret-value-row' }, valEl);
-    if (secret) {
-      const toggleBtn = el('button', { type: 'button', class: 'btn btn-sm' }, label('reveal'));
-      toggleBtn.addEventListener('click', () => {
-        revealed = !revealed;
-        valEl.textContent = revealed ? val : '••••••••••••••••••••';
-        toggleBtn.textContent = revealed ? label('hide') : label('reveal');
-      });
-      rowActions.appendChild(toggleBtn);
-    }
-    rowActions.appendChild(copyBtn);
-    const labelLine = meta
-      ? el('div', { class: 'secret-label-line' },
-        el('span', { class: 'login-label' }, title),
-        el('span', { class: 'secret-label-meta' }, meta),
-      )
-      : el('span', { class: 'login-label' }, title);
-    return el('div', { class: 'secret-row' }, labelLine, rowActions);
-  }
-
-  function collectAccountRows(biz) {
-    const rows = [];
-    const wa = biz.whatsapp?.[0];
-    if (wa?.id) {
-      rows.push([label('phoneNumberId'), wa.id, [wa.name, wa.handle].filter(Boolean).join(' · ')]);
-      if (wa.waba_id) rows.push([label('wabaId'), wa.waba_id, wa.name || 'WhatsApp']);
-    }
-    const page = biz.messenger?.[0];
-    if (page?.id) rows.push([label('pageId'), page.id, page.name || 'Messenger']);
-    const ig = biz.instagram?.[0];
-    if (ig?.id) rows.push([label('instagramId'), ig.id, [ig.name, ig.handle ? `@${ig.handle}` : ''].filter(Boolean).join(' · ')]);
-    return rows;
-  }
-
-  function renderSecrets(data, biz = { whatsapp: [], messenger: [], instagram: [] }) {
+  function renderSecrets(data, biz) {
     clear(body);
     body.append(
-      el('p', { class: 'login-sub' }, data.mode === 'server' ? label('serverHint') : label('localHint')),
-      statusBox,
-      errBox,
+      el('div', { class: 'secret-section' },
+        el('div', { class: 'secret-section-title' }, label('appSection')),
+        keyValue([
+          { key: label('appId'), value: data.appId, copy: true },
+          { key: label('appSecret'), value: data.appSecret, secret: true },
+          { key: label('userToken'), value: data.tokens?.user || '', secret: true },
+          { key: label('pageToken'), value: data.tokens?.page || '', secret: true },
+          { key: label('systemToken'), value: data.tokens?.system || '', secret: true },
+        ]),
+      ),
     );
-    const appSection = el('div', { class: 'secret-section' },
-      el('div', { class: 'secret-section-title' }, label('appSection')),
-      buildSecretRow(label('appId'), data.appId, false),
-      buildSecretRow(label('appSecret'), data.appSecret, true),
-      buildSecretRow(label('userToken'), data.tokens?.user || '', true),
-      buildSecretRow(label('pageToken'), data.tokens?.page || '', true),
-      buildSecretRow(label('systemToken'), data.tokens?.system || '', true),
-    );
-    body.appendChild(appSection);
-
-    const accountRows = collectAccountRows(biz);
-    if (accountRows.length > 0) {
-      const idSection = el('div', { class: 'secret-section secret-section-ids' },
-        el('div', { class: 'secret-section-title' }, label('idsSection')),
-        el('p', { class: 'secret-section-hint' }, label('idsHint')),
-        ...accountRows.map(([title, val, meta]) => buildSecretRow(title, val, false, meta)),
+    const accounts = collectAccountEntries(biz);
+    if (accounts.length > 0) {
+      body.append(
+        el('div', { class: 'secret-section' },
+          el('div', { class: 'secret-section-title' }, label('idsSection')),
+          keyValue(accounts),
+        ),
       );
-      body.appendChild(idSection);
     }
   }
-
-  async function loadAccountIds() {
-    const [wa, ms, ig] = await Promise.all([
-      api.listBusinesses('whatsapp').catch(() => null),
-      api.listBusinesses('messenger').catch(() => null),
-      api.listBusinesses('instagram').catch(() => null),
-    ]);
-    return {
-      whatsapp: Array.isArray(wa?.data) ? wa.data : [],
-      messenger: Array.isArray(ms?.data) ? ms.data : [],
-      instagram: Array.isArray(ig?.data) ? ig.data : [],
-    };
-  }
-  let cachedBiz = { whatsapp: [], messenger: [], instagram: [] };
 
   renewBtn.addEventListener('click', async () => {
     if (!confirmRenew) {
@@ -266,48 +176,52 @@ export async function openServerSettingsModal({ mode, onLogout }) {
     renewBtn.textContent = label('renew');
     try {
       const next = await api.renewSecrets();
-      setStatus(label('renewed'));
+      toast(label('renewed'), 'ok');
       renderSecrets(next, cachedBiz);
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Renew failed', true);
+      toast(err instanceof Error ? err.message : 'Renew failed', 'error');
     }
   });
 
   backupBtn.addEventListener('click', async () => {
     try {
       const res = await api.createBackup();
-      setStatus(`${label('backupOk')}${res.filename} (${res.sizeBytes} B)`);
+      toast(`${label('backupOk')}${res.filename} (${res.sizeBytes} B)`, 'ok');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Backup failed', true);
+      toast(err instanceof Error ? err.message : 'Backup failed', 'error');
     }
   });
 
   logoutBtn.addEventListener('click', async () => {
     try { await api.logout(); } catch { /* ignore */ }
-    close();
+    dlg.close();
     onLogout?.();
   });
 
-  const modal = el('div', { class: 'secret-modal', role: 'dialog', 'aria-modal': 'true' },
-    el('div', { class: 'secret-head' },
-      el('h2', {}, label('settingsTitle')),
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: close }, label('close')),
-    ),
+  dlg = dialog({
+    title: label('settingsTitle'),
     body,
-    el('div', { class: 'secret-foot' },
-      el('div', { class: 'secret-actions' }, renewBtn, backupBtn),
+    wide: true,
+    footer: [
+      el('div', { style: { display: 'flex', gap: '8px', marginRight: 'auto' } }, renewBtn, backupBtn),
       logoutBtn,
-    ),
-  );
-  backdrop.appendChild(modal);
-  document.body.appendChild(backdrop);
+    ],
+  });
 
   try {
-    const [secrets, biz] = await Promise.all([api.getSecrets(), loadAccountIds()]);
-    cachedBiz = biz;
-    renderSecrets(secrets, biz);
+    const [secrets, wa, ms, ig] = await Promise.all([
+      api.getSecrets(),
+      api.listBusinesses('whatsapp').catch(() => null),
+      api.listBusinesses('messenger').catch(() => null),
+      api.listBusinesses('instagram').catch(() => null),
+    ]);
+    cachedBiz = {
+      whatsapp: Array.isArray(wa?.data) ? wa.data : [],
+      messenger: Array.isArray(ms?.data) ? ms.data : [],
+      instagram: Array.isArray(ig?.data) ? ig.data : [],
+    };
+    renderSecrets(secrets, cachedBiz);
   } catch (err) {
-    setStatus(err instanceof Error ? err.message : 'Failed to load secrets', true);
-    body.appendChild(errBox);
+    body.appendChild(el('div', { class: 'login-error', role: 'alert' }, err instanceof Error ? err.message : 'Failed to load secrets'));
   }
 }
