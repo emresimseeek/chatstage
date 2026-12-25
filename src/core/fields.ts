@@ -167,10 +167,73 @@ export function tryGetNumericModifier(selection: FieldSelection, name: string): 
   return { valid: true, value: parsed };
 }
 
+import type { GraphObject, IncomingRequest, Params, RequestContext } from './types.ts';
+
 export function getNumericModifier(selection: FieldSelection, name: string): number | undefined {
   const res = tryGetNumericModifier(selection, name);
   if (!res.valid) {
     return undefined;
   }
   return res.value;
+}
+
+export function formatFieldSelection(selection: FieldSelection): string {
+  const mods = selection.modifiers
+    .map((m) => (m.args.length > 0 ? `${m.name}(${m.args.join(',')})` : m.name))
+    .join('.');
+  const prefix = mods.length > 0 ? `${selection.name}.${mods}` : selection.name;
+  if (!selection.subfields || selection.subfields.length === 0) {
+    return prefix;
+  }
+  return `${prefix}{${formatFieldSelections(selection.subfields)}}`;
+}
+
+export function formatFieldSelections(selections: readonly FieldSelection[]): string {
+  return selections.map((s) => formatFieldSelection(s)).join(',');
+}
+
+export function buildNestedEdgeRequest(
+  ctx: RequestContext,
+  obj: GraphObject,
+  sel: FieldSelection,
+): IncomingRequest {
+  const query = new URLSearchParams();
+  const params: Params = {};
+  for (const key of ['access_token', 'appsecret_proof'] as const) {
+    const qv = ctx.req.query.get(key);
+    const pv = typeof ctx.req.params[key] === 'string' ? ctx.req.params[key] : undefined;
+    const val = qv ?? pv;
+    if (val !== undefined) {
+      query.set(key, val);
+      params[key] = val;
+    }
+  }
+  for (const mod of sel.modifiers) {
+    const val = mod.args.join(',');
+    query.set(mod.name, val);
+    params[mod.name] = val;
+  }
+  if (sel.subfields && sel.subfields.length > 0) {
+    const subFields = formatFieldSelections(sel.subfields);
+    query.set('fields', subFields);
+    params.fields = subFields;
+  }
+  const path = `/${ctx.req.version}/${encodeURIComponent(obj.id)}/${encodeURIComponent(sel.name)}`;
+  return {
+    method: 'GET',
+    rawMethod: 'GET',
+    host: ctx.req.host,
+    path,
+    version: ctx.req.version,
+    explicitVersion: ctx.req.explicitVersion,
+    segments: [obj.id, sel.name],
+    query,
+    headers: { ...ctx.req.headers },
+    params,
+    files: [],
+    rawBody: Buffer.alloc(0),
+    remoteAddress: ctx.req.remoteAddress,
+    isHttps: ctx.req.isHttps,
+    isBatchItem: true,
+  };
 }
