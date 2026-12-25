@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>call-peer (local WebRTC test peer)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #1c1917; background: #faf9f5; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+    input, button { font: inherit; padding: 8px 12px; border: 1px solid #d6d3d1; border-radius: 6px; background: #fff; }
+    button { cursor: pointer; }
+    button.primary { background: #1c1917; color: #fff; border-color: #1c1917; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    pre { background: #f5f5f4; border: 1px solid #e7e5e4; border-radius: 6px; padding: 12px; overflow: auto; max-height: 360px; font-size: 12px; }
+    .status { font-size: 13px; color: #57534e; }
+  </style>
+</head>
+<body>
+  <h1>WhatsApp Calling Local Peer</h1>
+  <p class="status" id="status">Idle — waiting for webhook events on <code>/events</code>.</p>
+
+  <div class="row">
+    <input id="toInput" type="text" value="15550100091" placeholder="Recipient wa_id" />
+    <button id="callBtn" class="primary">Start Business Call</button>
+    <button id="answerBtn" disabled>Accept Incoming</button>
+    <button id="rejectBtn" disabled>Reject Incoming</button>
+    <button id="hangupBtn" disabled>Terminate Call</button>
+  </div>
+
+  <audio id="remoteAudio" autoplay playsinline></audio>
+  <pre id="log"></pre>
+
+  <script type="module">
+    const logEl = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+    const toInput = document.getElementById('toInput');
+    const callBtn = document.getElementById('callBtn');
+    const answerBtn = document.getElementById('answerBtn');
+    const rejectBtn = document.getElementById('rejectBtn');
+    const hangupBtn = document.getElementById('hangupBtn');
+    const remoteAudio = document.getElementById('remoteAudio');
+
+    let pc = null;
+    let audioCtx = null;
+    let activeCallId = null;
+    let pendingOfferSdp = null;
+
+    function log(msg, data) {
+      const line = `[${new Date().toISOString().slice(11, 19)}] ${msg}${data ? ' ' + JSON.stringify(data) : ''}\n`;
+      logEl.textContent = line + logEl.textContent;
+    }
+
+    function setButtons({ canCall, canAnswer, canReject, canHangup }) {
+      callBtn.disabled = !canCall;
+      answerBtn.disabled = !canAnswer;
+      rejectBtn.disabled = !canReject;
+      hangupBtn.disabled = !canHangup;
+    }
+
+    function createToneTrack() {
+      audioCtx = new AudioContext();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const dest = audioCtx.createMediaStreamDestination();
+      osc.type = 'sine';
+      osc.frequency.value = 440;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start();
+      return dest.stream.getAudioTracks()[0];
+    }
+
+    function waitIceComplete(peer) {
+      if (peer.iceGatheringState === 'complete') return Promise.resolve();
+      return new Promise((resolve) => {
+        const check = () => {
+          if (peer.iceGatheringState === 'complete') {
+            peer.removeEventListener('icegatheringstatechange', check);
+            resolve();
+          }
+        };
+        peer.addEventListener('icegatheringstatechange', check);
+      });
+    }
+
+    function setupPeer() {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection({ iceServers: [] });
+      pc.addTrack(createToneTrack());
+      pc.ontrack = (evt) => {
+        remoteAudio.srcObject = evt.streams[0];
+        log('Remote audio track attached');
+      };
+      pc.onconnectionstatechange = () => {
+        statusEl.textContent = `WebRTC: ${pc.connectionState} | Call: ${activeCallId ?? 'none'}`;
+        log('WebRTC state', { state: pc.connectionState });
+      };
+      return pc;
+    }
+
+    function cleanup() {
+      if (pc) { pc.close(); pc = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+      activeCallId = null;
+      pendingOfferSdp = null;
+      statusEl.textContent = 'Idle';
+      setButtons({ canCall: true, canAnswer: false, canReject: false, canHangup: false });
+    }
+
+    async function callApi(body) {
+      const res = await fetch('/api/calls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = await res.json();
+      if (!res.ok) log(`API error (${res.status})`, json);
+      return { ok: res.ok, json };
+    }
+
+    callBtn.addEventListener('click', async () => {
+      const peer = setupPeer();
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      await waitIceComplete(peer);
+      const res = await callApi({
+        messaging_product: 'whatsapp',
+        to: toInput.value.trim(),
+        action: 'connect',
+        session: { sdp_type: 'offer', sdp: peer.localDescription.sdp },
+      });
+      if (res.ok && res.json.calls?.[0]?.id) {
+        activeCallId = res.json.calls[0].id;
+        statusEl.textContent = `Outbound ringing: ${activeCallId}`;
+        setButtons({ canCall: false, canAnswer: false, canReject: false, canHangup: true });
+        log('Outbound call started', { id: activeCallId });
+      } else {
+        cleanup();
+      }
+    });
+
+    answerBtn.addEventListener('click', async () => {
+      if (!activeCallId || !pendingOfferSdp) return;
+      const peer = setupPeer();
+      await peer.setRemoteDescription({ type: 'offer', sdp: pendingOfferSdp });
+      const answer = await peer.createAnswer();
+      await peer.setLocalDescription(answer);
+      await waitIceComplete(peer);
+      const answerSdp = peer.localDescription.sdp;
+      const pre = await callApi({
+        messaging_product: 'whatsapp',
+        call_id: activeCallId,
+        action: 'pre_accept',
+        session: { sdp_type: 'answer', sdp: answerSdp },
+      });
+      if (!pre.ok) return;
+      const acc = await callApi({
+        messaging_product: 'whatsapp',
+        call_id: activeCallId,
+        action: 'accept',
+        session: { sdp_type: 'answer', sdp: answerSdp },
+      });
+      if (acc.ok) {
+        statusEl.textContent = `Active inbound call: ${activeCallId}`;
+        setButtons({ canCall: false, canAnswer: false, canReject: false, canHangup: true });
+        log('Inbound call accepted', { id: activeCallId });
+      }
+    });
+
+    rejectBtn.addEventListener('click', async () => {
+      if (!activeCallId) return;
+      await callApi({ messaging_product: 'whatsapp', call_id: activeCallId, action: 'reject' });
+      cleanup();
+    });
+
+    hangupBtn.addEventListener('click', async () => {
+      if (!activeCallId) return;
+      await callApi({ messaging_product: 'whatsapp', call_id: activeCallId, action: 'terminate' });
+      cleanup();
+    });
+
+    const es = new EventSource('/events');
+    es.onmessage = async (evt) => {
+      const msg = JSON.parse(evt.data);
+      const value = msg.payload?.entry?.[0]?.changes?.[0]?.value;
+      if (!value) return;
+      for (const call of value.calls ?? []) {
+        log(`Webhook call ${call.event}`, { id: call.id, direction: call.direction, status: call.status, duration: call.duration });
+        if (call.event === 'connect' && call.direction === 'USER_INITIATED') {
+          activeCallId = call.id;
+          pendingOfferSdp = call.session?.sdp ?? null;
+          statusEl.textContent = `Incoming call: ${call.id} from ${call.from}`;
+          setButtons({ canCall: false, canAnswer: true, canReject: true, canHangup: false });
+        } else if (call.event === 'connect' && call.direction === 'BUSINESS_INITIATED' && pc && call.session?.sdp) {
+          await pc.setRemoteDescription({ type: 'answer', sdp: call.session.sdp });
+          log('Applied remote SDP answer');
+        } else if (call.event === 'terminate' && call.id === activeCallId) {
+          cleanup();
+        }
+      }
+      for (const st of value.statuses ?? []) {
+        log(`Webhook status ${st.status}`, { id: st.id });
+      }
+    };
+  </script>
+</body>
+</html>
