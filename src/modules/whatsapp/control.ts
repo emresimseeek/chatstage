@@ -338,6 +338,11 @@ async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string
   if (!phone || phone.type !== TYPE_PHONE) return controlError(404, 'not_found', 'Phone not found');
   const upTo = typeof ctx.req.params.message_id === 'string' ? ctx.req.params.message_id : '';
   const contact = ensureContact(ctx, contactId);
+  const chat = getChat(ctx, business, contact.id);
+  if (chat.unread !== 0) {
+    chat.unread = 0;
+    saveChat(ctx, chat);
+  }
   const msgs = listMessagesForChat(ctx, business, contact.id).filter((m) => m.direction === 'out' && m.status !== 'read' && m.status !== 'failed');
   const upToMsg = upTo ? getMessage(ctx, upTo) : null;
   for (const m of msgs) {

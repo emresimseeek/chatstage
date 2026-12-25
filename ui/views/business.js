@@ -107,7 +107,7 @@ export function createBusinessView() {
     header.append(
       el('div', { class: 'bm-header-left' },
         el('h2', { class: 'pane-title' }, bt('title')),
-        dirty ? el('span', { class: 'pill warn' }, 'Unsaved') : null,
+        dirty ? el('span', { class: 'pill warn' }, bt('common.unsavedBadge')) : null,
       ),
       el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void loadAll() }, bt('common.refresh')),
     );

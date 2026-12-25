@@ -306,3 +306,13 @@ input[type="radio"] {
   border-color: var(--accent);
   background-color: var(--bg-surface);
 }
+
+@media (max-width: 780px) {
+  :root { --nav-w: 58px; }
+  .nav-rail { padding: var(--sp-2) 4px; gap: var(--sp-2); }
+  .nav-brand { width: 34px; height: 34px; margin-bottom: var(--sp-1); }
+  .nav-item { min-height: 44px; font-size: 9.5px; padding: 5px 1px; gap: 2px; }
+  .nav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-util { width: 34px; height: 30px; }
+  .pane-header { padding: 0 12px; gap: 8px; }
+}

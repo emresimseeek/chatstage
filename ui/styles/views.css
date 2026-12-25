@@ -110,3 +110,20 @@
 .limits-actions-col { text-align: right !important; white-space: nowrap; }
 .limits-actions-cell { display: flex; justify-content: flex-end; align-items: center; gap: 6px; white-space: nowrap; }
 .limits-empty { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-subtle); }
+
+@media (max-width: 960px) {
+  .split-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 46%) minmax(0, 1fr); }
+  .table-scroll { border-right: 0; border-bottom: 1px solid var(--border); }
+  .faults-scroll { grid-template-columns: minmax(0, 1fr); padding: 14px 12px; gap: 18px; }
+}
+
+@media (max-width: 780px) {
+  .toolbar { flex-wrap: wrap; padding: 8px 12px; }
+  .toolbar .input { max-width: none; flex: 1 1 160px; min-width: 0; }
+  .toolbar .select { flex: 1 1 120px; min-width: 0; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .detail-pane { padding: 12px; }
+  .limits-actions-cell { flex-wrap: wrap; }
+  .wh-skipped-list { max-height: 150px; overflow-y: auto; padding: 8px 12px; }
+  .wh-skipped-target { white-space: normal; word-break: break-all; }
+}

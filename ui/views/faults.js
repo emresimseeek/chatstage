@@ -89,11 +89,15 @@ export function createFaultsView() {
     );
 
     clear(scroll);
-    const rulesCol = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } });
+    const rulesCol = el('div', { class: 'panel-section' },
+      el('div', { class: 'panel-section-head' }, t('faults.rules')),
+    );
     if (state.rules.length === 0) {
-      rulesCol.appendChild(el('div', { class: 'panel-section' }, el('div', { class: 'empty-state' }, t('faults.emptyRules'))));
+      rulesCol.appendChild(el('div', { class: 'muted' }, t('faults.emptyRules')));
     } else {
-      state.rules.forEach((rule, idx) => rulesCol.appendChild(renderRuleCard(rule, idx)));
+      const rulesBody = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } });
+      state.rules.forEach((rule, idx) => rulesBody.appendChild(renderRuleCard(rule, idx)));
+      rulesCol.appendChild(rulesBody);
     }
 
     const acctIn = el('input', {

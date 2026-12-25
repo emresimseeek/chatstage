@@ -291,3 +291,48 @@
   color: var(--text-muted);
   background: var(--bg-surface);
 }
+
+@media (max-width: 900px) {
+  .phone-layout { position: relative; grid-template-columns: 248px minmax(0, 1fr); }
+  .phone-layout:not(.inspector-collapsed) { grid-template-columns: 248px minmax(0, 1fr); }
+  .phone-layout:not(.inspector-collapsed) .inspector-pane {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(344px, 100%); z-index: 50;
+    box-shadow: var(--shadow-pop);
+  }
+}
+
+@media (max-width: 780px) {
+  .phone-layout,
+  .phone-layout.inspector-collapsed,
+  .phone-layout:not(.inspector-collapsed) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .chatlist-pane {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    max-height: 196px;
+  }
+  .chatlist-controls { padding: 8px 10px; gap: 6px; }
+  .channel-tabs { padding: 4px 8px; }
+  .chat-row { padding: 8px 10px; gap: 8px; }
+  .chat-row .avatar { width: 34px; height: 34px; font-size: 11px; }
+  .chat-row::after { left: 52px; }
+  .phone-stage { padding: 6px; flex-direction: column; align-items: stretch; gap: 4px; }
+  .stage-tools { position: static; align-self: flex-end; }
+  .phone-device {
+    width: 100%;
+    max-width: 100%;
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    padding: 0;
+    border-radius: 14px;
+    background: transparent;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .phone-frame { border-radius: 14px; }
+  .phone-statusbar { display: none; }
+  .phone-homebar { height: 10px; }
+  .phone-homebar-pill { width: 84px; height: 3px; }
+}

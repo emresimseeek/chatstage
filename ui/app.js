@@ -120,7 +120,9 @@ function mountApp(appEl, mode, onLogout) {
 
   function applyRoute() {
     const route = parseRoute(location.hash);
-    const subKey = `${route.view}:${(route.parts || []).join('/')}:${route.waba || ''}`;
+    const subKey = route.view === 'phone'
+      ? `phone:${route.channel}:${route.business}:${route.contact}`
+      : `${route.view}:${(route.parts || []).join('/')}:${route.waba || ''}`;
     if (activeViewKey && (activeViewKey !== route.view || (route.view === 'whatsapp' && lastSubKey !== subKey))) {
       const curView = views[activeViewKey];
       if (curView?.canLeave && !curView.canLeave(() => {
@@ -139,9 +141,9 @@ function mountApp(appEl, mode, onLogout) {
       clear(viewHost);
       viewHost.appendChild(views[route.view].el);
       views[route.view].mount(route);
-    } else if (route.view === 'whatsapp' && lastSubKey !== subKey) {
+    } else if ((route.view === 'whatsapp' || route.view === 'phone') && lastSubKey !== subKey) {
       lastSubKey = subKey;
-      views.whatsapp.mount(route);
+      views[route.view].mount(route);
     }
   }
 

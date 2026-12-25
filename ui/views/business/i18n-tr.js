@@ -40,6 +40,7 @@ export const trBiz = {
   'common.rawJson': 'Ham Graph yanıtı',
   'common.preview': 'Canlı önizleme',
   'common.unsaved': 'Kaydedilmemiş değişiklikler var. Kaydetmeden çıkılsın mı?',
+  'common.unsavedBadge': 'Kaydedilmedi',
   'common.confirmTitle': 'Silme onayı',
   'common.confirmDeleteBtn': 'Kalıcı olarak sil',
   'common.apply': 'Uygula',

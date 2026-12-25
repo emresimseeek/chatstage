@@ -40,6 +40,7 @@ export const enBiz = {
   'common.rawJson': 'Raw Graph response',
   'common.preview': 'Live preview',
   'common.unsaved': 'You have unsaved changes. Leave without saving?',
+  'common.unsavedBadge': 'Unsaved',
   'common.confirmTitle': 'Confirm delete',
   'common.confirmDeleteBtn': 'Delete permanently',
   'common.apply': 'Apply',

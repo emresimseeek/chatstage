@@ -231,18 +231,23 @@ async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string
   const business = pathParams.business ?? '';
   const contactId = pathParams.contact ?? '';
   const messageId = asStr(ctx.req.params.message_id);
-  if (!messageId) return err(400, 'missing_message_id', 'message_id is required');
   const conv = getOrCreateConversation(ctx, business, contactId);
-  conv.last_read_by_customer = messageId;
+  conv.unread = 0;
+  if (messageId) conv.last_read_by_customer = messageId;
   saveConversation(ctx, conv);
-  const msg = getIgMessage(ctx, messageId);
-  if (msg && msg.direction === 'out') {
-    msg.status = 'read';
-    saveIgMessage(ctx, msg);
-    ctx.events.emit('chat.status', { channel: 'instagram', id: msg.id, status: 'read' });
+  if (messageId) {
+    const upToMsg = getIgMessage(ctx, messageId);
+    const msgs = listMessagesForChat(ctx, business, contactId, 200);
+    for (const m of msgs) {
+      if (m.direction === 'out' && m.status !== 'read' && (!upToMsg || m.at <= upToMsg.at)) {
+        m.status = 'read';
+        saveIgMessage(ctx, m);
+        ctx.events.emit('chat.status', { channel: 'instagram', id: m.id, status: 'read' });
+      }
+    }
+    await emitSeenWebhook(ctx, business, contactId, messageId);
   }
-  ctx.events.emit('chat.read', { channel: 'instagram', business, contact: contactId, by: 'customer', up_to: messageId });
-  await emitSeenWebhook(ctx, business, contactId, messageId);
+  ctx.events.emit('chat.read', { channel: 'instagram', business, contact: contactId, by: 'customer', up_to: messageId ?? null });
   return { status: 200, body: { ok: true } };
 }
 

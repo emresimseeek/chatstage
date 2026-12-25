@@ -258,6 +258,7 @@ async function handleCustomerRead(ctx: RequestContext, pathParams: Record<string
   const upToId = typeof ctx.req.params.message_id === 'string' ? ctx.req.params.message_id : undefined;
   const target = upToId ? getMessage(ctx, upToId) : null;
   const watermark = target ? target.at : ctx.clock.nowMs();
+  thread.unread = 0;
   thread.read_watermark = Math.max(thread.read_watermark, watermark);
   saveThread(ctx, thread);
   const msgs = listMessagesForThread(ctx, thread.id, MESSENGER_LIMITS.maxListLimit);

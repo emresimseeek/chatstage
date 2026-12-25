@@ -312,22 +312,34 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       state.chats = (await api.listChats(state.channel, state.businessId))?.data || [];
       state.rows = mergeChatsAndContacts(state.chats, state.contacts);
       if (!state.contactId && state.rows.length > 0) state.contactId = state.rows[0].contact.id;
+      const openRow = getRow();
+      const hadOpenUnread = Boolean(openRow && openRow.unread > 0);
+      if (openRow) openRow.unread = 0;
       renderChatList(); renderPhoneHeader(); void refreshSetupIssue();
-      if (state.contactId) await loadMessages(true); else renderStream(false);
+      if (state.contactId) await loadMessages(true, hadOpenUnread); else renderStream(false);
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
   }
 
-  async function loadMessages(scrollBottom) {
+  function markVisibleRead(hadUnread) {
+    const lastOut = [...state.messages].reverse().find((m) => m.direction === 'out');
+    const hasUnreadOut = state.messages.some((m) => m.direction === 'out' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed');
+    if (hadUnread || hasUnreadOut) {
+      api.markRead(state.channel, state.businessId, state.contactId, lastOut?.id || '').catch(() => {});
+    }
+  }
+
+  async function loadMessages(scrollBottom, forceHadUnread = false) {
     if (!state.businessId || !state.contactId) { renderStream(false); return; }
     try {
       const res = await api.listMessages(state.channel, state.businessId, state.contactId, undefined, 30);
       state.messages = sortMessagesAsc(res?.data || []);
       state.nextCursor = res?.next || null;
       const row = getRow();
-      state.unreadCount = row?.unread || 0;
-      renderPhoneHeader(); renderStream(scrollBottom);
-      const lastOut = [...state.messages].reverse().find((m) => m.direction === 'out');
-      if (row?.unread > 0 && lastOut) api.markRead(state.channel, state.businessId, state.contactId, lastOut.id).catch(() => {});
+      const hadUnread = forceHadUnread || Boolean(row && row.unread > 0);
+      if (row) row.unread = 0;
+      state.unreadCount = 0;
+      renderChatList(); renderPhoneHeader(); renderStream(scrollBottom);
+      markVisibleRead(hadUnread);
       if (state.inspectorOpen) await loadInspectorData();
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
   }
