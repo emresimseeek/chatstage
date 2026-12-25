@@ -45,7 +45,14 @@ export class SipMediaWsBridge implements WsUpgradeHandler {
   }
 
   handle(req: IncomingMessage, socket: Duplex, head: Buffer): void {
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    let pathname: string;
+    try {
+      pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    } catch {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const m = ROUTE_RE.exec(pathname);
     if (!m?.[1]) {
       socket.destroy();
@@ -56,7 +63,14 @@ export class SipMediaWsBridge implements WsUpgradeHandler {
       socket.destroy();
       return;
     }
-    const callId = decodeURIComponent(m[1]);
+    let callId: string;
+    try {
+      callId = decodeURIComponent(m[1]);
+    } catch {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const session = this.#sessions.get(callId);
 
     const conn = acceptWebSocketUpgrade(req, socket, head, {

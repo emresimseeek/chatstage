@@ -99,8 +99,9 @@ async function setupInboundMedia(
 ): Promise<{ media: SipMediaSession | null; keyExchange: 'DTLS' | 'SDES'; error?: string }> {
   const keyExchange = extractSdpKeyExchange(ic.ctx, phoneId);
   if (!ic.mediaFactory) return { media: null, keyExchange };
+  let media: SipMediaSession | null = null;
   try {
-    const media = ic.mediaFactory.create({
+    media = ic.mediaFactory.create({
       callId: wacid,
       keyExchange,
       role: 'callee',
@@ -109,6 +110,7 @@ async function setupInboundMedia(
     media.acceptRemote(offerSdp);
     return { media, keyExchange };
   } catch (err) {
+    try { media?.stop(); } catch { /* ignore */ }
     if (err instanceof SipMediaError) return { media: null, keyExchange, error: err.message };
     return { media: null, keyExchange, error: err instanceof Error ? err.message : 'SDP Validation Error' };
   }
@@ -186,6 +188,10 @@ function validateAndAuthInvite(
   });
   if (!digestCheck.ok) {
     rejectWithWarning(send, req, 403, digestCheck.reason ?? 'Invalid digest auth response');
+    return null;
+  }
+  if (ic.dialogs.getByCallId(callId)) {
+    send(buildResponseFor(req, 400, 'Bad Request'));
     return null;
   }
   if (!ic.dialogs.canAccept()) {

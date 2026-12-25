@@ -247,10 +247,15 @@ export class SdesMediaSession implements SipMediaSession {
   sendDtmf(digit: string): void {
     if (this.#stopped || !this.#sendSrtp || !this.#remoteTarget) return;
     const ts = this.#timestamp;
+    // RFC 4733 §2.5.1: 100 ms digit at 8000 Hz = 800 ticks in 20 ms steps, with 3 end packets.
     const frames = [
       { end: false, duration: 160 },
       { end: false, duration: 320 },
-      { end: true, duration: 480 },
+      { end: false, duration: 480 },
+      { end: false, duration: 640 },
+      { end: true, duration: 800 },
+      { end: true, duration: 800 },
+      { end: true, duration: 800 },
     ];
     for (const f of frames) {
       const payload = buildDtmfPayload(digit, f.end, f.duration);
@@ -267,7 +272,7 @@ export class SdesMediaSession implements SipMediaSession {
       this.#packetsOut += 1;
       this.#socket.send(protectedPkt, this.#remoteTarget.port, this.#remoteTarget.address);
     }
-    this.#timestamp = (this.#timestamp + SAMPLES_PER_20MS_48K) >>> 0;
+    this.#timestamp = (this.#timestamp + SAMPLES_PER_20MS_48K * 5) >>> 0;
   }
 
   startSource(kind: MediaAudioSource): void {

@@ -125,6 +125,33 @@ describe('SIP message parser and serializer', () => {
     assert.equal(hostMatchesConfiguredServer('other.example.com', 'sip.example.com'), false);
     assert.equal(hostMatchesConfiguredServer('evil-example.com', 'example.com'), false);
   });
+
+  it('sanitizes CRLF header injection and rejects invalid or conflicting Content-Length', () => {
+    const raw = serializeSipMessage({
+      kind: 'request',
+      method: 'INVITE',
+      uri: 'sip:+1@example.com;transport=tls',
+      headers: [
+        { name: 'From', value: '"alice\r\nX-Injected: yes" <sip:+1@wa.meta.vc>' },
+        { name: 'Call-ID', value: 'cid-inj' },
+        { name: 'CSeq', value: '1 INVITE' },
+      ],
+      body: '',
+    }).toString('utf8');
+    assert.ok(!raw.includes('\r\nX-Injected:'));
+
+    const cases = [
+      'INVITE sip:a@b SIP/2.0\r\nContent-Length: 12abc\r\n\r\n',
+      'INVITE sip:a@b SIP/2.0\r\nContent-Length: 0\r\nContent-Length: 5\r\n\r\n',
+      'INVITE sip:a@b SIP/2.0\r\nX-Bad: a\nb\r\nContent-Length: 0\r\n\r\n',
+    ];
+    for (const bad of cases) {
+      const errors: string[] = [];
+      const push = createSipStreamParser(4096, () => {}, (e) => errors.push(e));
+      push(Buffer.from(bad));
+      assert.equal(errors.length, 1, `expected rejection for: ${JSON.stringify(bad)}`);
+    }
+  });
 });
 
 describe('SIP digest auth', () => {

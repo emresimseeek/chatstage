@@ -279,7 +279,13 @@ export function attachUpgradeHandlers(
   handlers: readonly WsUpgradeHandler[],
 ): void {
   server.on('upgrade', (req, socket, head) => {
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    let pathname: string;
+    try {
+      pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    } catch {
+      rejectUpgrade(socket, 400, 'Bad Request');
+      return;
+    }
     const handler = handlers.find((h) => h.match(pathname));
     if (!handler) {
       rejectUpgrade(socket, 404, 'Not Found');

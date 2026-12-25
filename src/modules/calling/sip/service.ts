@@ -123,8 +123,8 @@ async function handleOutboundResponse(
       : null;
     if (answer && dialog.clientConn?.isOpen()) {
       dialog.digestRetried = true;
-      dialog.localCseq += 1;
       dialog.clientConn.send(buildMidDialogRequest(dialog, 'ACK'));
+      dialog.localCseq += 1;
       dialog.clientConn.send(buildOutboundInvite({
         inviteUri,
         dialog,
@@ -201,7 +201,7 @@ function attachOutboundHandlers(
   conn.onMessage((msg) => {
     if (isClosed()) return;
     if (msg.kind === 'response') {
-      void handleOutboundResponse(ctx, dialogs, dialog, phone, serverCfg, inviteUri, offerSdp, extraUserHeaders, msg);
+      void handleOutboundResponse(ctx, dialogs, dialog, phone, serverCfg, inviteUri, offerSdp, extraUserHeaders, msg).catch(() => {});
     } else if (msg.kind === 'request' && msg.method === 'BYE') {
       conn.send({
         kind: 'response',
@@ -221,7 +221,7 @@ function attachOutboundHandlers(
       conn.close();
       dialogs.delete(dialog.callId);
       const latest = getCall(ctx, dialog.wacid);
-      if (latest) void endSipCall(ctx, latest, 'business_hangup');
+      if (latest) void endSipCall(ctx, latest, 'business_hangup').catch(() => {});
     }
   });
   conn.onClose(() => {
@@ -230,7 +230,7 @@ function attachOutboundHandlers(
       dialogs.delete(dialog.callId);
       dialog.media?.stop();
       const latest = getCall(ctx, dialog.wacid);
-      if (latest && latest.state !== 'ended') void endSipCall(ctx, latest, 'failed');
+      if (latest && latest.state !== 'ended') void endSipCall(ctx, latest, 'failed').catch(() => {});
     }
   });
 }
@@ -439,7 +439,11 @@ export function createSipService(ctx: SimContext, opts: SipServiceOptions = {}):
     const send = (msg: SipMessage): void => { if (!socket.destroyed) socket.write(serializeSipMessage(msg)); };
     const parser = createSipStreamParser(
       maxMessageBytes,
-      (msg) => { if (msg.kind === 'request') void handleInboundSipRequest({ ctx, dialogs, nonces, mediaFactory: opts.mediaFactory }, msg, send); },
+      (msg) => {
+        if (msg.kind === 'request') {
+          void handleInboundSipRequest({ ctx, dialogs, nonces, mediaFactory: opts.mediaFactory }, msg, send).catch(() => {});
+        }
+      },
       () => { socket.destroy(); },
     );
     socket.on('data', (chunk: Buffer) => parser(chunk));

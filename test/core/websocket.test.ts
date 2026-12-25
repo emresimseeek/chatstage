@@ -5,12 +5,14 @@ import { Duplex } from 'node:stream';
 import { describe, it } from 'node:test';
 import {
   acceptWebSocketUpgrade,
+  attachUpgradeHandlers,
   computeAcceptKey,
   encodeWsFrame,
   WS_OP_BINARY,
   WsFrameDecoder,
 } from '../../src/core/websocket.ts';
 import type { AccessController } from '../../src/core/access.ts';
+import { SipMediaWsBridge } from '../../src/modules/calling/sip/media/ws-bridge.ts';
 
 class MemorySocket extends Duplex {
   readonly written: Buffer[] = [];
@@ -107,5 +109,25 @@ describe('RFC 6455 WebSocket helper', () => {
     assert.match(s101.outputText(), /^HTTP\/1\.1 101 Switching Protocols/);
     assert.ok(s101.outputText().includes(`Sec-WebSocket-Accept: ${computeAcceptKey(key)}`));
     c101.close();
+  });
+
+  it('rejects malformed URLs and invalid percent-encoding with 400 instead of throwing', () => {
+    let listener: ((req: IncomingMessage, socket: Duplex, head: Buffer) => void) | undefined;
+    attachUpgradeHandlers(
+      { on: (_ev, fn) => { listener = fn; } },
+      [],
+    );
+    const sBadUrl = new MemorySocket();
+    listener!({ headers: {}, url: 'http://[invalid' } as IncomingMessage, sBadUrl, Buffer.alloc(0));
+    assert.match(sBadUrl.outputText(), /^HTTP\/1\.1 400 Bad Request/);
+
+    const bridge = new SipMediaWsBridge({ access: fakeAccess(true), publicUrl: 'http://127.0.0.1:4700' });
+    const sBadPct = new MemorySocket();
+    bridge.handle(
+      { headers: {}, url: '/_sim/calling/sip/media/%E0%A4%A' } as IncomingMessage,
+      sBadPct,
+      Buffer.alloc(0),
+    );
+    assert.match(sBadPct.outputText(), /^HTTP\/1\.1 400 Bad Request/);
   });
 });

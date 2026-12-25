@@ -293,16 +293,20 @@ export function parseSipHeaders(headerBlock: string): SipMessage | null {
   };
 }
 
+function sanitizeHeaderComponent(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ');
+}
+
 export function serializeSipMessage(msg: SipMessage): Buffer {
   const bodyBuf = Buffer.from(msg.body, 'utf8');
   const startLine = msg.kind === 'request'
-    ? `${msg.method ?? 'INVITE'} ${msg.uri ?? ''} SIP/2.0`
-    : `SIP/2.0 ${msg.status ?? 200} ${msg.reason ?? ''}`.trimEnd();
+    ? `${sanitizeHeaderComponent(msg.method ?? 'INVITE')} ${sanitizeHeaderComponent(msg.uri ?? '')} SIP/2.0`
+    : `SIP/2.0 ${msg.status ?? 200} ${sanitizeHeaderComponent(msg.reason ?? '')}`.trimEnd();
 
   const lines: string[] = [startLine];
   for (const h of msg.headers) {
     if (h.name.toLowerCase() === 'content-length') continue;
-    lines.push(`${h.name}: ${h.value}`);
+    lines.push(`${sanitizeHeaderComponent(h.name)}: ${sanitizeHeaderComponent(h.value)}`);
   }
   lines.push(`Content-Length: ${bodyBuf.length}`);
   const head = Buffer.from(`${lines.join('\r\n')}\r\n\r\n`, 'utf8');
@@ -352,15 +356,30 @@ export function createSipStreamParser(
         return;
       }
       const headerText = buf.subarray(0, headerEnd).toString('utf8');
+      if (/(?<!\r)\n|\r(?!\n)/.test(headerText)) {
+        failed = true;
+        onError('Malformed SIP line ending in headers');
+        return;
+      }
       const msg = parseSipHeaders(headerText);
       if (!msg) {
         failed = true;
         onError('Malformed SIP start line or headers');
         return;
       }
-      const lenRaw = getHeader(msg, 'Content-Length');
-      const bodyLen = lenRaw === undefined ? 0 : Number.parseInt(lenRaw.trim(), 10);
-      if (!Number.isInteger(bodyLen) || bodyLen < 0) {
+      const lenHeaders = getHeaders(msg, 'Content-Length').map((v) => v.trim());
+      if (lenHeaders.length > 0 && lenHeaders.some((v) => !/^\d+$/.test(v))) {
+        failed = true;
+        onError('Invalid Content-Length header');
+        return;
+      }
+      if (lenHeaders.length > 1 && new Set(lenHeaders).size > 1) {
+        failed = true;
+        onError('Conflicting Content-Length headers');
+        return;
+      }
+      const bodyLen = lenHeaders.length === 0 ? 0 : Number.parseInt(lenHeaders[0]!, 10);
+      if (!Number.isSafeInteger(bodyLen) || bodyLen < 0) {
         failed = true;
         onError('Invalid Content-Length header');
         return;
