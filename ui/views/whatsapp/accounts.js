@@ -1,11 +1,18 @@
-// WhatsApp Manager Accounts page: new WABA, states, currency/timezone, subscribed apps, assigned users, figures.
+// WhatsApp Manager Accounts page: readable labels, searchable timezones, no empty error strips.
 import { api } from '../../lib/api.js';
 import { clear, el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
-import { copyableId, foldableJson, graphErrorBox, statusPill } from '../../components/controls.js';
+import { copyableId, foldableJson, graphErrorBox } from '../../components/controls.js';
 import { showToast } from '../../components/modals.js';
-import { buildSelect, CURRENCIES, HEALTH_STATES, healthLabel, kvRow, TIMEZONE_IDS, waCtrl } from './helpers.js';
+import { buildSelect, CURRENCIES, HEALTH_STATES, healthLabel, kvRow, waCtrl } from './helpers.js';
+import { waLabel, waStatusTone } from './labels.js';
+import { createTimezonePicker } from './pickers.js';
+
+function stateBadge(val, label) {
+  const tone = waStatusTone(val);
+  return el('span', { class: tone ? `pill ${tone}` : 'status-quiet' }, label || waLabel(val));
+}
 
 export function renderAccountsView({ wabas, businessId, apps, selectedId, onSelect, onReload }) {
   const root = el('div', { class: 'wa-split' });
@@ -27,47 +34,43 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
 
   const drawList = () => {
     clear(listScroll);
-    if (wabas.length === 0) {
-      listScroll.appendChild(el('div', { class: 'empty-state' }, t('wa.noAccount')));
-      return;
-    }
+    if (wabas.length === 0) { listScroll.appendChild(el('div', { class: 'empty-state' }, t('wa.noAccount'))); return; }
     for (const w of wabas) {
+      const hs = w.fields?.health_state && w.fields.health_state !== 'ok';
       listScroll.appendChild(el('button', {
-        type: 'button',
-        class: `wa-list-item${!adding && w.id === curId ? ' active' : ''}`,
+        type: 'button', class: `wa-list-item${!adding && w.id === curId ? ' active' : ''}`,
         onClick: () => { adding = false; curId = w.id; onSelect(w.id); drawList(); drawDetail(); },
       },
         el('div', { class: 'wa-list-text' },
           el('span', { class: 'wa-list-name' }, w.fields?.name || w.id),
-          el('span', { class: 'wa-list-sub' }, `${w.fields?.currency || 'USD'} · ${w.id}`),
+          el('span', { class: 'wa-list-sub' }, `${waLabel(w.fields?.currency || 'USD')} · ${w.id}`),
         ),
-        statusPill(w.fields?.health_state && w.fields.health_state !== 'ok' ? 'LIMITED' : 'ACTIVE', undefined, { hideWhenOk: true }),
+        hs ? el('span', { class: 'pill warn' }, healthLabel(w.fields.health_state)) : null,
       ));
     }
   };
 
   const drawAdd = () => {
     const nameIn = el('input', { type: 'text', class: 'input', placeholder: 'Example Store WABA' });
-    const curSel = buildSelect(CURRENCIES, 'USD');
-    const tzSel = buildSelect(TIMEZONE_IDS, '0');
-    const errHost = el('div', {});
+    const curSel = buildSelect(CURRENCIES, 'USD', null, (c) => `${waLabel(c)} (${c})`);
+    let tzVal = '0';
+    const tzPicker = createTimezonePicker({ value: tzVal, onSelect: (v) => { tzVal = v; } });
+    const errHost = el('div', { class: 'wa-err-slot', hidden: true });
     detailPane.appendChild(el('div', { class: 'wa-detail-inner' },
       el('div', { class: 'wa-page-head' }, el('h3', { class: 'wa-page-title' }, t('wa.acc.new'))),
       errHost,
       el('label', { class: 'field-label' }, t('wa.acc.name'), nameIn),
       el('div', { class: 'wa-grid-2' },
         el('label', { class: 'field-label' }, t('wa.acc.currency'), curSel),
-        el('label', { class: 'field-label' }, t('wa.acc.timezone'), tzSel),
+        el('label', { class: 'field-label' }, t('wa.acc.timezone'), tzPicker),
       ),
       el('div', { class: 'wa-inline' },
         el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: async () => {
-          clear(errHost);
+          clear(errHost); errHost.hidden = true;
           try {
-            const w = await waCtrl.createAccount({ name: nameIn.value.trim(), currency: curSel.value, timezone_id: tzSel.value, business_id: businessId });
-            adding = false; curId = w.id;
-            showToast(t('wa.saved'), 'ok');
-            await onReload(w.id);
-          } catch (err) { errHost.appendChild(graphErrorBox(err)); }
+            const w = await waCtrl.createAccount({ name: nameIn.value.trim(), currency: curSel.value, timezone_id: tzVal, business_id: businessId });
+            adding = false; curId = w.id; showToast(t('wa.saved'), 'ok'); await onReload(w.id);
+          } catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
         } }, t('chat.create')),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { adding = false; drawDetail(); } }, t('chat.cancel')),
       ),
@@ -80,16 +83,19 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
     const waba = wabas.find((w) => w.id === curId) || wabas[0];
     if (!waba) { detailPane.appendChild(el('div', { class: 'empty-state' }, t('wa.noAccount'))); return; }
     const f = waba.fields || {};
-    const errHost = el('div', {});
+    const errHost = el('div', { class: 'wa-err-slot', hidden: true });
     const nameIn = el('input', { type: 'text', class: 'input', value: f.name || '' });
-    const curSel = buildSelect(CURRENCIES, f.currency || 'USD');
-    const tzSel = buildSelect(TIMEZONE_IDS, String(f.timezone_id ?? '0'));
+    const curSel = buildSelect(CURRENCIES, f.currency || 'USD', null, (c) => `${waLabel(c)} (${c})`);
+    let tzVal = String(f.timezone_id ?? '0');
+    const tzPicker = createTimezonePicker({ value: tzVal, onSelect: (v) => { tzVal = v; } });
     const healthSel = buildSelect(HEALTH_STATES, f.health_state || 'ok', null, healthLabel);
-    const reviewSel = buildSelect(['APPROVED', 'PENDING', 'REJECTED'], f.account_review_status || 'APPROVED');
+    const reviewSel = buildSelect(['APPROVED', 'PENDING', 'REJECTED'], f.account_review_status || 'APPROVED', null, waLabel);
 
     const subAppsHost = el('div', { class: 'wa-note-list' });
     const usersHost = el('div', { class: 'wa-note-list' });
     const kpiHost = el('div', { class: 'wa-kpi-row' });
+
+    const showErr = (err) => { clear(errHost); errHost.hidden = !err; if (err) errHost.appendChild(graphErrorBox(err)); };
 
     const loadExtras = async () => {
       const end = Math.floor(Date.now() / 1000);
@@ -112,7 +118,7 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
           copyableId(info.id, info.name || info.id),
           el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
             try { await graph.del(`/${waba.id}/subscribed_apps`); showToast(t('wa.saved'), 'ok'); await loadExtras(); }
-            catch (err) { clear(errHost); errHost.appendChild(graphErrorBox(err)); }
+            catch (err) { showErr(err); }
           } }, t('wa.acc.unsubscribe')),
         ));
       }
@@ -146,7 +152,7 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
     detailPane.appendChild(el('div', { class: 'wa-detail-inner' },
       el('div', { class: 'wa-page-head' },
         el('div', { class: 'wa-page-title-wrap' }, el('h3', { class: 'wa-page-title' }, f.name || waba.id), copyableId(waba.id)),
-        statusPill(f.health_state && f.health_state !== 'ok' ? 'LIMITED' : 'ACTIVE'),
+        stateBadge(f.health_state && f.health_state !== 'ok' ? 'LIMITED' : 'APPROVED', f.health_state && f.health_state !== 'ok' ? healthLabel(f.health_state) : waLabel('APPROVED')),
       ),
       errHost,
       el('div', { class: 'wa-section' },
@@ -157,30 +163,29 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
         el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.acc.states'))),
         el('div', { class: 'wa-kv-grid' },
           kvRow(t('wa.acc.namespace'), el('span', { class: 'mono' }, f.message_template_namespace || '—')),
-          kvRow(t('biz.waba.verification'), statusPill(f.business_verification_status || 'verified')),
+          kvRow(t('biz.waba.verification'), stateBadge(String(f.business_verification_status || 'verified').toUpperCase())),
         ),
         el('div', { class: 'wa-grid-2' },
           el('label', { class: 'field-label' }, t('wa.acc.name'), nameIn),
           el('label', { class: 'field-label' }, t('wa.acc.currency'), curSel),
-          el('label', { class: 'field-label' }, t('wa.acc.timezone'), tzSel),
+          el('label', { class: 'field-label' }, t('wa.acc.timezone'), tzPicker),
           el('label', { class: 'field-label' }, t('biz.phone.health'), healthSel),
           el('label', { class: 'field-label' }, t('biz.waba.reviewStatus'), reviewSel),
         ),
         el('div', {}, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: async () => {
-          clear(errHost);
+          showErr(null);
           try {
-            await waCtrl.updateAccountMeta(waba.id, { name: nameIn.value.trim(), currency: curSel.value, timezone_id: tzSel.value });
+            await waCtrl.updateAccountMeta(waba.id, { name: nameIn.value.trim(), currency: curSel.value, timezone_id: tzVal });
             await api.setWabaState(waba.id, { health_state: healthSel.value, account_review_status: reviewSel.value });
-            showToast(t('wa.saved'), 'ok');
-            await onReload(waba.id);
-          } catch (err) { errHost.appendChild(graphErrorBox(err)); }
+            showToast(t('wa.saved'), 'ok'); await onReload(waba.id);
+          } catch (err) { showErr(err); }
         } }, t('chat.save'))),
       ),
       el('div', { class: 'wa-section' },
         el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.acc.subApps')),
           apps.length > 0 ? el('div', { class: 'wa-inline' }, appSel, el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => {
             try { await graph.post(`/${waba.id}/subscribed_apps`, {}); showToast(t('wa.saved'), 'ok'); await loadExtras(); }
-            catch (err) { clear(errHost); errHost.appendChild(graphErrorBox(err)); }
+            catch (err) { showErr(err); }
           } }, t('wa.acc.subscribe'))) : null,
         ),
         subAppsHost,

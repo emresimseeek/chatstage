@@ -71,7 +71,7 @@ export function createWhatsappView() {
     header.append(
       el('div', { class: 'wa-header-left' }, el('h2', { class: 'pane-title' }, t('wa.title')), tabs),
       el('div', { class: 'wa-header-right' },
-        wabaSel,
+        ...(wabaSel ? [wabaSel] : []),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void loadData() }, t('chat.refresh')),
       ),
     );

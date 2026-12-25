@@ -1,54 +1,47 @@
-// Template library browser, send-to-customer screen, and review/state/figures screen.
+// Template library browser, send-to-customer page, and review/state/figures page.
 import { api } from '../../lib/api.js';
 import { clear, el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
-import { copyableId, foldableJson, graphErrorBox, statusPill } from '../../components/controls.js';
+import { copyableId, foldableJson, graphErrorBox } from '../../components/controls.js';
 import { showToast } from '../../components/modals.js';
-import {
-  buildSelect,
-  extractTemplateVars,
-  kvRow,
-  QUALITY_LEVELS,
-  REJECTION_REASONS,
-  waCtrl,
-} from './helpers.js';
+import { buildSelect, extractTemplateVars, kvRow, QUALITY_LEVELS, REJECTION_REASONS, waCtrl } from './helpers.js';
+import { waLabel, waLanguageLabel, waQualityLabel, waStatusTone } from './labels.js';
 import { createEmptyState } from './template-editor-payload.js';
 import { renderTemplatePreview } from './template-preview.js';
+
+function statusTag(status) {
+  const tone = waStatusTone(status);
+  return el('span', { class: tone ? `pill ${tone}` : 'status-quiet' }, waLabel(status));
+}
 
 export function renderTemplateLibrary({ onBack, onUse }) {
   const root = el('div', { class: 'wa-scroll' });
   const page = el('div', { class: 'wa-page' });
   const listHost = el('div', { class: 'wa-grid-2' });
-  const errHost = el('div', {});
+  const errHost = el('div', { class: 'wa-err-slot', hidden: true });
   let items = [];
   let q = '';
-
   const searchIn = el('input', {
-    type: 'search', class: 'input', placeholder: t('wa.tpl.libSearch'),
+    type: 'search', class: 'input', placeholder: t('wa.tpl.libSearch'), style: { maxWidth: '280px' },
     onInput: () => { q = searchIn.value.trim().toLowerCase(); draw(); },
   });
 
-  function draw() {
+  const draw = () => {
     clear(listHost);
     const filtered = items.filter((it) => !q || `${it.name} ${it.body} ${it.topic}`.toLowerCase().includes(q));
-    if (filtered.length === 0) {
-      listHost.appendChild(el('div', { class: 'empty-state' }, t('wa.tpl.libEmpty')));
-      return;
-    }
+    if (filtered.length === 0) { listHost.appendChild(el('div', { class: 'empty-state' }, t('wa.tpl.libEmpty'))); return; }
     for (const it of filtered) {
       listHost.appendChild(el('div', { class: 'wa-btn-card' },
         el('div', { class: 'wa-btn-card-head' },
           el('strong', {}, it.name),
-          el('span', { class: 'chip mono' }, `${it.category} · ${it.language}`),
+          el('span', { class: 'status-quiet' }, `${waLabel(it.category)} · ${waLanguageLabel(it.language)}`),
         ),
         el('div', { style: { fontSize: '13px', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' } }, it.body || ''),
         el('div', { class: 'wa-btn-card-head' },
-          el('span', { class: 'muted', style: { fontSize: '11.5px' } }, `${it.topic} · ${it.usecase}`),
+          el('span', { class: 'muted', style: { fontSize: '11.5px' } }, it.topic.replace(/_/g, ' ').toLowerCase()),
           el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => onUse({
-            name: it.name,
-            category: it.category,
-            language: it.language,
+            name: it.name, category: it.category, language: it.language,
             components: [
               { type: 'BODY', text: it.body },
               ...(Array.isArray(it.buttons) && it.buttons.length > 0 ? [{ type: 'BUTTONS', buttons: it.buttons }] : []),
@@ -57,7 +50,7 @@ export function renderTemplateLibrary({ onBack, onUse }) {
         ),
       ));
     }
-  }
+  };
 
   page.append(
     el('div', { class: 'wa-page-head' },
@@ -71,14 +64,9 @@ export function renderTemplateLibrary({ onBack, onUse }) {
     listHost,
   );
   root.appendChild(page);
-
   void graph.get('/message_template_library').then((res) => {
-    items = Array.isArray(res?.data) ? res.data : [];
-    draw();
-  }).catch((err) => {
-    clear(errHost);
-    errHost.appendChild(graphErrorBox(err));
-  });
+    items = Array.isArray(res?.data) ? res.data : []; draw();
+  }).catch((err) => { clear(errHost); errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); });
   return root;
 }
 
@@ -96,63 +84,35 @@ export function renderSendTemplatePage({ template, phones, contacts, onBack }) {
   let headerMediaRef = '';
   const bodyValues = { ...state.bodyExamples };
   const headerValues = { ...state.headerExamples };
-  const errHost = el('div', {});
+  const errHost = el('div', { class: 'wa-err-slot', hidden: true });
 
   const buildSendPayload = () => {
     const components = [];
     if (headerVars.length > 0) {
-      components.push({
-        type: 'header',
-        parameters: headerVars.map((v) => ({
-          type: 'text',
-          ...(state.paramFormat === 'NAMED' ? { parameter_name: v } : {}),
-          text: headerValues[v] || '',
-        })),
-      });
+      components.push({ type: 'header', parameters: headerVars.map((v) => ({ type: 'text', ...(state.paramFormat === 'NAMED' ? { parameter_name: v } : {}), text: headerValues[v] || '' })) });
     } else if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(state.headerFormat) && headerMediaRef.trim()) {
       const kind = state.headerFormat.toLowerCase();
       const ref = headerMediaRef.trim();
-      components.push({
-        type: 'header',
-        parameters: [{ type: kind, [kind]: /^https?:\/\//i.test(ref) ? { link: ref } : { id: ref } }],
-      });
+      components.push({ type: 'header', parameters: [{ type: kind, [kind]: /^https?:\/\//i.test(ref) ? { link: ref } : { id: ref } }] });
     }
     if (bodyVars.length > 0) {
-      components.push({
-        type: 'body',
-        parameters: bodyVars.map((v) => ({
-          type: 'text',
-          ...(state.paramFormat === 'NAMED' ? { parameter_name: v } : {}),
-          text: bodyValues[v] || '',
-        })),
-      });
+      components.push({ type: 'body', parameters: bodyVars.map((v) => ({ type: 'text', ...(state.paramFormat === 'NAMED' ? { parameter_name: v } : {}), text: bodyValues[v] || '' })) });
     }
-    return {
-      messaging_product: 'whatsapp',
-      to: selectedTo,
-      type: 'template',
-      template: { name: template.name, language: { code: template.language }, components },
-    };
+    return { messaging_product: 'whatsapp', to: selectedTo, type: 'template', template: { name: template.name, language: { code: template.language }, components } };
   };
 
   const refreshPreview = () => {
     clear(previewPane);
-    const pState = { ...state, bodyExamples: bodyValues, headerExamples: headerValues };
-    previewPane.appendChild(renderTemplatePreview(pState, buildSendPayload()));
+    previewPane.appendChild(renderTemplatePreview({ ...state, bodyExamples: bodyValues, headerExamples: headerValues }, buildSendPayload()));
   };
-
   const doSend = async () => {
-    clear(errHost);
-    try {
-      await graph.post(`/${selectedPhone}/messages`, buildSendPayload());
-      showToast(t('wa.tpl.sentOk'), 'ok', 3500);
-    } catch (err) {
-      errHost.appendChild(graphErrorBox(err));
-    }
+    clear(errHost); errHost.hidden = true;
+    try { await graph.post(`/${selectedPhone}/messages`, buildSendPayload()); showToast(t('wa.tpl.sentOk'), 'ok', 3500); }
+    catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
   };
 
   const phoneSel = el('select', { class: 'select', onChange: (ev) => { selectedPhone = ev.target.value; refreshPreview(); } },
-    phones.map((p) => el('option', { value: p.id, selected: p.id === selectedPhone }, `${p.fields?.display_phone_number || p.id} (${p.fields?.verified_name || ''})`)),
+    phones.map((p) => el('option', { value: p.id, selected: p.id === selectedPhone }, `${p.fields?.display_phone_number || p.id} — ${p.fields?.verified_name || ''}`)),
   );
   const toIn = el('input', { type: 'text', class: 'input mono', value: selectedTo, onInput: (ev) => { selectedTo = ev.target.value.trim(); refreshPreview(); } });
   const contactPick = contacts.length > 0
@@ -160,7 +120,7 @@ export function renderSendTemplatePage({ template, phones, contacts, onBack }) {
       contacts.map((c) => el('option', { value: c.wa_id || c.id }, `${c.name} (${c.handle || c.id})`)),
     ) : null;
 
-  formPane.append(
+  formPane.append(...[
     el('div', { class: 'wa-page-head' },
       el('div', { class: 'wa-page-title-wrap' },
         el('button', { type: 'button', class: 'btn btn-sm', onClick: onBack }, t('wa.back')),
@@ -178,17 +138,13 @@ export function renderSendTemplatePage({ template, phones, contacts, onBack }) {
     ) : null,
     headerVars.length > 0 ? el('div', { class: 'wa-section' },
       el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.header'))),
-      el('div', { class: 'wa-grid-2' }, headerVars.map((v) => el('label', { class: 'field-label' }, `{{${v}}}`,
-        el('input', { type: 'text', class: 'input', value: headerValues[v] || '', onInput: (ev) => { headerValues[v] = ev.target.value; refreshPreview(); } }),
-      ))),
+      el('div', { class: 'wa-grid-2' }, headerVars.map((v) => el('label', { class: 'field-label' }, `{{${v}}}`, el('input', { type: 'text', class: 'input', value: headerValues[v] || '', onInput: (ev) => { headerValues[v] = ev.target.value; refreshPreview(); } })))),
     ) : null,
     bodyVars.length > 0 ? el('div', { class: 'wa-section' },
       el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.sendParams'))),
-      el('div', { class: 'wa-grid-2' }, bodyVars.map((v) => el('label', { class: 'field-label' }, `{{${v}}}`,
-        el('input', { type: 'text', class: 'input', value: bodyValues[v] || '', onInput: (ev) => { bodyValues[v] = ev.target.value; refreshPreview(); } }),
-      ))),
+      el('div', { class: 'wa-grid-2' }, bodyVars.map((v) => el('label', { class: 'field-label' }, `{{${v}}}`, el('input', { type: 'text', class: 'input', value: bodyValues[v] || '', onInput: (ev) => { bodyValues[v] = ev.target.value; refreshPreview(); } })))),
     ) : null,
-  );
+  ].filter(Boolean));
   refreshPreview();
   return root;
 }
@@ -199,57 +155,69 @@ export function renderTemplateReviewPage({ template, stats, onBack, onChanged })
   const previewPane = el('div', { class: 'wa-editor-preview-pane' });
   root.append(formPane, previewPane);
 
-  const errHost = el('div', {});
-  const reasonSel = buildSelect(REJECTION_REASONS, template.rejected_reason && template.rejected_reason !== 'NONE' ? template.rejected_reason : 'INVALID_FORMAT');
-  const qualSel = buildSelect(QUALITY_LEVELS, template.quality_score?.score || 'UNKNOWN');
-  const catSel = buildSelect(['UTILITY', 'MARKETING', 'AUTHENTICATION'], template.category || 'UTILITY');
+  const errHost = el('div', { class: 'wa-err-slot', hidden: true });
+  const rejectRow = el('div', { class: 'wa-inline', hidden: true });
+  const reasonSel = buildSelect(REJECTION_REASONS, template.rejected_reason && template.rejected_reason !== 'NONE' ? template.rejected_reason : 'INVALID_FORMAT', null, (r) => `${waLabel(r)} (${r})`);
+  const qualSel = buildSelect(QUALITY_LEVELS, template.quality_score?.score || 'UNKNOWN', null, waQualityLabel);
+  const catSel = buildSelect(['UTILITY', 'MARKETING', 'AUTHENTICATION'], template.category || 'UTILITY', null, waLabel);
   const impChk = el('input', { type: 'checkbox' });
-  const delayIn = el('input', { type: 'number', min: 1, max: 60, class: 'input tabular', value: '3', style: { width: '76px' } });
+  const delayIn = el('input', { type: 'number', min: 1, max: 60, class: 'input tabular wa-sec-input', value: '3' });
 
   const run = async (fn) => {
-    clear(errHost);
+    clear(errHost); errHost.hidden = true;
     try { await fn(); showToast(t('wa.saved'), 'ok'); await onChanged(); }
-    catch (err) { errHost.appendChild(graphErrorBox(err)); }
+    catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
   };
-
   qualSel.addEventListener('change', () => void run(() => api.updateTemplateQuality(template.id, qualSel.value)));
+
+  rejectRow.append(
+    el('span', { class: 'muted', style: { fontSize: '12px' } }, t('wa.tpl.reason')),
+    reasonSel,
+    el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'REJECTED', reasonSel.value)) }, t('wa.tpl.confirmReject')),
+    el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { rejectRow.hidden = true; } }, t('chat.cancel')),
+  );
 
   const st = stats || { sent: 0, delivered: 0, read: 0, clicked: 0 };
   formPane.append(
     el('div', { class: 'wa-page-head' },
       el('div', { class: 'wa-page-title-wrap' },
         el('button', { type: 'button', class: 'btn btn-sm', onClick: onBack }, t('wa.back')),
-        el('h3', { class: 'wa-page-title' }, `${template.name} (${template.language})`),
+        el('h3', { class: 'wa-page-title' }, `${template.name} (${waLanguageLabel(template.language)})`),
         copyableId(template.id),
       ),
-      statusPill(template.status),
+      statusTag(template.status),
     ),
     errHost,
     el('div', { class: 'wa-section' },
       el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.figures'))),
       el('div', { class: 'wa-kpi-row' },
-        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, 'Sent'), el('span', { class: 'wa-kpi-val' }, String(st.sent))),
-        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, 'Delivered'), el('span', { class: 'wa-kpi-val' }, String(st.delivered))),
-        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, 'Read'), el('span', { class: 'wa-kpi-val' }, String(st.read))),
-        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, 'Clicked'), el('span', { class: 'wa-kpi-val' }, String(st.clicked))),
+        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, t('wa.tpl.col.sent')), el('span', { class: 'wa-kpi-val' }, String(st.sent))),
+        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, t('wa.tpl.col.delivered')), el('span', { class: 'wa-kpi-val' }, String(st.delivered))),
+        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, t('wa.tpl.col.read')), el('span', { class: 'wa-kpi-val' }, String(st.read))),
+        el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, t('wa.tpl.col.clicked')), el('span', { class: 'wa-kpi-val' }, String(st.clicked))),
       ),
     ),
     el('div', { class: 'wa-section' },
       el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.reviewTitle'))),
       el('div', { class: 'wa-kv-grid' },
-        kvRow(t('wa.tpl.status'), statusPill(template.status)),
+        kvRow(t('wa.tpl.status'), statusTag(template.status)),
         kvRow(t('wa.tpl.quality'), qualSel),
+        template.rejected_reason && template.rejected_reason !== 'NONE'
+          ? kvRow(t('wa.tpl.reason'), el('span', { class: 'pill danger' }, waLabel(template.rejected_reason)))
+          : null,
       ),
       el('div', { class: 'wa-inline' },
         el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'APPROVED', 'NONE')) }, t('wa.tpl.approve')),
-        reasonSel,
-        el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'REJECTED', reasonSel.value)) }, t('wa.tpl.reject')),
+        el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => { rejectRow.hidden = false; } }, t('wa.tpl.reject')),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'PAUSED', 'NONE')) }, t('wa.tpl.pause')),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'DISABLED', 'NONE')) }, t('wa.tpl.disable')),
       ),
-      el('div', { class: 'wa-inline' },
+      rejectRow,
+      el('div', { class: 'wa-auto-sentence' },
+        el('span', {}, t('wa.tpl.autoSentence')),
         delayIn,
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.scheduleReview(template.id, Number(delayIn.value) * 1000)) }, t('wa.tpl.scheduleAuto', { s: delayIn.value })),
+        el('span', {}, t('wa.tpl.seconds')),
+        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.scheduleReview(template.id, Number(delayIn.value) * 1000)) }, t('wa.tpl.scheduleBtn')),
       ),
     ),
     el('div', { class: 'wa-section' },
@@ -267,7 +235,6 @@ export function renderTemplateReviewPage({ template, stats, onBack, onChanged })
     ),
     foldableJson(t('wa.rawJson'), template, false),
   );
-
   previewPane.appendChild(renderTemplatePreview(createEmptyState(template), template));
   return root;
 }

@@ -1,29 +1,42 @@
-// Templates list page: search, filters (status, category, language, quality), one row per name with languages & stats.
+// Templates list page: status & quality columns, last changed, separate stat columns, row menu.
 import { clear, el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
-import { graphErrorBox, statusPill, toggleSwitch } from '../../components/controls.js';
+import { graphErrorBox, toggleSwitch } from '../../components/controls.js';
 import { showToast } from '../../components/modals.js';
 import { openConfirmModal, waCtrl } from './helpers.js';
+import {
+  formatShortDate,
+  waLabel,
+  waLanguageLabel,
+  waQualityLabel,
+  waQualityTone,
+  waStatusTone,
+} from './labels.js';
+import { openRowMenu } from './pickers.js';
+
+function statusBadge(value) {
+  const tone = waStatusTone(value);
+  const label = waLabel(value);
+  if (!tone) return el('span', { class: 'status-quiet' }, label);
+  return el('span', { class: `pill ${tone}` }, label);
+}
+
+function qualityBadge(score) {
+  const tone = waQualityTone(score);
+  const label = waQualityLabel(score);
+  if (!tone) return el('span', { class: 'status-quiet' }, label);
+  return el('span', { class: `pill ${tone}` }, label);
+}
 
 export function renderTemplatesList({
-  wabaId,
-  templates,
-  statsMap,
-  autoApprove,
-  onToggleAuto,
-  onNew,
-  onLibrary,
-  onEdit,
-  onAddLang,
-  onSend,
-  onReview,
-  onReload,
+  wabaId, templates, statsMap, autoApprove, onToggleAuto,
+  onNew, onLibrary, onEdit, onAddLang, onSend, onReview, onReload,
 }) {
-  const root = el('div', { style: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 } });
+  const root = el('div', { class: 'wa-list-view' });
   const filterBar = el('div', { class: 'wa-filter-bar' });
+  const errHost = el('div', { class: 'wa-err-slot', hidden: true });
   const tableWrap = el('div', { class: 'wa-table-wrap' });
-  const errHost = el('div', { style: { padding: '0 16px' } });
   root.append(filterBar, errHost, tableWrap);
 
   let q = '';
@@ -37,10 +50,10 @@ export function renderTemplatesList({
   const cats = ['UTILITY', 'MARKETING', 'AUTHENTICATION'];
   const quals = ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'];
 
-  const makeFilterSel = (allLabel, opts, onSet) => {
+  const makeFilterSel = (allLabel, opts, labelFn, onSet) => {
     const sel = el('select', { class: 'select', onChange: () => { onSet(sel.value); draw(); } },
       el('option', { value: '' }, allLabel),
-      ...opts.map((o) => el('option', { value: o }, o)),
+      ...opts.map((o) => el('option', { value: o }, labelFn ? labelFn(o) : o)),
     );
     return sel;
   };
@@ -52,12 +65,12 @@ export function renderTemplatesList({
 
   filterBar.append(
     searchIn,
-    makeFilterSel(t('wa.tpl.allStatuses'), statuses, (v) => { statusFilter = v; }),
-    makeFilterSel(t('wa.tpl.allCategories'), cats, (v) => { catFilter = v; }),
-    makeFilterSel(t('wa.tpl.allLangs'), allLangs, (v) => { langFilter = v; }),
-    makeFilterSel(t('wa.tpl.allQualities'), quals, (v) => { qualFilter = v; }),
+    makeFilterSel(t('wa.tpl.allStatuses'), statuses, waLabel, (v) => { statusFilter = v; }),
+    makeFilterSel(t('wa.tpl.allCategories'), cats, waLabel, (v) => { catFilter = v; }),
+    makeFilterSel(t('wa.tpl.allLangs'), allLangs, (c) => `${waLanguageLabel(c)} (${c})`, (v) => { langFilter = v; }),
+    makeFilterSel(t('wa.tpl.allQualities'), quals, waQualityLabel, (v) => { qualFilter = v; }),
     el('div', { class: 'wa-filter-spacer' }),
-    el('label', { class: 'check-row', style: { fontSize: '12px', color: 'var(--text-secondary)' } },
+    el('label', { class: 'check-row wa-auto-toggle' },
       toggleSwitch(Boolean(autoApprove), onToggleAuto, t('wa.tpl.autoApprove')),
       el('span', {}, t('wa.tpl.autoApprove')),
     ),
@@ -67,6 +80,7 @@ export function renderTemplatesList({
 
   function showErr(err) {
     clear(errHost);
+    errHost.hidden = !err;
     if (err) errHost.appendChild(graphErrorBox(err));
   }
 
@@ -91,6 +105,28 @@ export function renderTemplatesList({
     return [...byName.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }
 
+  function renderStatusCell(list) {
+    const uniq = [...new Set(list.map((x) => x.status))];
+    if (uniq.length === 1) return statusBadge(uniq[0]);
+    return el('div', { class: 'wa-cell-stack' }, list.map((tpl) =>
+      el('div', { class: 'wa-cell-line' },
+        el('span', { class: 'muted mono', style: { fontSize: '11px' } }, tpl.language),
+        statusBadge(tpl.status),
+      ),
+    ));
+  }
+
+  function renderQualityCell(list) {
+    const uniq = [...new Set(list.map((x) => x.quality_score?.score || 'UNKNOWN'))];
+    if (uniq.length === 1) return qualityBadge(uniq[0]);
+    return el('div', { class: 'wa-cell-stack' }, list.map((tpl) =>
+      el('div', { class: 'wa-cell-line' },
+        el('span', { class: 'muted mono', style: { fontSize: '11px' } }, tpl.language),
+        qualityBadge(tpl.quality_score?.score || 'UNKNOWN'),
+      ),
+    ));
+  }
+
   function draw() {
     clear(tableWrap);
     const groups = groupByName();
@@ -101,68 +137,77 @@ export function renderTemplatesList({
     const tbody = el('tbody', {});
     for (const [name, list] of groups) {
       const primary = list[0];
-      let sent = 0; let delivered = 0; let read = 0; let clicked = 0;
+      let sent = 0; let delivered = 0; let read = 0; let clicked = 0; let lastTs = 0;
       for (const item of list) {
         const st = statsMap.get(item.id);
         if (st) { sent += st.sent; delivered += st.delivered; read += st.read; clicked += st.clicked; }
+        const ts = Number(item.last_updated_time || 0);
+        if (ts > lastTs) lastTs = ts;
       }
-      const langChips = list.map((tpl) => {
-        const cls = tpl.status === 'REJECTED' || tpl.status === 'DISABLED'
-          ? 'wa-lang-chip danger'
-          : tpl.status === 'PENDING' || tpl.status === 'PAUSED'
-            ? 'wa-lang-chip warn'
-            : 'wa-lang-chip';
-        return el('button', {
-          type: 'button', class: cls, title: `${tpl.language}: ${tpl.status}`,
-          onClick: (ev) => { ev.stopPropagation(); onReview(tpl); },
-        }, tpl.language, tpl.status !== 'APPROVED' ? ` · ${tpl.status}` : '');
-      });
+
+      const langChips = list.map((tpl) => el('button', {
+        type: 'button',
+        class: `wa-lang-chip${waStatusTone(tpl.status) ? ` ${waStatusTone(tpl.status)}` : ''}`,
+        title: `${waLanguageLabel(tpl.language)} (${tpl.language}): ${waLabel(tpl.status)}`,
+        onClick: (ev) => { ev.stopPropagation(); onReview(tpl); },
+      }, tpl.language));
+
+      const moreBtn = el('button', {
+        type: 'button', class: 'btn btn-sm wa-more-btn', 'aria-label': t('wa.tpl.moreActions'),
+        title: t('wa.tpl.moreActions'),
+        onClick: (ev) => {
+          ev.stopPropagation();
+          openRowMenu(moreBtn, [
+            { label: t('ads.edit'), onClick: () => onEdit(primary) },
+            { label: t('wa.tpl.addLang'), onClick: () => onAddLang(primary) },
+            {
+              label: t('wa.tpl.duplicate'),
+              onClick: async () => {
+                showErr(null);
+                try {
+                  await waCtrl.duplicateTemplate(primary.id, { name: `${primary.name}_copy` });
+                  showToast(t('wa.saved'), 'ok');
+                  await onReload();
+                } catch (err) { showErr(err); }
+              },
+            },
+            {
+              label: list.length > 1 ? t('wa.tpl.deleteAll') : t('chat.delete'),
+              danger: true,
+              onClick: () => openConfirmModal({
+                title: list.length > 1 ? t('wa.tpl.deleteAll') : t('wa.tpl.deleteOne'),
+                body: list.length > 1
+                  ? t('wa.tpl.deleteAllWarn', { name, count: list.length })
+                  : t('wa.tpl.deleteOneWarn', { name, lang: primary.language }),
+                danger: true,
+                onConfirm: async () => {
+                  try {
+                    const q = list.length > 1 ? { name } : { name, hsm_id: primary.id };
+                    await graph.del(`/${wabaId}/message_templates`, q);
+                    showToast(t('wa.deleted'), 'ok');
+                    await onReload();
+                  } catch (err) { showErr(err); }
+                },
+              }),
+            },
+          ]);
+        },
+      }, '⋯');
 
       const tr = el('tr', { class: 'clickable', onClick: () => onReview(primary) },
-        el('td', {},
-          el('div', { class: 'wa-tpl-name' }, name),
-          el('div', { class: 'muted', style: { fontSize: '11.5px' } }, primary.parameter_format || 'POSITIONAL'),
-        ),
-        el('td', {}, statusPill(primary.category === 'AUTHENTICATION' ? 'PENDING' : 'ACTIVE', primary.category)),
+        el('td', {}, el('span', { class: 'wa-tpl-name' }, name)),
+        el('td', {}, el('span', { class: 'status-quiet' }, waLabel(primary.category))),
+        el('td', {}, renderStatusCell(list)),
+        el('td', {}, renderQualityCell(list)),
         el('td', {}, el('div', { class: 'wa-tpl-langs' }, langChips)),
-        el('td', { class: 'num mono', style: { fontSize: '12px' } }, `${sent} / ${delivered} / ${read} / ${clicked}`),
+        el('td', { class: 'muted tabular wa-nowrap' }, formatShortDate(lastTs)),
+        el('td', { class: 'num tabular' }, String(sent)),
+        el('td', { class: 'num tabular' }, String(delivered)),
+        el('td', { class: 'num tabular' }, String(read)),
+        el('td', { class: 'num tabular' }, String(clicked)),
         el('td', {}, el('div', { class: 'wa-row-actions', onClick: (ev) => ev.stopPropagation() },
           el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onSend(primary) }, t('wa.tpl.send')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onEdit(primary) }, t('ads.edit')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onAddLang(primary) }, t('wa.tpl.addLang')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => {
-            showErr(null);
-            try {
-              await waCtrl.duplicateTemplate(primary.id, { name: `${primary.name}_copy` });
-              showToast(t('wa.saved'), 'ok');
-              await onReload();
-            } catch (err) { showErr(err); }
-          } }, t('wa.tpl.duplicate')),
-          list.length > 1
-            ? el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => openConfirmModal({
-              title: t('wa.tpl.deleteAll'),
-              body: t('wa.tpl.deleteAllWarn', { name, count: list.length }),
-              danger: true,
-              onConfirm: async () => {
-                try {
-                  await graph.del(`/${wabaId}/message_templates`, { name });
-                  showToast(t('wa.deleted'), 'ok');
-                  await onReload();
-                } catch (err) { showErr(err); }
-              },
-            }) }, t('wa.tpl.deleteAll'))
-            : el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => openConfirmModal({
-              title: t('wa.tpl.deleteOne'),
-              body: t('wa.tpl.deleteOneWarn', { name, lang: primary.language }),
-              danger: true,
-              onConfirm: async () => {
-                try {
-                  await graph.del(`/${wabaId}/message_templates`, { name, hsm_id: primary.id });
-                  showToast(t('wa.deleted'), 'ok');
-                  await onReload();
-                } catch (err) { showErr(err); }
-              },
-            }) }, t('chat.delete')),
+          moreBtn,
         )),
       );
       tbody.appendChild(tr);
@@ -171,8 +216,14 @@ export function renderTemplatesList({
       el('thead', {}, el('tr', {},
         el('th', {}, t('wa.tpl.col.name')),
         el('th', {}, t('wa.tpl.col.category')),
+        el('th', {}, t('wa.tpl.col.status')),
+        el('th', {}, t('wa.tpl.col.quality')),
         el('th', {}, t('wa.tpl.col.langs')),
-        el('th', { class: 'num' }, t('wa.tpl.col.stats')),
+        el('th', {}, t('wa.tpl.col.changed')),
+        el('th', { class: 'num' }, t('wa.tpl.col.sent')),
+        el('th', { class: 'num' }, t('wa.tpl.col.delivered')),
+        el('th', { class: 'num' }, t('wa.tpl.col.read')),
+        el('th', { class: 'num' }, t('wa.tpl.col.clicked')),
         el('th', { style: { textAlign: 'right' } }, t('wa.tpl.col.actions')),
       )),
       tbody,

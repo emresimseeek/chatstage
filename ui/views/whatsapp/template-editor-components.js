@@ -53,15 +53,17 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
     ),
   );
   state.cards.forEach((c, idx) => {
-    const fileIn = el('input', { type: 'file', accept: c.headerFormat === 'VIDEO' ? 'video/*' : 'image/*', onChange: (ev) => void doUpload(ev.target.files?.[0], c) });
+    const fileIn = el('input', { type: 'file', hidden: true, accept: c.headerFormat === 'VIDEO' ? 'video/*' : 'image/*', onChange: (ev) => void doUpload(ev.target.files?.[0], c) });
+    const upBtn = el('button', { type: 'button', class: 'btn btn-sm', onClick: () => fileIn.click() }, t('wa.tpl.headerUpload'));
     box.appendChild(el('div', { class: 'wa-btn-card' },
       el('div', { class: 'wa-btn-card-head' },
         el('span', { class: 'wa-btn-card-title' }, `Card ${idx + 1}`),
         el('button', { type: 'button', class: 'btn btn-danger btn-sm', disabled: state.cards.length <= 2, onClick: () => { state.cards.splice(idx, 1); markDirty(); renderForm(); } }, t('chat.delete')),
       ),
-      el('div', { class: 'wa-grid-2' },
-        buildSelect(['IMAGE', 'VIDEO'], c.headerFormat, (v) => { c.headerFormat = v; markDirty(); renderForm(); }),
+      el('div', { class: 'wa-inline' },
         fileIn,
+        buildSelect(['IMAGE', 'VIDEO'], c.headerFormat, (v) => { c.headerFormat = v; markDirty(); renderForm(); }),
+        upBtn,
       ),
       el('input', { type: 'text', class: 'input', value: c.headerHandle || '', placeholder: t('wa.tpl.headerHandle'), onInput: (ev) => { c.headerHandle = ev.target.value; markDirty(); } }),
       el('input', { type: 'text', class: 'input', value: c.body || '', placeholder: t('wa.tpl.cardBody'), onInput: (ev) => { c.body = ev.target.value; markDirty(); } }),

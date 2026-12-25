@@ -215,6 +215,20 @@ export function buildTemplateComponents(state) {
   return comps;
 }
 
+export function mapApiErrorField(err) {
+  const sub = Number(err?.subcode || 0);
+  const blame = err?.errorData?.blame_field_specs;
+  const spec = Array.isArray(blame) && Array.isArray(blame[0]) ? String(blame[0][0] || '').toLowerCase() : '';
+  const msg = `${err?.userTitle || ''} ${err?.userMessage || ''} ${err?.message || ''}`.toLowerCase();
+  if (spec === 'name' || sub === 2388046 || sub === 2388024 || msg.includes('template name')) return 'name';
+  if (spec === 'language' || sub === 2388049 || msg.includes('language')) return 'languages';
+  if (sub === 2388273 || msg.includes('header')) return 'header';
+  if (sub === 2388050 || msg.includes('button')) return 'buttons';
+  if (sub === 2388299 || sub === 2388072 || sub === 2388040 || msg.includes('body') || msg.includes('variable')) return 'body';
+  if (msg.includes('footer')) return 'footer';
+  return 'general';
+}
+
 export function buildRequestPayload(state, mode, langOverride) {
   const components = buildTemplateComponents(state);
   if (mode === 'edit') {
