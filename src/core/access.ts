@@ -6,6 +6,7 @@ import type { IncomingMessage } from 'node:http';
 import { isIPv4, isIPv6 } from 'node:net';
 import type { Clock } from './clock.ts';
 import { generateAccessToken, generateAppSecret } from './ids.ts';
+import { resolveServerSecret } from './secret-files.ts';
 import type { SimStore } from './store.ts';
 import type { SimConfig } from './types.ts';
 import { resolvePublicBaseUrl } from './url.ts';
@@ -410,8 +411,12 @@ export class AccessController {
     this.#store = store;
     this.#clock = clock;
     this.#realNow = realNow;
-    this.#password = readSecretFile(config.passwordFile, 'CHATSTAGE_PASSWORD_FILE', config.mode === 'server');
-    this.#controlKey = readSecretFile(config.controlKeyFile, 'CHATSTAGE_CONTROL_KEY_FILE', false);
+    this.#password = config.mode === 'server'
+      ? resolveServerSecret(config.passwordFile, 'CHATSTAGE_PASSWORD_FILE', config.dataDir, 'password')
+      : readSecretFile(config.passwordFile, 'CHATSTAGE_PASSWORD_FILE', false);
+    this.#controlKey = config.mode === 'server'
+      ? resolveServerSecret(config.controlKeyFile, 'CHATSTAGE_CONTROL_KEY_FILE', config.dataDir, 'control-key')
+      : readSecretFile(config.controlKeyFile, 'CHATSTAGE_CONTROL_KEY_FILE', false);
   }
 
   #mediaNow(): number { return this.#clock ? this.#clock.nowMs() : this.#realNow(); }

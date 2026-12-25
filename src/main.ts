@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { loadConfig } from './core/config.ts';
 import { SequentialIdSource } from './core/ids.ts';
 import { createSimServer } from './core/server.ts';
+import { checkNodeVersion, formatStartupError } from './core/startup-error.ts';
 
 const SHUTDOWN_DEADLINE_MS = 10_000;
 const ID_COUNTER_FILE = 'id-counter.txt';
@@ -26,20 +27,24 @@ function allocateClockIdStart(dataDir: string, current = 0n): bigint {
   return next;
 }
 
+let activeDataDir: string | undefined;
+
 async function main(): Promise<void> {
+  checkNodeVersion();
   const config = loadConfig();
+  activeDataDir = config.dataDir;
   const ids = new SequentialIdSource(allocateClockIdStart(config.dataDir), {
     randomOpaque: config.mode === 'server',
     nextResetStart: (cur) => allocateClockIdStart(config.dataDir, cur),
   });
   const server = await createSimServer({ config, ids });
-  console.log(`chatstage (${server.config.mode} mode) HTTP listening on http://${server.config.host}:${server.httpPort}`);
-  if (server.httpsServer) {
-    console.log(`chatstage HTTPS listening on https://${server.config.host}:${server.httpsPort}`);
-    console.log(`chatstage CA certificate written to ${server.config.caOutPath}`);
-  }
-  console.log(`Public URL: ${server.config.publicUrl}`);
+  console.log(`chatstage (${server.config.mode} mode) listening on ${server.config.host}:${server.httpPort}`);
   console.log(`Spec loaded: ${server.context.spec.meta.version} (${server.context.spec.meta.objectCount} objects)`);
+  const publicHost = server.config.host === '0.0.0.0' || server.config.host === '::' ? '127.0.0.1' : server.config.host;
+  const httpBase = `http://${publicHost}:${server.httpPort}`;
+  console.log(`Screen: ${httpBase}`);
+  console.log(server.httpsServer ? `API:    ${httpBase} (HTTPS: https://${publicHost}:${server.httpsPort})` : `API:    ${httpBase}`);
+  console.log(server.caPem ? `CA:     ${httpBase}/ca.pem` : 'CA:     none (HTTPS disabled)');
 
   let stopping = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -66,6 +71,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(`chatstage failed to start: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`chatstage failed to start: ${formatStartupError(err, { dataDir: activeDataDir })}`);
   process.exit(1);
 });

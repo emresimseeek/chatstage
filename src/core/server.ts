@@ -233,6 +233,22 @@ function guardOAuthDialog(
   return null;
 }
 
+function sendCaPem(res: ServerResponse, method: string, caPem: string | null): number {
+  if (!caPem) {
+    sendOutgoingResponse(res, { status: 404, body: { error: { code: 'not_found', message: 'No local CA certificate is active' } } });
+    return 404;
+  }
+  const buf = Buffer.from(caPem, 'utf8');
+  res.writeHead(200, {
+    'Content-Type': 'application/x-pem-file; charset=utf-8',
+    'Content-Length': String(buf.length),
+    'Cache-Control': 'public, max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(method === 'HEAD' ? undefined : buf);
+  return 200;
+}
+
 function makeRequestHandler(
   config: SimConfig,
   simContext: SimContext,
@@ -242,6 +258,7 @@ function makeRequestHandler(
   access: AccessController,
   controlHandler: ReturnType<typeof createControlHandler>,
   isShuttingDown: () => boolean,
+  getCaPem: () => string | null,
 ): (req: IncomingMessage, res: ServerResponse, isHttps: boolean) => Promise<void> {
   return async (req: IncomingMessage, res: ServerResponse, isHttps: boolean): Promise<void> => {
     const start = performance.now();
@@ -261,6 +278,10 @@ function makeRequestHandler(
         const ready = !isShuttingDown() && store.ping();
         status = ready ? 200 : 503;
         sendOutgoingResponse(res, { status, body: ready ? { ok: true } : { ok: false, error: 'not_ready' } });
+        return;
+      }
+      if (pathname === '/ca.pem' && (method === 'GET' || method === 'HEAD')) {
+        status = sendCaPem(res, method, getCaPem());
         return;
       }
       const screenAllowed = config.mode !== 'server' || isScreenAllowedOnHost(req, reqHost, config);
@@ -397,13 +418,13 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
       return secretsView(config, store);
     },
   });
-  const handleRequest = makeRequestHandler(config, simContext, store, spec, router, access, controlHandler, () => shuttingDown);
+  let caPem: string | null = null;
+  const handleRequest = makeRequestHandler(config, simContext, store, spec, router, access, controlHandler, () => shuttingDown, () => caPem);
   const httpServer = createHttpServer((req, res) => { void handleRequest(req, res, false); });
   const httpPort = await listenOn(httpServer, config.httpPort, config.host);
 
   let httpsServer: HttpsServer | null = null;
   let httpsPort = 0;
-  let caPem: string | null = null;
   if (!opts.skipTls && config.enableHttps) {
     const tls = createLocalTls(config.tlsNames, config.caOutPath, Date.now(), config.dataDir);
     caPem = tls.caPem;
