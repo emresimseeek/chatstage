@@ -1,9 +1,9 @@
 # Install
 
-`chatstage` runs with Node.js 26 (zero runtime dependencies), Docker Compose, or Kubernetes (Helm). It supports two modes:
+`chatstage` runs with Node.js 26 (zero runtime dependencies), Docker, Docker Compose, or Kubernetes (Helm). It supports two modes:
 
 - `local` (default): listens on loopback (`127.0.0.1`), starts with visible invented seed tokens, requires no login, and exposes HTTP (`4700`) and HTTPS (`4743`).
-- `server` (`CHATSTAGE_MODE=server`): listens on `0.0.0.0` behind TLS termination, requires login or a bearer control key for the screen and `/_sim/*`, generates random seed secrets persisted in SQLite, guards outbound requests, enforces retention limits, and exposes `/healthz` and `/readyz`.
+- `server` (`CHATSTAGE_MODE=server`): listens on `0.0.0.0`, requires login or a bearer control key for the screen and `/_sim/*`, generates random seed secrets persisted in SQLite, guards outbound requests, enforces retention limits, and exposes `/healthz` and `/readyz`.
 
 ## Node.js
 
@@ -30,37 +30,40 @@ To reset or override the data folder:
 CHATSTAGE_DATA=/tmp/chatstage-data npm start
 ```
 
-## Docker Compose
+## Docker
 
-The repository includes a `Dockerfile` and `compose.yml` pinned to the official Node.js 26 slim image by tag and digest. Both publish ports only to loopback (`127.0.0.1`).
+Published multi-architecture images (`linux/amd64`, `linux/arm64`) are available on GitHub Container Registry with exact version (`<version>`) and minor (`<major>.<minor>`) tags. No `latest` tag is published.
+
+```sh
+docker pull ghcr.io/emresimseeek/chatstage:1.0.0
+docker run --rm \
+  -p 127.0.0.1:4700:4700 \
+  -p 127.0.0.1:4743:4743 \
+  -v chatstage-data:/data \
+  ghcr.io/emresimseeek/chatstage:1.0.0
+```
+
+The container image runs as uid/gid `1000` with a read-only-compatible root filesystem, `CHATSTAGE_HOST=0.0.0.0`, `CHATSTAGE_HTTP_PORT=4700`, `CHATSTAGE_DATA=/data`, a built-in `/healthz` healthcheck, and graceful shutdown on `SIGTERM`.
+
+For local development with Compose:
 
 ```sh
 docker compose up
 ```
 
-Data and the generated CA certificate persist in the `chatstage-data` Docker volume mounted at `/data`. To inspect or copy the CA certificate:
+To copy the local CA certificate out of the container:
 
 ```sh
 docker compose cp chatstage:/data/ca.pem ./ca.pem
 ```
 
-To build a standalone container image:
-
-```sh
-docker build -t chatstage:local .
-docker run --rm \
-  -p 127.0.0.1:4700:4700 \
-  -v chatstage-data:/data \
-  chatstage:local
-```
-
-The container image runs as uid/gid `1000` with `CHATSTAGE_HOST=0.0.0.0`, `CHATSTAGE_HTTP_PORT=4700`, and `CHATSTAGE_DATA=/data`, and ships only `package.json`, `src/`, `seed/`, `spec/`, and `ui/`.
-
 ## Kubernetes (Helm)
 
-The Helm chart under `deploy/chart` deploys `chatstage` in `server` mode.
+The Helm chart is published as an OCI artifact at `oci://ghcr.io/emresimseeek/charts/chatstage` with the release image digest pinned in `values.yaml`.
 
-1. Create a Secret holding the administrator password (at least 16 characters) and an optional automation control key (also at least 16 characters). Never commit secret values into `values.yaml`.
+### 1. Create the authentication Secret
+
+Create a Secret holding the administrator password (at least 16 characters) and an optional automation control key (also at least 16 characters). Never put secret values in `values.yaml`.
 
 ```sh
 kubectl create namespace chatstage
@@ -69,23 +72,16 @@ kubectl -n chatstage create secret generic chatstage-auth \
   --from-literal=control-key='<optional-automation-key-at-least-16-chars>'
 ```
 
-2. Build and push your container image from the repository root.
+### 2. Install from the registry (no ingress, default)
 
-3. Install or upgrade the chart:
+By default, `ingress.enabled` is `false` and `config.enableHttps` is `true`. Applications in the cluster reach `chatstage` over HTTPS at `https://<release>.<namespace>.svc:4743` (or plain HTTP at `http://<release>.<namespace>.svc:4700`).
 
 ```sh
-helm upgrade --install chatstage ./deploy/chart \
+helm install chatstage oci://ghcr.io/emresimseeek/charts/chatstage \
+  --version 1.0.0 \
   --namespace chatstage \
-  --set image.repository=<registry>/chatstage \
-  --set image.tag=<tag> \
-  --set config.publicUrl=https://chatstage.example.invalid \
   --set secrets.password.secretName=chatstage-auth \
-  --set secrets.controlKey.secretName=chatstage-auth \
-  --set ingress.enabled=true \
-  --set ingress.host=chatstage.example.invalid \
-  --set ingress.exposeScreen=false \
-  --set ingress.tls.secretName=chatstage-tls \
-  --set ingress.tls.clusterIssuer=letsencrypt-prod
+  --set secrets.controlKey.secretName=chatstage-auth
 ```
 
 Key chart defaults:
@@ -93,36 +89,111 @@ Key chart defaults:
 - `replicas: 1` with `strategy.type: Recreate` (required for single-writer SQLite on a `ReadWriteOnce` PVC).
 - `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile.type: RuntimeDefault`, uid/gid `1000`.
 - Resources: request `100m` CPU / `128Mi` memory, limit `512Mi` memory.
-- Probes: `startupProbe` and `livenessProbe` on `/healthz`; `readinessProbe` on `/readyz` (returns `503` on database failure or shutdown).
-- `ingress.exposeScreen: false` sets `CHATSTAGE_PUBLIC_GRAPH_ONLY=1` so the public host serves Graph paths, signed `/_sim/media/*` links, and the OAuth dialog gate, while refusing `/`, `/ui/*`, and other `/_sim/*` paths with `404`.
-- `ingress.screenHost`: optional dedicated hostname for the screen and `/_sim/*` API (sets `CHATSTAGE_SCREEN_HOST`).
-- `networkPolicy`: allows ingress from the configured ingress namespace selector and `allowFromNamespaces`; allows egress to DNS (`53`), TCP `443`, and entries in `allowOutbound`.
+- Probes: `startupProbe` and `livenessProbe` on `/healthz`; `readinessProbe` on `/readyz` (returns `503` during shutdown or database failure).
+- Service ports: `4700` (`http`) and `4743` (`https`).
+- Public URL: defaults to `https://<service>.<namespace>.svc:4743` when `ingress.enabled` is `false` and `config.enableHttps` is `true` (or `http://<service>.<namespace>.svc:4700` when `config.enableHttps` is `false`), so media and paging URLs returned to applications remain reachable inside the cluster.
+- TLS certificate: generated once on the `/data` volume and kept across restarts. SANs include `localhost`, `127.0.0.1`, `<service>`, `<service>.<namespace>`, `<service>.<namespace>.svc`, and `<service>.<namespace>.svc.cluster.local`.
+- NetworkPolicy: allows ingress from the same namespace, `networkPolicy.allowFromNamespaces`, and (only when `ingress.enabled` is `true`) `networkPolicy.ingressNamespaceSelector`. Egress allows DNS (`53`), TCP `443`, and `networkPolicy.allowOutbound`.
 
-### First login in server mode
+### 3. Trust the CA certificate in your application
 
-When `ingress.exposeScreen` is `false`, access the screen via port-forwarding:
+Copy the generated CA certificate from `/data/ca.pem` into a ConfigMap in the application's namespace:
+
+```sh
+kubectl -n chatstage exec deploy/chatstage -- cat /data/ca.pem > chatstage-ca.pem
+kubectl -n <app-namespace> create configmap chatstage-ca --from-file=ca.pem=chatstage-ca.pem
+rm chatstage-ca.pem
+```
+
+Mount the ConfigMap in your application pod and point its TLS trust setting at it (for Node.js: `NODE_EXTRA_CA_CERTS=/etc/chatstage-ca/ca.pem`). Both the CA and the server certificate persist on the `/data` PVC across pod restarts.
+
+### 4. Allow webhooks to in-cluster services
+
+In `server` mode, outbound webhook and media-fetch requests block private/cluster IP ranges and plain `http://` by default. To deliver webhooks to an application inside the cluster over either `http://` or `https://`, list its service host (or a `*.svc` pattern) in `config.outboundHosts` (`CHATSTAGE_OUTBOUND_HOSTS`) and add a matching egress rule in `networkPolicy.allowOutbound` (plus allow ingress from your app namespace via `networkPolicy.allowFromNamespaces`):
+
+```yaml
+config:
+  outboundHosts: "app.app-test.svc,app.app-test.svc.cluster.local"
+networkPolicy:
+  allowFromNamespaces:
+    - app-test
+  allowOutbound:
+    - namespaceSelector:
+        kubernetes.io/metadata.name: app-test
+      ports:
+        - protocol: TCP
+          port: 8080
+```
+
+For HTTPS webhook targets signed by a private CA, mount the target CA and set `CHATSTAGE_TRUST`.
+
+### 5. Open the screen with port-forward
+
+With no ingress (or when `ingress.exposeScreen` is `false`), forward port `4700` to your workstation:
 
 ```sh
 kubectl -n chatstage port-forward svc/chatstage 4700:4700
 ```
 
-Open `http://127.0.0.1:4700` and sign in with the password from `chatstage-auth`. Sessions are stored as SHA-256 hashes in SQLite, expire after 12 wall-clock hours, and set `HttpOnly; Secure; SameSite=Strict`. Failed logins trigger progressive slow-down and lockouts per client address (5 failures) and globally (20 failures).
+Open `http://127.0.0.1:4700` and sign in with the password from `chatstage-auth`. Sessions are stored as SHA-256 hashes in SQLite, expire after 12 wall-clock hours, and use `HttpOnly; SameSite=Strict`. Over forwarded plain `http://127.0.0.1:<port>`, the `Secure` attribute is omitted so browsers and HTTP clients send the cookie; over HTTPS (port `4743` or trusted `X-Forwarded-Proto: https`), `Secure` is always set. Same-origin checks remain active on login, logout, and state-changing control calls.
 
-For automation scripts, pass the key from `CHATSTAGE_CONTROL_KEY_FILE`:
+For automation scripts, pass the bearer key from `CHATSTAGE_CONTROL_KEY_FILE`:
 
 ```sh
-curl -H "Authorization: Bearer <control-key>" https://chatstage.example.invalid/_sim/health
+curl --cacert chatstage-ca.pem -H "Authorization: Bearer <control-key>" \
+  https://127.0.0.1:4743/_sim/health
 ```
 
-### Backup and upgrades
+### Optional: Expose behind an Ingress
 
-SQLite runs in WAL mode with `PRAGMA user_version` schema versioning and refuses to open a database created by a newer schema version. To take an online backup inside `<CHATSTAGE_DATA>/backups/`:
+To publish the Graph API through a TLS-terminating Ingress instead of cluster-internal HTTPS:
+
+```sh
+helm upgrade --install chatstage oci://ghcr.io/emresimseeek/charts/chatstage \
+  --version 1.0.0 \
+  --namespace chatstage \
+  --set secrets.password.secretName=chatstage-auth \
+  --set secrets.controlKey.secretName=chatstage-auth \
+  --set config.enableHttps=false \
+  --set config.publicUrl=https://chatstage.example.invalid \
+  --set ingress.enabled=true \
+  --set ingress.host=chatstage.example.invalid \
+  --set ingress.exposeScreen=false \
+  --set ingress.tls.secretName=chatstage-tls \
+  --set ingress.tls.clusterIssuer=letsencrypt-prod
+```
+
+When `ingress.enabled` is `true` and `ingress.exposeScreen` is `false`, `CHATSTAGE_PUBLIC_GRAPH_ONLY=1` refuses `/`, `/ui/*`, and non-public `/_sim/*` paths with `404` on the public host while still serving Graph paths, signed `/_sim/media/*` links, and the OAuth dialog gate. Use `ingress.screenHost` for a dedicated screen hostname or `kubectl port-forward`.
+
+### Updating and rolling back
+
+SQLite runs in WAL mode with `PRAGMA user_version` schema versioning and refuses to open a database created by a newer schema version. Take an online backup before upgrading:
 
 ```sh
 curl -X POST -H "Authorization: Bearer <control-key>" \
   -H "Content-Type: application/json" \
   -d '{"name":"before-upgrade.sqlite"}' \
-  https://chatstage.example.invalid/_sim/backup
+  http://127.0.0.1:4700/_sim/backup
 ```
 
-Copy the resulting file off the PVC using `kubectl cp` or volume snapshots. Because the Deployment uses `Recreate`, the old pod drains within 10 seconds on `SIGTERM` before the new pod opens the database and runs pending migrations. If rolling back across schema versions, restore the pre-upgrade backup first.
+Copy the backup off the PVC with `kubectl cp` or take a volume snapshot.
+
+Upgrade to a new chart version:
+
+```sh
+helm upgrade chatstage oci://ghcr.io/emresimseeek/charts/chatstage \
+  --version <new-version> \
+  --namespace chatstage \
+  --reuse-values
+```
+
+Because the Deployment uses `strategy.type: Recreate`, the old pod drains cleanly on `SIGTERM` (within 10 seconds) before the new pod opens the database and runs pending migrations.
+
+Roll back to a previous release revision:
+
+```sh
+helm history chatstage --namespace chatstage
+helm rollback chatstage <revision> --namespace chatstage
+```
+
+If rolling back across a SQLite schema version change, restore the pre-upgrade backup before starting the older pod.

@@ -43,3 +43,30 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s:%s" .Values.image.repository .Values.image.tag -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "chatstage.publicUrl" -}}
+{{- if .Values.config.publicUrl -}}
+{{- .Values.config.publicUrl -}}
+{{- else if .Values.ingress.enabled -}}
+{{- printf "https://%s" .Values.ingress.host -}}
+{{- else if .Values.config.enableHttps -}}
+{{- printf "https://%s.%s.svc:%v" (include "chatstage.fullname" .) .Release.Namespace .Values.service.httpsPort -}}
+{{- else -}}
+{{- printf "http://%s.%s.svc:%v" (include "chatstage.fullname" .) .Release.Namespace .Values.service.port -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "chatstage.tlsNames" -}}
+{{- $full := include "chatstage.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $names := list "localhost" "127.0.0.1" $full (printf "%s.%s" $full $ns) (printf "%s.%s.svc" $full $ns) (printf "%s.%s.svc.cluster.local" $full $ns) -}}
+{{- if .Values.config.tlsNames -}}
+{{- range (splitList "," .Values.config.tlsNames) -}}
+{{- $entry := trim . -}}
+{{- if $entry -}}
+{{- $names = append $names $entry -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join "," (uniq $names) -}}
+{{- end -}}

@@ -14,7 +14,8 @@ spec:
     - Egress
   ingress:
     - from:
-        {{- if .Values.networkPolicy.ingressNamespaceSelector }}
+        - podSelector: {}
+        {{- if and .Values.ingress.enabled .Values.networkPolicy.ingressNamespaceSelector }}
         - namespaceSelector:
             matchLabels:
               {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 14 }}
@@ -27,6 +28,10 @@ spec:
       ports:
         - protocol: TCP
           port: 4700
+        {{- if .Values.config.enableHttps }}
+        - protocol: TCP
+          port: 4743
+        {{- end }}
   egress:
     - ports:
         - protocol: UDP

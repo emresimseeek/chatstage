@@ -50,6 +50,11 @@ spec:
             - name: http
               containerPort: 4700
               protocol: TCP
+            {{- if .Values.config.enableHttps }}
+            - name: https
+              containerPort: 4743
+              protocol: TCP
+            {{- end }}
           env:
             - name: CHATSTAGE_MODE
               value: "server"
@@ -60,15 +65,21 @@ spec:
             - name: CHATSTAGE_DATA
               value: "/data"
             - name: CHATSTAGE_PUBLIC_URL
-              value: {{ .Values.config.publicUrl | quote }}
+              value: {{ include "chatstage.publicUrl" . | quote }}
             - name: CHATSTAGE_PUBLIC_GRAPH_ONLY
-              value: {{ ternary "0" "1" .Values.ingress.exposeScreen | quote }}
+              value: {{ ternary "1" "0" (and .Values.ingress.enabled (not .Values.ingress.exposeScreen)) | quote }}
             {{- if .Values.ingress.screenHost }}
             - name: CHATSTAGE_SCREEN_HOST
               value: {{ .Values.ingress.screenHost | quote }}
             {{- end }}
             - name: CHATSTAGE_HTTPS_ENABLED
               value: {{ ternary "1" "0" .Values.config.enableHttps | quote }}
+            {{- if .Values.config.enableHttps }}
+            - name: CHATSTAGE_HTTPS_PORT
+              value: "4743"
+            - name: CHATSTAGE_TLS_NAMES
+              value: {{ include "chatstage.tlsNames" . | quote }}
+            {{- end }}
             - name: CHATSTAGE_LOG_REQUESTS
               value: {{ ternary "1" "0" .Values.config.logRequests | quote }}
             - name: CHATSTAGE_PASSWORD_FILE

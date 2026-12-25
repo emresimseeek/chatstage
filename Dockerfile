@@ -17,6 +17,9 @@ ENV NODE_ENV=production \
 
 USER 1000:1000
 
-EXPOSE 4700
+EXPOSE 4700 4743
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.CHATSTAGE_HTTP_PORT||'4700')+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
 CMD ["node", "src/main.ts"]

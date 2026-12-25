@@ -2,8 +2,8 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: ghcr.io/example/chatstage
-  tag: "0.1.0"
+  repository: ghcr.io/emresimseeek/chatstage
+  tag: "1.0.0"
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -12,17 +12,26 @@ imagePullSecrets: []
 service:
   type: ClusterIP
   port: 4700
+  httpsPort: 4743
 
 config:
-  publicUrl: "https://chatstage.example.invalid"
+  # Leave empty to derive automatically:
+  # - ingress.enabled=true:  https://<ingress.host>
+  # - ingress.enabled=false and enableHttps=true:  https://<fullname>.<namespace>.svc:<httpsPort>
+  # - ingress.enabled=false and enableHttps=false: http://<fullname>.<namespace>.svc:<port>
+  publicUrl: ""
   trustedProxies: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  # Comma-separated hostnames or *.suffix patterns allowed for outbound HTTP or private/in-cluster service webhooks.
   outboundHosts: ""
   outboundTimeoutMs: 5000
   outboundMaxMb: 10
+  # Optional extra comma-separated DNS names or IPs added to the generated in-cluster TLS certificate.
+  tlsNames: ""
   # Optional JSON array of RTCIceServer objects, e.g. '[{"urls":"stun:stun.example.invalid:3478"}]'
   iceServersJson: "[]"
   logRequests: true
-  enableHttps: false
+  # Default true so in-cluster applications can call Graph API over HTTPS without an ingress.
+  enableHttps: true
   retention:
     requestLogMaxRows: 10000
     requestLogDays: 7
