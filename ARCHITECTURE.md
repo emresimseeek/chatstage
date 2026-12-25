@@ -1,166 +1,118 @@
-# chatstage: how it is built
+# chatstage architecture
 
-chatstage is a local stand-in for the Meta business platform: Graph API, WhatsApp Cloud API with voice calls, Messenger,
-Instagram messaging, Pages, Business Manager and the Marketing API (ad accounts, campaigns, insights, conversions). A product points its
-Graph base URL at chatstage and works without a Meta account, a verified business or real money. Everything a customer, an ad viewer
-or Meta itself would do is done from chatstage's own screen or its control API.
+`chatstage` is a local stand-in for the Meta business platform: Graph API, WhatsApp Cloud API with WebRTC voice calls, Messenger, Instagram messaging and publishing, Pages, Business Manager, OAuth, and the Marketing API. An application points its Graph base URL at `chatstage` and runs without a Meta account, verified business, or real money.
 
-**What it proves and what not.** It checks a product against what Meta has *published*. Where Meta's servers behave differently
-from their documentation, only a run against Meta shows it. Nothing here ever sends a request to Meta or to a real person.
+**What it proves and what not.** It checks an application against Meta's published specifications and documentation (plus documented observations of the live API). Where undocumented server quirks differ, only a run against Meta shows it.
 
-## Sources of truth, in this order
+## Sources of truth
 
-1. `reference/spec/facebook-business-sdk-codegen/api_specs/specs/*.json`: Meta's own machine readable description (version in
-   `version.txt`, v27.0): 1226 objects, 1567 edges, 9834 fields, enums in `enum_types.json`.
-2. `reference/spec/openapi/business-messaging-api_v23.0.yaml`: Meta's OpenAPI description of the WhatsApp Business API, 78 paths.
-3. `reference/docs/**`: Meta's documentation pages as Markdown (paths as on developers.facebook.com/documentation). Behaviour,
-   webhook bodies, error codes and limits come from here.
+1. **Compiled Graph API and Marketing API specs** (`spec/objects.json`, `spec/enums.json`, v27.0): 1,231 objects, 1,582 edges, 9,882 fields, 1,048 enums (including `spec/additions/`).
+2. **Compiled WhatsApp OpenAPI spec** (`spec/whatsapp-paths.json`, v23.0): 78 paths.
+3. **Meta documentation pages**: behavior, webhook payloads, error codes, and limits (cited in comments as `// docs: <page-path>`).
+4. **Live API observations (December 2026)**: error wording, validation order, and auth boundaries where they differ from documentation.
 
-`reference/` is not in git (Meta's copyright, size); `CHATSTAGE_REFERENCE` names another folder. `scripts/fetch-reference.sh` fetches it again; `scripts/build-spec.ts` compiles
-source 1 and 2 into `spec/*.json`, which is in git with Meta's licence notices.
+Upstream source repositories are not committed (copyright and size). `scripts/fetch-reference.sh` fetches them into a local folder (`CHATSTAGE_REFERENCE`, default `./reference`), and `scripts/build-spec.ts` compiles them into `spec/*.json`, keeping Meta's license notices intact.
 
-Rule: nothing is written from memory. A behaviour names its page in a comment (`// docs: business-messaging/whatsapp/calling/reference`).
-When sources disagree, the newer documentation page wins and the difference is noted in `docs/differences.md`. What is not documented is
-not invented: it is listed in `docs/gaps.md`.
+Known contradictions and limitations are tracked in [docs/differences.md](docs/differences.md).
 
 ## Technology
 
-- Node.js 26 (`.nvmrc`), TypeScript run directly (type stripping: no enums, namespaces or parameter properties), `tsc --noEmit` as the check.
-- No runtime dependency. HTTP is `node:http`/`node:https`, storage is `node:sqlite`, tests are `node:test`. Development only: `typescript`,
-  `@types/node`, pinned exactly, published at least 14 days ago, installed with pnpm.
-- The screen is plain TypeScript-free ES modules and CSS served as files, no build step.
+- Node.js 26 (`.nvmrc`), TypeScript executed directly (type stripping: no enums, namespaces, or parameter properties), `tsc --noEmit` for type checking.
+- Zero runtime dependencies: `node:http`/`node:https` for transport, `node:sqlite` for storage, `node:test` for unit tests.
+- Development dependencies (`typescript`, `@types/node`, `facebook-nodejs-business-sdk`) are pinned to exact versions and installed with `pnpm`.
+- The browser screen (`ui/`) uses plain ES modules and CSS with no build step.
 
 ## Layout
 
 ```
-spec/                 compiled specification (generated, in git)
-src/main.ts           reads settings, starts the listeners
-src/core/             the Graph engine; knows no product
+spec/                 compiled specification and Meta license notices
+src/main.ts           loads CHATSTAGE_* settings, starts HTTP/HTTPS listeners
+src/core/             Graph engine (product-agnostic)
+  access.ts           server-mode login, sessions, bearer key, origin/proxy checks
+  auth.ts             Bearer/OAuth tokens, scopes, appsecret_proof
+  batch.ts            batch requests, {result=...}, ids=, method override
+  clock.ts, ids.ts    controllable time and ID sources
+  config.ts           CHATSTAGE_* environment parsing and defaults
+  errors.ts           GraphError and shared error builders
+  events.ts           in-process event bus and SSE streaming
+  faults.ts           error injection, latency, dropped webhooks, restricted accounts
+  fields.ts           field selection parser and nested expansion
   http.ts             listeners, body parsing (JSON, form, multipart), limits
-  router.ts           /{version}/{node}[/{edge}], module routes first, then the generic engine
-  errors.ts           GraphError and every shared error (code, subcode, type, status, fbtrace_id)
-  auth.ts             tokens, scopes, app secret proof
-  fields.ts           parser of fields=id,name,adsets.limit(5){id,name}
-  paging.ts           cursors before/after, limit, next/previous, summary
-  validate.ts         parameters against the specification: required, type, enum
-  store.ts            objects and connections in SQLite; the only file that contains SQL
-  batch.ts            batch requests, ids=, method override
-  webhooks.ts         subscriptions, challenge, signing, delivery with retries, delivery log
-  events.ts           in-process event stream for the screen (server-sent events)
-  clock.ts, ids.ts    time and id sources; tests replace them
-  faults.ts           faults switched on from the screen: error code, delay, lost webhook, restricted account
-src/modules/<name>/   behaviour on top of the engine; one folder per product
-  index.ts            exports `const module: SimModule`
-src/control/          /_sim/* control API used by the screen, scripts and tests
-ui/                   the screen
-seed/                 the starting world: one business, app, page, Instagram account, WhatsApp number, ad account
-test/                 one program per folder; unit tests without network, a few against a started server
+  limit-rules.ts      rate limit rule definitions
+  limits.ts           rate limit engine (rolling, token bucket, score, switch)
+  modules.ts          explicit registry of active modules
+  outbound.ts         guarded outbound HTTP/HTTPS fetches for webhooks and media
+  paging.ts           before/after cursors, limit, next/previous
+  param-check.ts      shared parameter validation helpers
+  permissions.ts      shared permission helpers
+  route-match.ts      route matching and coverage helpers
+  router.ts           /{version}/{node}[/{edge}], Route.match, hooks, generic engine
+  server.ts           server bootstrap, health probes, retention pruning
+  spec.ts             specification registry
+  store.ts            SQLite storage (the only file containing SQL)
+  tls.ts              local CA and leaf certificate generator
+  types.ts            shared engine and module interfaces
+  usage.ts            usage and rate limit tracking wrapper
+  validate.ts         parameter validation against the specification
+  webhook-retry.ts    per-object webhook retry schedules
+  webhooks.ts         subscriptions, challenge, HMAC signing, delivery log, retries
+src/control/          /_sim/* control API and static UI file server
+src/modules/<name>/   channel and product behavior on top of the engine
+seed/                 starting world (full and minimal modes) and SVG/WAV generators
+ui/                   built-in browser screen
+deploy/chart/         Kubernetes Helm chart
+conformance/          SDK and documented-example conformance runner
+examples/call-peer/   minimal WebRTC voice calling peer example
+scripts/              build-spec, coverage, structural check, fetch-reference
+test/                 unit tests (node:test)
 ```
 
 ## The engine
 
-**Objects.** Every Graph object is a row: `id`, `type` (specification name, such as `Campaign`), `fields` (JSON), `created`, `updated`,
-`deleted`. **Connections** are rows `(from_id, edge, to_id, position)`. Reading a node or edge that the specification knows therefore works
-without code: the engine loads it, checks the asked fields against the specification, expands nested fields and pages the result.
-Creating, updating and deleting through a specified edge works the same way, with parameters checked first.
+**Objects and connections.** Every Graph object is a row `(id, type, fields, created, updated, deleted)` in SQLite. Connections are rows `(from_id, edge, to_id, position)`. Reading, creating, updating, and deleting any specified node or edge works generically: fields and parameters are validated against `spec/`.
 
-**Unknown is an error, never a silent success.** An unknown field answers `(#100) Tried accessing nonexisting field (x) on node type (Y)`, a
-missing permission, a wrong token, an unknown object and a missing parameter answer Meta's documented error. An edge the specification has
-but whose effect is not simulated still stores and reads data and appears in the coverage list as `stored`; one with behaviour is `simulated`.
+**Unknown is an error.** Unknown fields return `(#100) Tried accessing nonexisting field (<field>)`, and missing permissions, invalid tokens, unknown objects, and missing parameters return Meta's documented errors. Unsimulated specification edges still store and read data and are listed as `stored` in [docs/coverage.md](docs/coverage.md); edges with module behavior are `simulated`.
 
-**Modules** add what a specification cannot say.
+**Modules.** Each folder under `src/modules/<name>/` exports a `SimModule` implementing any of:
 
-```ts
-export interface SimModule {
-  name: string;
-  /** Exact routes that are not node/edge shaped, or that need their own handling. Checked before the generic engine. */
-  routes?: Route[];
-  /** Around the generic engine, by specification type or `Type/edge`. */
-  hooks?: Record<string, NodeHooks>;
-  /** Control calls under /_sim/<name>/... for the screen. */
-  control?: Route[];
-  /** Objects this module puts into a new world. */
-  seed?(ctx: SimContext): void;
-}
-export interface NodeHooks {
-  beforeCreate?(ctx: RequestContext, params: Params): Params;   // throws GraphError to refuse
-  afterCreate?(ctx: RequestContext, object: GraphObject): void; // side effects: events, webhooks, status changes
-  beforeUpdate?(ctx: RequestContext, object: GraphObject, params: Params): Params;
-  afterUpdate?(ctx: RequestContext, object: GraphObject): void;
-  beforeDelete?(ctx: RequestContext, object: GraphObject): void;
-  /** Computed fields, asked only when the caller names them. */
-  read?: Record<string, (ctx: RequestContext, object: GraphObject) => unknown>;
-}
-```
+- `routes`: exact or matched routes (`Route.match`) checked before the generic engine
+- `hooks`: `NodeHooks` (`beforeRead`, `beforeCreate`, `afterCreate`, `beforeUpdate`, `afterUpdate`, `beforeDelete`, `read`, `defaultFields`)
+- `control`: control endpoints mounted under `/_sim/<name>/*`
+- `init` / `seed`: module initialization and starting data
 
-A module never touches another module's files or SQL. It uses `ctx.store`, `ctx.webhooks`, `ctx.events`, `ctx.clock`, `ctx.faults`.
+Modules never import sibling modules or run SQL; they interact through `ctx.store`, `ctx.webhooks`, `ctx.events`, `ctx.clock`, `ctx.faults`, and `ctx.usage`.
 
-**Versions.** `/vNN.N/` is accepted from v20.0 to the specification's version; no version means the newest. One behaviour for all versions,
-unless a documentation page names a difference.
+**Versions and listeners.** `/vNN.N/` prefixes from `v20.0` to the compiled version are accepted; unversioned paths use the latest. In `local` mode, HTTP listens on `127.0.0.1:4700` and HTTPS on `127.0.0.1:4743` with a local CA certificate written to `data/ca.pem`. See [docs/configuration.md](docs/configuration.md) for all `CHATSTAGE_*` variables.
 
-**Listeners.** HTTP on `127.0.0.1:4700` (screen, control API, Graph) and HTTPS on `127.0.0.1:4743` (Graph) with a certificate of its own test authority,
-written to `data/ca.pem` for products that accept only TLS. Settings are `CHATSTAGE_*` variables with these defaults: `CHATSTAGE_HOST` (`0.0.0.0` in
-the container), ports, `CHATSTAGE_PUBLIC_URL` (the HTTPS address put into media links and paging), `CHATSTAGE_TLS_NAMES` (names and addresses in the
-certificate), `CHATSTAGE_CA_OUT`, `CHATSTAGE_TRUST` (authorities trusted for webhooks), `CHATSTAGE_DATA`. A `compose.yml` in the folder runs it in a container
-with Node's official image, pinned by digest, publishing only to loopback. The control API and
-the screen answer only to loopback unless `CHATSTAGE_CONTROL_FROM` names more addresses. Host names of Meta (`graph.facebook.com`,
-`graph.instagram.com`, `graph-video.facebook.com`, `lookaside.fbsbx.com`) are recognised in the `Host` header.
-
-**Webhooks** follow Meta: subscription by app and object, the `hub.challenge` check, `X-Hub-Signature-256` with the app secret, retry with
-growing gaps when the answer is not 200, everything visible in the delivery log. Order and time come from `ctx.clock`.
-
-**Logs** hold method, path, status and time; never tokens, secrets or message text.
+**Webhooks and logs.** Webhooks follow Meta's subscription flow, `hub.challenge` check, `X-Hub-Signature-256` HMAC signing, and retry schedules driven by `ctx.clock`. Request logs record method, path, status, and duration — never tokens, secrets, or message bodies.
 
 ## WhatsApp voice calls
 
-The screen is the customer's phone, so the browser is the WebRTC peer and sound flows directly between the browser and the product; chatstage
-carries only signalling and never touches the sound.
+The screen acts as the customer's phone, so the browser is the WebRTC peer and audio flows directly between the browser and your application. `chatstage` carries only signalling:
 
-- Customer calls: the browser makes the SDP offer, chatstage sends the `calls` webhook with `event: connect`; the product answers with `pre_accept`,
-  `accept`, `reject` or `terminate` on `/{phone}/calls`; its SDP answer goes to the browser.
-- Business calls: the product posts `action: connect` with its offer; permission rules apply; the screen rings; the browser's answer goes
-  back in the webhook, followed by the status webhooks.
-- The SDP is brought to the shape Meta documents (Opus, DTLS, complete ICE candidates in the body, no trickle).
-- SIP signalling is a later package.
+- Customer-initiated: browser creates the SDP offer → `chatstage` sends the `calls` webhook (`event: connect`) → your application sends `pre_accept`, `accept`, `reject`, or `terminate` on `/{phone}/calls`.
+- Business-initiated: your application posts `action: connect` with its offer → permission rules run → screen rings → browser's answer returns via webhook, followed by status webhooks.
+- SDPs are normalized to complete non-trickle ICE bodies (Opus, DTLS).
 
-## First goal: the calls a messaging product makes
+## Modules
 
-Before anything else these work exactly as documented. They are the acceptance list of packages 1 and 2.
-
-| Call | Used for |
-|---|---|
-| `GET /me/accounts`, `GET or POST /oauth/access_token` | connecting a page |
-| `GET /{id}?fields=id` | connecting an Instagram account |
-| `POST`, `GET`, `DELETE /{page or ig id}/subscribed_apps` | connecting and health |
-| `POST /{waba}/subscribed_apps`, `GET /{waba}/phone_numbers?fields=id&limit=100` | connecting a WhatsApp number |
-| `GET /{phone}?fields=quality_rating,status,code_verification_status` | health |
-| `GET`, `POST`, `DELETE /{waba}/message_templates` | templates |
-| `POST /{phone}/messages`, `POST /{page or ig id}/messages` | sending, read marks, typing |
-| `POST /{phone}/media`, `GET /{media}?fields=url,mime_type`, download of that address | media |
-| the `hub.challenge` request and signed webhooks to the addresses the product registered | receiving |
-
-The `WhatsAppBusinessPhoneNumber` object is absent from source 1. Its fields and edges come from source 2 and the reference pages, and the
-compiler merges them into the same form (`spec/additions/*.json`, each with its page), so the engine has one kind of specification.
-
-## Packages
-
-| # | Package | Folder |
-|---|---|---|
-| 1 | Engine, specification compiler, control API, seed, test harness | `src/core`, `scripts`, `src/control`, `seed` |
-| 2 | WhatsApp: messages, media, templates, phone numbers, profile, statuses, errors, 24 hour window, flows | `src/modules/whatsapp` |
-| 3 | WhatsApp voice calls | `src/modules/calling` |
-| 4 | Messenger and Pages | `src/modules/messenger`, `src/modules/pages` |
-| 5 | Instagram: messaging, media, comments, publishing | `src/modules/instagram` |
-| 6 | Login, apps, tokens, permissions, Business Manager | `src/modules/login`, `src/modules/business` |
-| 7 | Marketing API: ad accounts, campaigns, ad sets, ads, creatives, review and delivery state, budgets, insights, async reports | `src/modules/ads` |
-| 8 | Audiences, pixels, Conversions API, lead forms, catalogs | `src/modules/audiences`, `conversions`, `leads`, `catalog` |
-| 9 | The screen: phone for all three channels, calls, ads manager, business settings, webhook log, faults | `ui` |
-
+- `ads` — Marketing API: ad accounts, campaigns, ad sets, ads, creatives, review/delivery states, budgets, deterministic insights, targeting, rules, and async batch requests
+- `audiences` — Custom Audiences, lookalikes, hashed user uploads, and sharing
+- `business` — Business Manager portfolios, verification status, restrictions, app roles/access levels, and agency requests
+- `calling` — WhatsApp Business Calling signalling, permissions, and settings
+- `catalog` — product catalogs, items, batch updates, feeds, and diagnostics
+- `conversions` — Conversions API event ingestion, validation, deduplication, and stats
+- `instagram` — Instagram messaging, media publishing, comments, replies, insights, and hashtags
+- `leads` — Lead Ads forms, submissions, and webhooks
+- `login` — `/me`, `/me/accounts`, `/me/picture`, `/me/permissions`, `/{app}/subscriptions`, and `/{id}/subscribed_apps`
+- `messenger` — Messenger Send API, attachments, Messenger Profile, personas, labels, conversations, and Handover Protocol
+- `oauth` — OAuth login dialog, JS SDK endpoint, Embedded Signup v4, token exchange, `debug_token`, and data deletion callbacks
+- `pages` — Page reads, feed/posts, comments, insights, and permission checks
+- `whatsapp` — WhatsApp Cloud API messages, media, resumable uploads, templates, flows, phone numbers, profiles, health states, analytics, and limits
 
 ## Checks
 
-- `npm run check`: types, plus a script that fails on a file over 500 lines, a function over 100, an import across modules, SQL outside `store.ts`.
-- `npm test`: unit tests, under a minute, no internet, fixed clock and ids.
-- `npm run conformance`: Meta's official Business SDK, development dependency only, runs its calls against chatstage. It is the independent
-  judge of "the same as Meta": code we did not write.
-- `docs/coverage.md` is generated: every specified edge with `simulated`, `stored` or `missing`.
+- `npm run check`: runs `tsc --noEmit` and `scripts/check.ts` (file line limit `500`, function line limit `100`, no cross-module imports, SQL only in `src/core/store.ts`, no unguarded route collisions).
+- `npm test`: runs unit tests (`node --test`), offline with controlled clock and IDs.
+- `npm run conformance`: runs `facebook-nodejs-business-sdk` and documented-example checks against a loopback instance; writes [docs/conformance.md](docs/conformance.md).
+- `npm run coverage`: regenerates [docs/coverage.md](docs/coverage.md).
