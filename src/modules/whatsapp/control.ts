@@ -4,6 +4,7 @@
 import { paginateControl, windowOpenUntil } from '../../core/chat/index.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { handleAccountStateControl, handlePhoneStateControl, handleTemplateControl } from './control-state.ts';
+import { handleBusinessEcho, handleBusinessEchoEditOrDelete } from './control-echo.ts';
 import { handleFlowExchangeControl, handleGetFlowControl, handleRecordClickControl } from './control-flows.ts';
 import { controlError } from './errors.ts';
 import { issueMediaDownloadUrl, storeMediaAsset } from './media.ts';
@@ -424,6 +425,9 @@ export function buildWhatsappControlRoutes(): Array<{
     { method: 'POST', pattern: '/chats/:business/:contact/reactions', handler: handleCustomerReaction },
     { method: 'POST', pattern: '/chats/:business/:contact/messages/:id/edit', handler: (ctx, p) => handleCustomerEditOrUnsend(ctx, p, 'edit') },
     { method: 'POST', pattern: '/chats/:business/:contact/messages/:id/unsend', handler: (ctx, p) => handleCustomerEditOrUnsend(ctx, p, 'unsend') },
+    { method: 'POST', pattern: '/chats/:business/:contact/echoes', handler: handleBusinessEcho },
+    { method: 'POST', pattern: '/chats/:business/:contact/echoes/:id/edit', handler: (ctx, p) => handleBusinessEchoEditOrDelete(ctx, p, 'edit') },
+    { method: 'POST', pattern: '/chats/:business/:contact/echoes/:id/delete', handler: (ctx, p) => handleBusinessEchoEditOrDelete(ctx, p, 'delete') },
     { method: 'POST', pattern: '/chats/:business/:contact/messages/:id/click', handler: handleRecordClickControl },
     { method: 'GET', pattern: '/flows/:id', handler: handleGetFlowControl },
     { method: 'POST', pattern: '/flows/:id/exchange', handler: handleFlowExchangeControl },

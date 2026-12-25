@@ -425,3 +425,41 @@ export async function dispatchAccountWebhook(
     },
   });
 }
+
+// docs: business-messaging/whatsapp/webhooks/reference/smb_message_echoes
+export async function dispatchMessageEchoWebhook(
+  ctx: SimContext,
+  phone: GraphObject,
+  contact: WaContactRecord,
+  echoPayload: Record<string, unknown>,
+): Promise<void> {
+  const waba = findWabaForPhone(ctx, phone.id);
+  const wabaId = waba?.id ?? phone.id;
+  const metadata = buildMetadata(phone);
+  const omitPhone = Boolean(contact.phone_hidden);
+  const contactEntry: Record<string, unknown> = {
+    ...(omitPhone ? {} : { wa_id: contact.wa_id }),
+    user_id: contact.user_id,
+  };
+  const echoObj: Record<string, unknown> = {
+    from: metadata.display_phone_number,
+    ...(omitPhone ? {} : { to: contact.wa_id }),
+    to_user_id: contact.user_id,
+    ...echoPayload,
+  };
+  const value: Record<string, unknown> = {
+    messaging_product: 'whatsapp',
+    metadata,
+    contacts: [contactEntry],
+    message_echoes: [echoObj],
+  };
+  await ctx.webhooks.dispatch({
+    object: 'whatsapp_business_account',
+    objectId: wabaId,
+    field: 'smb_message_echoes',
+    payload: {
+      object: 'whatsapp_business_account',
+      entry: [{ id: wabaId, changes: [{ value, field: 'smb_message_echoes' }] }],
+    },
+  });
+}
