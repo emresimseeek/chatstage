@@ -6,6 +6,7 @@ import { installActivityWebhookObserver, recordGraphCall } from '../control/acti
 import { createControlHandler, type SecretsView } from '../control/index.ts';
 import { tryServeUiFile } from '../control/static.ts';
 import { renderDialogGatePage } from '../modules/oauth/gate.ts';
+import { createSipService, registerSipService, type SipService } from '../modules/calling/sip/index.ts';
 import { resolveSeedMode, SEED_IDS, SEED_SECRETS, seedWorld } from '../../seed/index.ts';
 import {
   AccessController,
@@ -38,6 +39,7 @@ import type { SimConfig, SimContext, SimModule } from './types.ts';
 import { captureRequestOrigin } from './url.ts';
 import { UsageTracker } from './usage.ts';
 import { WebhookDispatcher, type WebhookTransport } from './webhooks.ts';
+import { attachUpgradeHandlers, type WsUpgradeHandler } from './websocket.ts';
 
 export interface SimServerOptions {
   config?: Partial<SimConfig>;
@@ -48,6 +50,8 @@ export interface SimServerOptions {
   specDir?: string;
   skipTls?: boolean;
   webhookTransport?: WebhookTransport;
+  /** Optional WebSocket upgrade handlers (e.g. SIP SDES media bridge at /_sim/calling/sip/media/:callId). */
+  upgradeHandlers?: WsUpgradeHandler[];
 }
 
 export interface SimServerInstance {
@@ -359,6 +363,35 @@ function applyListeningPorts(config: SimConfig, httpPort: number, httpsPort: num
   }
 }
 
+async function createHttpListeners(
+  config: SimConfig,
+  opts: SimServerOptions,
+  handleRequest: (req: IncomingMessage, res: ServerResponse, isHttps: boolean) => Promise<void>,
+  onCaPem: (pem: string | null) => void,
+): Promise<{ httpServer: HttpServer; httpsServer: HttpsServer | null; httpPort: number; httpsPort: number; caPem: string | null }> {
+  // WebSocket upgrade hook: delegates HTTP/HTTPS Upgrade requests to src/core/websocket.ts
+  // (used by the SIP SDES media bridge at /_sim/calling/sip/media/:callId).
+  const upgradeHandlers: WsUpgradeHandler[] = opts.upgradeHandlers ?? [];
+  const httpServer = createHttpServer((req, res) => { void handleRequest(req, res, false); });
+  attachUpgradeHandlers(httpServer, upgradeHandlers);
+  const httpPort = await listenOn(httpServer, config.httpPort, config.host);
+
+  let httpsServer: HttpsServer | null = null;
+  let httpsPort = 0;
+  let caPem: string | null = null;
+  if (!opts.skipTls && config.enableHttps) {
+    const tls = createLocalTls(config.tlsNames, config.caOutPath, Date.now(), config.dataDir);
+    caPem = tls.caPem;
+    onCaPem(caPem);
+    httpsServer = createHttpsServer({ cert: tls.certPem, key: tls.keyPem }, (req, res) => {
+      void handleRequest(req, res, true);
+    });
+    attachUpgradeHandlers(httpsServer, upgradeHandlers);
+    httpsPort = await listenOn(httpsServer, config.httpsPort, config.host);
+  }
+  return { httpServer, httpsServer, httpPort, httpsPort, caPem };
+}
+
 export async function createSimServer(opts: SimServerOptions = {}): Promise<SimServerInstance> {
   const baseConfig = loadConfig();
   const config: SimConfig = { ...baseConfig, ...(opts.config ?? {}) };
@@ -421,18 +454,16 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   });
   let caPem: string | null = null;
   const handleRequest = makeRequestHandler(config, simContext, store, spec, router, access, controlHandler, () => shuttingDown, () => caPem);
-  const httpServer = createHttpServer((req, res) => { void handleRequest(req, res, false); });
-  const httpPort = await listenOn(httpServer, config.httpPort, config.host);
-
-  let httpsServer: HttpsServer | null = null;
-  let httpsPort = 0;
-  if (!opts.skipTls && config.enableHttps) {
-    const tls = createLocalTls(config.tlsNames, config.caOutPath, Date.now(), config.dataDir);
-    caPem = tls.caPem;
-    httpsServer = createHttpsServer({ cert: tls.certPem, key: tls.keyPem }, (req, res) => {
-      void handleRequest(req, res, true);
-    });
-    httpsPort = await listenOn(httpsServer, config.httpsPort, config.host);
+  const { httpServer, httpsServer, httpPort, httpsPort } = await createHttpListeners(config, opts, handleRequest, (pem) => { caPem = pem; });
+  let sipService: SipService | null = null;
+  let sipPort = 0;
+  if (config.sipPort !== undefined) {
+    const sipNames = [...new Set([...config.tlsNames, 'wa.meta.vc'])];
+    const sipTls = createLocalTls(sipNames, config.caOutPath, Date.now(), config.dataDir);
+    if (!caPem) caPem = sipTls.caPem;
+    sipService = createSipService(simContext, { tls: { certPem: sipTls.certPem, keyPem: sipTls.keyPem } });
+    registerSipService(simContext, sipService);
+    sipPort = await sipService.start();
   }
   applyListeningPorts(config, httpPort, httpsPort);
 
@@ -444,7 +475,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   pruneTimer?.unref?.();
 
   return {
-    config: { ...config, httpPort, httpsPort }, context: simContext, router, access,
+    config: { ...config, httpPort, httpsPort, ...(config.sipPort !== undefined ? { sipPort } : {}) }, context: simContext, router, access,
     httpPort, httpsPort, caPem, httpServer, httpsServer,
     async close(): Promise<void> {
       if (shuttingDown) return;
@@ -454,6 +485,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
       await Promise.all([
         closeServer(httpServer),
         httpsServer ? closeServer(httpsServer) : Promise.resolve(),
+        sipService ? sipService.close() : Promise.resolve(),
       ]);
       store.close();
     },

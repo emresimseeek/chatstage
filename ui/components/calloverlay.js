@@ -2,6 +2,7 @@
 import { clear, el } from '../lib/dom.js';
 import { formatDuration } from '../lib/format.js';
 import { CallPeer } from '../lib/webrtc.js';
+import { SipAudioBridge, supportsWebCodecsAudio } from '../lib/sip-audio.js';
 import { api } from '../lib/api.js';
 import { t } from '../i18n/index.js';
 import { renderAvatar } from './avatars.js';
@@ -15,11 +16,13 @@ export function createCallOverlay() {
   root.appendChild(audioEl);
 
   let peer = null;
+  let sipAudio = null;
   let call = null;
   let business = null;
   let errorMsg = '';
   let actionLink = null;
   let silentNotice = false;
+  let audioUnsupportedNotice = false;
   let timerId = null;
   let ringTimerId = null;
 
@@ -35,7 +38,35 @@ export function createCallOverlay() {
     stopTimer();
     stopRingTimer();
     silentNotice = false;
+    audioUnsupportedNotice = false;
     if (peer) { peer.close(); peer = null; }
+    if (sipAudio) { sipAudio.close(); sipAudio = null; }
+  }
+
+  function isSdesCall(c) {
+    return Boolean(c && (c.key_exchange === 'SDES' || c.media_ws));
+  }
+
+  async function ensureSipAudio(c) {
+    if (!c?.id || sipAudio) return;
+    if (!supportsWebCodecsAudio()) {
+      audioUnsupportedNotice = true;
+      render();
+      return;
+    }
+    try {
+      const bridge = new SipAudioBridge(c.id);
+      sipAudio = bridge;
+      await bridge.start();
+      silentNotice = Boolean(bridge.usingSilentAudio);
+      render();
+    } catch (err) {
+      if (sipAudio) { sipAudio.close(); sipAudio = null; }
+      if (err && err.code === 'webcodecs_unsupported') {
+        audioUnsupportedNotice = true;
+        render();
+      }
+    }
   }
 
   function scheduleRingTimeout() {
@@ -114,6 +145,9 @@ export function createCallOverlay() {
       silentNotice && !errorMsg && call.state !== 'ended'
         ? el('div', { class: 'call-notice' }, t('call.noMicSilent'))
         : null,
+      audioUnsupportedNotice && !errorMsg && call.state !== 'ended'
+        ? el('div', { class: 'call-notice' }, t('call.webcodecsUnsupported'))
+        : null,
       !errorMsg && endedDetail
         ? el('div', { class: 'call-notice' }, endedDetail)
         : null,
@@ -147,7 +181,7 @@ export function createCallOverlay() {
         ),
       );
     } else {
-      const muted = Boolean(peer?.muted);
+      const muted = Boolean(peer?.muted || sipAudio?.muted);
       controls.append(
         el('div', { class: 'call-btn-wrap' },
           el('button', {
@@ -261,9 +295,13 @@ export function createCallOverlay() {
   }
 
   function toggleMute() {
-    if (!peer) return;
-    peer.setMuted(!peer.muted);
-    render();
+    if (peer) {
+      peer.setMuted(!peer.muted);
+      render();
+    } else if (sipAudio) {
+      sipAudio.setMuted(!sipAudio.muted);
+      render();
+    }
   }
 
   function dismiss() {
@@ -289,6 +327,7 @@ export function createCallOverlay() {
         releasePeer();
       } else if (nextCall.state === 'active') {
         stopRingTimer();
+        if (isSdesCall(nextCall)) void ensureSipAudio(nextCall);
       } else {
         scheduleRingTimeout();
       }

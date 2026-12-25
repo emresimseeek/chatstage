@@ -211,6 +211,7 @@ export const tr = {
   'call.busy': 'Hat meşgul.',
   'call.failed': 'Arama başlatılamadı.',
   'call.rtcUnsupported': 'Bu tarayıcıda WebRTC desteklenmiyor.',
+  'call.webcodecsUnsupported': 'SDES aramalarının sesi için WebCodecs ve AudioWorklet gerekiyor. Arama sessiz olarak devam ediyor.',
   'call.waOnly': 'Sesli arama yalnızca WhatsApp kanalında kullanılabilir.',
 
   'wh.title': 'Webhooklar',

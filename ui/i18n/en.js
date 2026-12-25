@@ -211,6 +211,7 @@ export const en = {
   'call.busy': 'Busy.',
   'call.failed': 'Call could not be started.',
   'call.rtcUnsupported': 'WebRTC is not supported in this browser.',
+  'call.webcodecsUnsupported': 'Audio for SDES calls requires WebCodecs and AudioWorklet. The call continues without sound.',
   'call.waOnly': 'Voice calls are available on WhatsApp only.',
 
   'wh.title': 'Webhooks',
