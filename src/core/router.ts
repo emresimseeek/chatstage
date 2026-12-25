@@ -11,6 +11,7 @@ import {
 } from './errors.ts';
 import { getNumericModifier, parseFields, type FieldSelection } from './fields.ts';
 import { paginate, parsePagingParams } from './paging.ts';
+import { compareRouteSpecificity, matchPattern, nodeType, type CompiledRoute } from './route-match.ts';
 import { unwrapListType } from './spec.ts';
 import type {
   GraphObject,
@@ -19,84 +20,12 @@ import type {
   OutgoingResponse,
   Params,
   RequestContext,
-  Route,
   SimContext,
   SimModule,
 } from './types.ts';
 import { validateParams } from './validate.ts';
 
-export interface CompiledRoute {
-  route: Route;
-  segments: string[];
-  moduleName: string;
-  order: number;
-  literalCount: number;
-}
-
-/** Resolves a node id (including `me` by token type and host) and returns its specification type name. */
-export function nodeType(ctx: RequestContext, id: string): string | undefined {
-  let targetId = id;
-  if (id === 'me') {
-    const isIgHost = ctx.req.host === 'graph.instagram.com';
-    const token = ctx.token;
-    if (!token) return undefined;
-    if (isIgHost || token.type === 'instagram_user') {
-      if (token.pageId) {
-        const page = ctx.store.getObject(token.pageId);
-        const linked = page?.fields.instagram_business_account;
-        if (typeof linked === 'string') return ctx.store.getObject(linked)?.type ?? 'IGUser';
-      }
-      if (token.userId) {
-        const u = ctx.store.getObject(token.userId);
-        if (u?.type === 'IGUser') return 'IGUser';
-        const pages = ctx.store.listConnected(token.userId, 'accounts');
-        const ig = pages[0]?.fields.instagram_business_account;
-        if (typeof ig === 'string') return ctx.store.getObject(ig)?.type ?? 'IGUser';
-      }
-      return undefined;
-    }
-    if (token.type === 'page' && token.pageId) {
-      targetId = token.pageId;
-    } else if (token.userId) {
-      targetId = token.userId;
-    } else {
-      return undefined;
-    }
-  }
-  return ctx.store.getObject(targetId)?.type;
-}
-
-function compareRouteSpecificity(a: CompiledRoute, b: CompiledRoute): number {
-  const len = Math.max(a.segments.length, b.segments.length);
-  for (let i = 0; i < len; i += 1) {
-    const sa = a.segments[i];
-    const sb = b.segments[i];
-    const aLit = sa !== undefined && !sa.startsWith(':');
-    const bLit = sb !== undefined && !sb.startsWith(':');
-    if (aLit !== bLit) return aLit ? -1 : 1;
-  }
-  if (a.literalCount !== b.literalCount) return b.literalCount - a.literalCount;
-  return a.order - b.order;
-}
-
-export function matchPattern(pattern: string, segments: readonly string[]): Record<string, string> | null {
-  const pat = pattern.split('/').filter((s) => s.length > 0);
-  if (pat.length !== segments.length) {
-    return null;
-  }
-  const params: Record<string, string> = {};
-  for (let i = 0; i < pat.length; i += 1) {
-    const p = pat[i];
-    const s = segments[i];
-    if (p === undefined || s === undefined) return null;
-    if (p.startsWith(':')) {
-      params[p.slice(1)] = s;
-    } else if (p !== s) {
-      return null;
-    }
-  }
-  return params;
-}
+export { matchPattern, nodeType, type CompiledRoute };
 
 export class GraphRouter {
   readonly #sim: SimContext;
@@ -265,6 +194,10 @@ export class GraphRouter {
       }
       const fieldsParam = ctx.req.query.get('fields') ?? (typeof ctx.req.params.fields === 'string' ? ctx.req.params.fields : undefined);
       const selections = parseFields(fieldsParam);
+      const fieldNames = selections.map((s) => s.name);
+      for (const hook of this.#getHooks(obj.type)) {
+        hook.beforeRead?.(ctx, obj, fieldNames);
+      }
       return { status: 200, body: this.serializeObject(ctx, obj, selections) };
     }
     if (method === 'POST') {
@@ -315,7 +248,16 @@ export class GraphRouter {
       const items = this.#sim.store.listConnected(parent.id, edge);
       const fieldsParam = ctx.req.query.get('fields') ?? (typeof ctx.req.params.fields === 'string' ? ctx.req.params.fields : undefined);
       const selections = parseFields(fieldsParam);
-      const serialized = items.map((child) => this.serializeObject(ctx, child, selections));
+      const fieldNames = selections.map((s) => s.name);
+      for (const hook of this.#getHooks(hookKey)) {
+        hook.beforeRead?.(ctx, parent, fieldNames);
+      }
+      const serialized = items.map((child) => {
+        for (const hook of this.#getHooks(child.type)) {
+          hook.beforeRead?.(ctx, child, fieldNames);
+        }
+        return this.serializeObject(ctx, child, selections);
+      });
       const pagingInput = parsePagingParams(ctx.req.query, ctx.req.params);
       const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
       const paged = paginate(serialized, pagingInput, baseUrl, ctx.req.query);
