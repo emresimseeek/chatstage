@@ -11,12 +11,12 @@ import { buildVoicePlayer } from './voice.js';
 
 function waTailSvg(isIn) {
   const path = isIn
-    ? 'M0 0 L7.2 0 C8.0 0 8.3 0.9 7.7 1.6 L0 10.5 Z'
-    : 'M8 0 L0.8 0 C0.0 0 -0.3 0.9 0.3 1.6 L8 10.5 Z';
+    ? 'M0 0 H5.2 C7.0 0 7.7 1.7 6.3 3.1 C3.8 5.6 1.7 8.6 0.6 11.5 C0.4 12.0 0 11.8 0 11.2 Z'
+    : 'M8 0 H2.8 C1.0 0 0.3 1.7 1.7 3.1 C4.2 5.6 6.3 8.6 7.4 11.5 C7.6 12.0 8 11.8 8 11.2 Z';
   const svg = svgIcon([{ d: path, fill: 'currentColor', stroke: 'none' }], 8, 0);
   svg.setAttribute('width', '8');
-  svg.setAttribute('height', '11');
-  svg.setAttribute('viewBox', '0 0 8 11');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('viewBox', '0 0 8 12');
   svg.setAttribute('class', 'wa-tail');
   return svg;
 }

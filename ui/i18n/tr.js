@@ -1,5 +1,8 @@
 // Turkish UI strings (keeps standard developer terms in English; exact key parity with en.js).
+import { trViews } from './tr-views.js';
+
 export const tr = {
+  ...trViews,
   'app.name': 'meta-sim',
   'nav.phone': 'Telefon',
   'nav.webhooks': 'Webhooks',

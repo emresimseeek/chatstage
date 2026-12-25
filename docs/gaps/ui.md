@@ -21,7 +21,11 @@ Notes recorded while building `ui/` against `docs/contracts.md` and `src/control
 
 ## Business and Ads views
 
-- `Business` and `Ads` navigation entries render honest "not ready" placeholder views as requested until the corresponding modules and screen designs are wired.
+- `Ads` and `Business` views are now connected to the Graph API (discovering the active `user` token via `GET /_sim/world`) and module control endpoints under `/_sim/ads/*`, `/_sim/leads/*`, `/_sim/conversions/*`, `/_sim/business/*`, `/_sim/whatsapp/*`, and `/_sim/calling/*`.
+- Note on seeded `LeadgenForm` (`100000000301`): when `src/modules/business/index.ts` creates a `BusinessUser` with ID `100000000301` before `leads` seeds, `LeadgenForm` is skipped. The Lead forms tab detects this collision and displays an explicit notice instead of failing silently.
+- `GET /{userId}/adaccounts` currently answers `(#100 / 33)` on the engine; the Ads view therefore reads ad account IDs through `GET /{businessId}/owned_ad_accounts` and fetches each account's fields via `GET /{actId}?fields=id,name,currency,account_status`.
+- App webhook subscriptions are currently derived from `GET /_sim/webhooks` because `src/control/index.ts` does not expose a dedicated `GET /_sim/subscriptions` list endpoint.
+- No `ui/views/placeholder.js` link remains in `ui/app.js`; the file is left in place untouched until explicitly retired.
 
 ## Control API errors
 

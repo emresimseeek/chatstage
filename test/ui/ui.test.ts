@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { en } from '../../ui/i18n/en.js';
 import { tr } from '../../ui/i18n/tr.js';
+import {
+  aggregateInsightRows,
+  currencyOffset,
+  formatMinorBudget,
+  formatMoney,
+  indexInsightsBy,
+  maskSecret,
+  pickPrimaryResult,
+  statusTone,
+} from '../../ui/lib/ads-math.js';
 import { formatBytes, formatDuration, prettyJson, windowStatus } from '../../ui/lib/format.js';
 import { buildRouteHash, parseRoute } from '../../ui/lib/router.js';
 import { annotateMessageGroups, applyStatusEvent, mergeChatsAndContacts, upsertMessage } from '../../ui/lib/store.js';
@@ -94,5 +104,46 @@ describe('ui store helpers', () => {
     assert.equal(groups[3]?.isFirst, true);
     assert.equal(groups[4]?.isFirst, true);
     assert.equal(groups[4]?.isLast, true);
+  });
+});
+
+describe('ui ads math and business helpers', () => {
+  it('formats currency budgets respecting zero-decimal currencies', () => {
+    assert.equal(currencyOffset('USD'), 100);
+    assert.equal(currencyOffset('JPY'), 1);
+    assert.equal(formatMoney(42.5, 'USD'), '42.50 USD');
+    assert.equal(formatMinorBudget(5000, 'USD'), '50.00 USD');
+    assert.equal(formatMinorBudget(1500, 'JPY'), '1,500 JPY');
+    assert.equal(formatMinorBudget(0, 'USD'), '');
+  });
+
+  it('picks primary result and aggregates insight rows by entity id', () => {
+    assert.deepEqual(
+      pickPrimaryResult([{ action_type: 'link_click', value: '12' }, { action_type: 'purchase', value: '3' }]),
+      { type: 'purchase', count: 3 },
+    );
+    const rows = [
+      { ad_id: 'a1', spend: '10.50', impressions: '1000', clicks: '25', actions: [{ action_type: 'purchase', value: '2' }] },
+      { ad_id: 'a1', spend: '4.50', impressions: '500', clicks: '10', actions: [{ action_type: 'purchase', value: '1' }] },
+      { ad_id: 'a2', spend: '5.00', impressions: '400', clicks: '8', actions: [{ action_type: 'lead', value: '4' }] },
+    ];
+    const tot = aggregateInsightRows(rows);
+    assert.equal(tot.spend, 20);
+    assert.equal(tot.impressions, 1900);
+    assert.equal(tot.clicks, 43);
+    assert.equal(tot.resultType, 'purchase');
+    assert.equal(tot.results, 3);
+    const byAd = indexInsightsBy(rows, 'ad_id');
+    assert.equal(byAd.get('a1')?.spend, 15);
+    assert.equal(byAd.get('a2')?.resultType, 'lead');
+  });
+
+  it('maps status tones and masks secrets safely', () => {
+    assert.equal(statusTone('ACTIVE'), 'ok');
+    assert.equal(statusTone('DISAPPROVED'), 'danger');
+    assert.equal(statusTone('CAMPAIGN_PAUSED'), 'warn');
+    assert.equal(maskSecret('sim-user-token-0001'), 'sim-••••••••0001');
+    assert.equal(maskSecret('short'), '••••••••');
+    assert.equal(maskSecret(''), '—');
   });
 });
