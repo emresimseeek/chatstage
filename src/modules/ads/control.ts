@@ -1,5 +1,5 @@
 // Control API handlers for /_sim/ads/* and seed defaults for the ad account.
-// Contract: docs/contracts.md#ads-module-ads
+// Contract: docs/control-api.md#ads-leads-conversions-business-and-oauth
 import type { OutgoingResponse, RequestContext, Route, SimContext } from '../../core/types.ts';
 import { ACCOUNT_STATUS } from './constants.ts';
 import {

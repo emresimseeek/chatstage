@@ -1,6 +1,6 @@
 // Shared internal types for the WhatsApp Cloud API module.
 // docs: business-messaging/whatsapp/messages/send-messages.md
-// docs: docs/contracts.md
+// docs: docs/control-api.md
 
 export type WaMessageStatus = 'accepted' | 'sent' | 'delivered' | 'read' | 'played' | 'failed';
 

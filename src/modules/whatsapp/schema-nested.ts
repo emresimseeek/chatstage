@@ -1,5 +1,5 @@
 // Complete nested JSON schema validators for WhatsApp Cloud API POST /{phone}/messages.
-// Derived from reference/spec/openapi/business-messaging-api_v23.0.yaml and recorded API errors (December 2026).
+// Derived from Meta's OpenAPI specification (business-messaging-api v23.0) and recorded API errors (December 2026).
 // docs: business-messaging/whatsapp/messages/send-messages.md
 import type { ErrorLocale } from '../../core/errors.ts';
 import type { SimContext } from '../../core/types.ts';

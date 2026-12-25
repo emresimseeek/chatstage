@@ -295,7 +295,7 @@ export async function runWhatsAppAssetsDocs(env: ConformanceEnv, results: CheckR
       suite: 'docs',
       module: 'calling',
       name: 'WA trigger inbound customer call via control API',
-      docPage: 'docs/contracts.md',
+      docPage: 'docs/control-api.md',
       passed: false,
       request: 'POST /_sim/calling/calls',
       expected: 'HTTP 200 with call id',

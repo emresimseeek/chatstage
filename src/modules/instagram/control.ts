@@ -1,4 +1,4 @@
-// Control API for Instagram under /_sim/instagram/* matching docs/contracts.md
+// Control API for Instagram under /_sim/instagram/* matching docs/control-api.md
 // plus story mention, story reply, comments, mentions and container status controls.
 import { controlError as err, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';

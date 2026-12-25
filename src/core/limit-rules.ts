@@ -1,6 +1,6 @@
 // Documented rate limit rule definitions and error metadata.
-// Every published value cites its reference/docs file and line.
-// Unpublished limits are marked `published: false` and documented in docs/gaps/limits.md.
+// Every published value cites its Meta documentation page and section.
+// Unpublished limits are marked `published: false` and documented in docs/limits-and-faults.md.
 
 export type LimitKind = 'rolling' | 'token_bucket' | 'score' | 'switch';
 export type LimitGroup = 'graph' | 'whatsapp' | 'messenger' | 'instagram' | 'ads' | 'catalog';
@@ -42,11 +42,11 @@ function r(
 }
 
 export const DEFAULT_LIMIT_RULES: readonly LimitRuleConfig[] = [
-  // General Graph API limits (graph-api/overview/rate-limiting absent from local mirror -> docs/gaps/limits.md)
+  // General Graph API limits (capacity unpublished; see docs/limits-and-faults.md)
   r('graph_app', 'graph', 'App-level calls / hour', 'Uygulama düzeyi çağrı / saat', 5000, HOUR, 4, 'Application request limit reached', 'ads-commerce/marketing-api/overview/rate-limiting.md:95 (code 4; capacity gap)', { published: false }),
   r('graph_user', 'graph', 'User-level calls / hour', 'Kullanıcı düzeyi çağrı / saat', 5000, HOUR, 17, 'User request limit reached', 'ads-commerce/marketing-api/error-reference.md:14 (code 17; capacity gap)', { published: false }),
-  r('graph_page', 'graph', 'Page-level calls / hour', 'Sayfa düzeyi çağrı / saat', 4800, HOUR, 32, 'Page request limit reached', 'docs/gaps/limits.md (code 32; graph-api rate-limiting page absent)', { published: false }),
-  r('buc_pages', 'graph', 'BUC Pages / hour', 'BUC Sayfa / saat', 4800, HOUR, 80001, 'There have been too many calls to this Page. Wait a bit and try again.', 'docs/gaps/limits.md (code 80001; capacity gap)', { published: false }),
+  r('graph_page', 'graph', 'Page-level calls / hour', 'Sayfa düzeyi çağrı / saat', 4800, HOUR, 32, 'Page request limit reached', 'graph-api/overview/rate-limiting (code 32; capacity unpublished)', { published: false }),
+  r('buc_pages', 'graph', 'BUC Pages / hour', 'BUC Sayfa / saat', 4800, HOUR, 80001, 'There have been too many calls to this Page. Wait a bit and try again.', 'graph-api/overview/rate-limiting (code 80001; capacity unpublished)', { published: false }),
   r('buc_instagram', 'instagram', 'BUC Instagram account / hour', 'BUC Instagram hesabı / saat', 200, HOUR, 80002, 'There have been too many calls to this Instagram account. Wait a bit and try again. For more info, please refer to /docs/graph-api/overview/rate-limiting.', 'ads-commerce/marketing-api/reference/ad-account/instagram_accounts.md:123 (code 80002; capacity gap)', { published: false }),
   r('buc_waba', 'whatsapp', 'WABA management / hour (inactive)', 'WABA yönetim / saat (pasif)', 200, HOUR, 80008, TOO_MANY_WABA, 'business-messaging/whatsapp/about-the-platform.md:260'),
   r('buc_waba_active', 'whatsapp', 'WABA management / hour (active)', 'WABA yönetim / saat (aktif)', 5000, HOUR, 80008, TOO_MANY_WABA, 'business-messaging/whatsapp/about-the-platform.md:260'),
@@ -58,7 +58,7 @@ export const DEFAULT_LIMIT_RULES: readonly LimitRuleConfig[] = [
   r('wa_throughput_coex', 'whatsapp', 'WA throughput (mps, Business app)', 'WA throughput (mps, Business uygulaması)', 20, SEC, 130429, 'Rate limit hit', 'business-messaging/whatsapp/throughput.md:13'),
   r('wa_pair', 'whatsapp', 'WA pair limit (1 / 6s, burst 45)', 'WA pair limiti (1 / 6sn, burst 45)', 45, 6 * SEC, 131056, 'Pair rate limit hit', 'business-messaging/whatsapp/about-the-platform.md:291', { kind: 'token_bucket', burst: 45, refillMs: 6 * SEC }),
   r('wa_marketing_per_user', 'whatsapp', 'WA per-user marketing limit (131049)', 'WA kullanıcı başı pazarlama limiti (131049)', 1, DAY, 131049, 'This message was not delivered to maintain healthy ecosystem engagement.', 'business-messaging/whatsapp/templates/marketing-templates/per-user-limits.md:7', { kind: 'switch', enabled: false, published: false, httpStatus: 400, switchOnly: true }),
-  r('wa_spam', 'whatsapp', 'WA spam rate limit (131048)', 'WA spam rate limit (131048)', 1, DAY, 131048, 'Spam rate limit hit', 'docs/gaps/limits.md (131048 rule not published)', { kind: 'switch', enabled: false, published: false, httpStatus: 400, switchOnly: true }),
+  r('wa_spam', 'whatsapp', 'WA spam rate limit (131048)', 'WA spam rate limit (131048)', 1, DAY, 131048, 'Spam rate limit hit', 'business-messaging/whatsapp/support/error-codes (131048 rule unpublished)', { kind: 'switch', enabled: false, published: false, httpStatus: 400, switchOnly: true }),
 
   // Messenger Platform limits
   r('msgr_24h', 'messenger', 'Messenger calls / 24h (200 × engaged)', 'Messenger çağrı / 24sa (200 × etkileşimli)', 200, DAY, 32, 'Page request limit reached', 'business-messaging/messenger-platform/overview/rate-limiting.md:11'),

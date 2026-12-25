@@ -1,5 +1,5 @@
-// Control API handlers under /_sim/whatsapp/* matching docs/contracts.md.
-// docs: docs/contracts.md
+// Control API handlers under /_sim/whatsapp/* matching docs/control-api.md.
+// docs: docs/control-api.md
 // docs: business-messaging/whatsapp/webhooks/reference/messages/*.md
 import { paginateControl, windowOpenUntil } from '../../core/chat/index.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';

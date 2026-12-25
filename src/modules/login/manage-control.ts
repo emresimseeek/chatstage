@@ -6,7 +6,7 @@ import type { OutgoingResponse, RequestContext, Route } from '../../core/types.t
 import { VALID_SUBSCRIPTION_FIELDS, VALID_SUBSCRIPTION_OBJECTS } from './subscriptions.ts';
 import { buildSampleWebhookPayload, hasSamplePayload } from './webhook-samples.ts';
 
-// All 86 permissions extracted from reference/docs/development/permissions.md, grouped by product area.
+// All 86 permissions extracted from Meta permissions documentation (development/permissions), grouped by product area.
 export const PERMISSION_GROUPS: ReadonlyArray<{ group: string; permissions: readonly string[] }> = [
   {
     group: 'pages',

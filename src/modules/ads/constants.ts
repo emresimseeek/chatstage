@@ -10,7 +10,7 @@ export interface CurrencySpec {
   minDailyBudget: number;
 }
 
-// Offset table from reference/docs/ads-commerce/marketing-api/currencies.md.
+// Offset table from Meta Marketing API currencies documentation (ads-commerce/marketing-api/currencies).
 // Minimum daily budgets for minor currencies are set in minor units (offset-scaled)
 // using USD $1.00 = 100 as the baseline where Meta does not publish a fixed per-currency table.
 export const CURRENCIES: Record<string, CurrencySpec> = {

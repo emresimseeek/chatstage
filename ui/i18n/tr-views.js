@@ -134,7 +134,7 @@ export const trViews = {
   'leads.organic': 'Organik',
   'leads.paid': 'Reklam',
   'leads.selectForm': 'Alanları ve kayıtları görmek için bir lead form seçin.',
-  'leads.collisionNote': 'Bu object ID şu anda başka bir node type tarafından kullanılıyor. Bkz. docs/gaps/ui.md.',
+  'leads.collisionNote': 'Bu object ID şu anda başka bir node type tarafından kullanılıyor. Bkz. docs/differences.md.',
 
   // Conversions tab
   'conv.events': 'Conversion events',

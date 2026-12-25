@@ -1,5 +1,5 @@
-// Control API under /_sim/messenger/* implementing docs/contracts.md.
-// docs: docs/contracts.md
+// Control API under /_sim/messenger/* implementing docs/control-api.md.
+// docs: docs/control-api.md
 import { controlError, parseControlLimit, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
 import {

@@ -72,8 +72,8 @@ function handleAccountInsights(ctx: RequestContext, igUser: GraphObject): Outgoi
     if (target.loginMode === 'instagram' && FB_ONLY_USER_METRICS.has(name)) {
       throw igFacebookLoginOnly(`Account insight metric '${name}'`);
     }
-    // Invented deterministic numbers (clearly marked in id/description metadata only where safe,
-    // documented in docs/gaps/instagram.md).
+    // Invented deterministic numbers (clearly marked in description metadata,
+    // documented in docs/differences.md).
     const value = deterministicNumber(`${igUser.id}:${name}:${period}`, 10, 500);
     if (metricType === 'total_value') {
       return {

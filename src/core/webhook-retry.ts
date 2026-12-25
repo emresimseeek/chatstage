@@ -1,5 +1,5 @@
 // Per-object webhook retry schedules and failure-window constants.
-// Exact retry intervals are not published by Meta; documented total windows are preserved (docs/gaps/limits.md).
+// Exact retry intervals are not published by Meta; documented total windows are preserved (see docs/limits-and-faults.md).
 // docs: business-messaging/whatsapp/webhooks/create-webhook-endpoint.md:95-97 (7 days, decreasing frequency)
 // docs: business-messaging/messenger-platform/webhooks.md:318-323 (15m alert, 1h disable/unsubscribe)
 // docs: instagram-platform/webhooks/setup.md:142-145 (36 hours, decreasing frequency)

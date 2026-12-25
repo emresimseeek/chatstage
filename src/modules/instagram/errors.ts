@@ -159,8 +159,8 @@ export function igNotEnoughViewers(): GraphError {
   });
 }
 
-// Messaging errors: exact subcodes for messaging window / consent / private reply are absent
-// from the local reference mirror (see docs/gaps/instagram.md).
+// Messaging errors: exact subcodes for messaging window / consent / private reply are not published
+// on the linked messaging pages (see docs/differences.md).
 export function igOutsideMessagingWindow(windowLabel: string): GraphError {
   return igError({
     status: 400,

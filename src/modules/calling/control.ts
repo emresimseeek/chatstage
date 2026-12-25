@@ -1,4 +1,4 @@
-// Control API under /_sim/calling/* matching docs/contracts.md.
+// Control API under /_sim/calling/* matching docs/control-api.md.
 import { GraphError } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
 import {

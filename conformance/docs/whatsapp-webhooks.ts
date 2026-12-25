@@ -1,5 +1,5 @@
 // Documented WhatsApp webhook payload & signature conformance checks.
-// Expected shapes derived from reference/docs/business-messaging/whatsapp/webhooks/reference/**
+// Expected shapes derived from Meta's WhatsApp Cloud API webhook reference documentation.
 import { checkShape, compactJson, S, type Shape } from '../shape.ts';
 import type { CheckResult, ConformanceEnv, WebhookRecord } from '../types.ts';
 

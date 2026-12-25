@@ -1,5 +1,5 @@
 // Documented Meta webhook sample payloads per subscription object and field.
-// Only fields with a documented payload shape in reference/docs are included;
+// Only fields with a documented payload shape in Meta's webhook reference are included;
 // unlisted fields return null so the UI disables the Test button honestly.
 // docs: graph-api/webhooks/getting-started.md
 // docs: business-messaging/whatsapp/webhooks/reference/messages.md

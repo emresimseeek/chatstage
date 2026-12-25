@@ -1,5 +1,5 @@
 // Documented WhatsApp Cloud API message request/response conformance checks.
-// Every expected shape is derived from reference/docs/business-messaging/whatsapp/messages/*.md.
+// Every expected shape is derived from Meta's WhatsApp Cloud API messages documentation.
 import { checkShape, compactJson, S } from '../shape.ts';
 import type { CheckResult, ConformanceEnv } from '../types.ts';
 

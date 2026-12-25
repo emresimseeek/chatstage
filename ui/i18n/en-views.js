@@ -134,7 +134,7 @@ export const enViews = {
   'leads.organic': 'Organic',
   'leads.paid': 'Paid',
   'leads.selectForm': 'Select a lead form to view its fields and submissions.',
-  'leads.collisionNote': 'This object ID is currently occupied by another node type. Check docs/gaps/ui.md.',
+  'leads.collisionNote': 'This object ID is currently occupied by another node type. Check docs/differences.md.',
 
   // Conversions tab
   'conv.events': 'Conversion events',
