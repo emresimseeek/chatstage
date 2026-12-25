@@ -1,3 +1,7 @@
+# The data folder is made on the build machine, so that other platforms need no emulation.
+FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS files
+RUN mkdir /data
+
 FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 
 WORKDIR /app
@@ -8,7 +12,7 @@ COPY --chown=1000:1000 seed ./seed
 COPY --chown=1000:1000 spec ./spec
 COPY --chown=1000:1000 ui ./ui
 
-RUN mkdir -p /data && chown 1000:1000 /data
+COPY --from=files --chown=1000:1000 /data /data
 
 ENV NODE_ENV=production \
     CHATSTAGE_HOST=0.0.0.0 \
