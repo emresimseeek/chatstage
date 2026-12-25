@@ -80,6 +80,7 @@ export function renderAppWebhooks(ctx, app) {
   const onlySubChk = el('input', { type: 'checkbox' });
   const countEl = el('span', { class: 'muted bm-xs tabular' });
   const fieldsHost = el('div', { class: 'bm-wh-fields' });
+  let savedFields = new Set();
   let selectedFields = new Set();
 
   function loadObjectDefaults() {
@@ -88,7 +89,8 @@ export function renderAppWebhooks(ctx, app) {
     const existing = subs.find((s) => s.object === obj);
     urlIn.value = existing?.callback_url || '';
     verifyIn.value = existing?.verify_token || 'sim-verify-token';
-    selectedFields = new Set(existing ? (existing.fields || []).map((f) => f.name) : []);
+    savedFields = new Set(existing ? (existing.fields || []).map((f) => f.name) : []);
+    selectedFields = new Set(savedFields);
     renderFields();
   }
 
@@ -99,8 +101,22 @@ export function renderAppWebhooks(ctx, app) {
     const q = searchIn.value.trim().toLowerCase();
     const onlySub = onlySubChk.checked;
     const allFields = meta?.fields || [];
-    const shown = allFields.filter((f) => (!q || f.name.toLowerCase().includes(q)) && (!onlySub || selectedFields.has(f.name)));
-    countEl.textContent = `${selectedFields.size} subscribed · ${meta?.with_sample ?? 0} testable / ${allFields.length} fields`;
+    const shown = allFields.filter((f) => (!q || f.name.toLowerCase().includes(q)) && (!onlySub || selectedFields.has(f.name) || savedFields.has(f.name)));
+    let added = 0;
+    let removed = 0;
+    for (const name of selectedFields) {
+      if (!savedFields.has(name)) added += 1;
+    }
+    for (const name of savedFields) {
+      if (!selectedFields.has(name)) removed += 1;
+    }
+    clear(countEl);
+    countEl.append(`${savedFields.size} saved`);
+    if (added > 0 || removed > 0) {
+      const delta = [added > 0 ? `+${added}` : '', removed > 0 ? `-${removed}` : ''].filter(Boolean).join(', ');
+      countEl.append(' · ', el('span', { class: 'bm-wh-unsaved' }, `${delta} unsaved`));
+    }
+    countEl.append(` · ${meta?.with_sample ?? 0} testable / ${allFields.length} fields`);
 
     if (shown.length === 0) {
       fieldsHost.appendChild(el('div', { class: 'empty-state' }, allFields.length === 0 ? 'No documented field list for this object.' : bt('common.empty')));

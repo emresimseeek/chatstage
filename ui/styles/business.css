@@ -129,6 +129,7 @@
 .bm-req-sum { cursor: pointer; user-select: none; padding: 4px 0; }
 
 /* Webhooks & grouped permissions */
+.bm-wh-unsaved { color: var(--warn); font-weight: 600; }
 .bm-wh-fields { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
 .bm-wh-field-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .bm-wh-field-row:last-child { border-bottom: 0; }
