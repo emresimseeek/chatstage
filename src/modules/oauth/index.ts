@@ -26,6 +26,7 @@ import { handleDialogCancel, handleDialogSubmit, handleOAuthDialog } from './dia
 import { renderGateScript } from './gate.ts';
 import { buildJsSdk } from './sdk.ts';
 import {
+  clampOAuthClockRewind,
   clearUserPermissions,
   getDeletionRecord,
   getOAuthCode,
@@ -485,14 +486,9 @@ const oauthModule: SimModule = {
     { method: 'POST', pattern: '/data_deletion/callback', public: true, handler: handleDataDeletionCallback },
     { method: 'GET', pattern: '/data_deletion/status/:code', public: true, handler: handleDataDeletionStatus },
   ],
-  hooks: {
-    Application: {
-      read: {
-        config_ids: (ctx, obj) => listOAuthConfigs(ctx.store, obj.id).map((c) => c.id),
-      },
-    },
-  },
+  hooks: { Application: { read: { config_ids: (ctx, obj) => listOAuthConfigs(ctx.store, obj.id).map((c) => c.id) } } },
   control: buildOAuthControlRoutes(),
+  init: (ctx) => { ctx.clock.onRewind?.((nowMs) => clampOAuthClockRewind(ctx, nowMs)); },
   seed: seedOAuth,
 };
 

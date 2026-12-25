@@ -44,8 +44,31 @@ function isSandboxPhone(phone: GraphObject): boolean {
   return phone.fields.account_mode === 'SANDBOX';
 }
 
-function pruneTimestamps(list: readonly number[], cutoffMs: number): number[] {
-  return list.filter((ts) => ts >= cutoffMs).slice(-MAX_HISTORY_ENTRIES);
+function pruneTimestamps(list: readonly number[], cutoffMs: number, nowMs: number): number[] {
+  return list.filter((ts) => Number.isFinite(ts) && ts >= cutoffMs && ts <= nowMs).slice(-MAX_HISTORY_ENTRIES);
+}
+
+/** Removes future rate/permission timestamps and caps temporary permission expiry after a clock rewind. */
+export function clampCallingPermissionsOnRewind(ctx: SimContext, nowMs: number): void {
+  const nowSec = Math.floor(nowMs / 1000);
+  for (const [phoneId, list] of checkRateBuckets) {
+    const kept = pruneTimestamps(list, nowMs - CALL_PERM_CHECK_RATE_WINDOW_MS, nowMs);
+    if (kept.length > 0) checkRateBuckets.set(phoneId, kept);
+    else checkRateBuckets.delete(phoneId);
+  }
+  for (const obj of ctx.store.listObjects('SimCallPermission', 500)) {
+    const perm = obj.fields as unknown as StoredPermission;
+    const req = pruneTimestamps(Array.isArray(perm.request_timestamps) ? perm.request_timestamps : [], nowMs - WEEK_MS, nowMs);
+    const conn = pruneTimestamps(Array.isArray(perm.connected_call_timestamps) ? perm.connected_call_timestamps : [], nowMs - DAY_MS, nowMs);
+    let changed = req.length !== (perm.request_timestamps?.length ?? 0) || conn.length !== (perm.connected_call_timestamps?.length ?? 0);
+    perm.request_timestamps = req;
+    perm.connected_call_timestamps = conn;
+    if (perm.state === 'temporary' && perm.until !== null && perm.until > nowSec + PERM_TEMP_DURATION_SEC) {
+      perm.until = nowSec + PERM_TEMP_DURATION_SEC;
+      changed = true;
+    }
+    if (changed) savePermission(ctx, perm);
+  }
 }
 
 function effectivePermission(ctx: SimContext, perm: StoredPermission): {
@@ -61,7 +84,7 @@ function effectivePermission(ctx: SimContext, perm: StoredPermission): {
 
 function enforceCheckRateLimit(ctx: SimContext, phoneId: string): void {
   const nowMs = ctx.clock.nowMs();
-  const bucket = pruneTimestamps(checkRateBuckets.get(phoneId) ?? [], nowMs - CALL_PERM_CHECK_RATE_WINDOW_MS);
+  const bucket = pruneTimestamps(checkRateBuckets.get(phoneId) ?? [], nowMs - CALL_PERM_CHECK_RATE_WINDOW_MS, nowMs);
   if (bucket.length >= CALL_PERM_CHECK_RATE_LIMIT) {
     throw callingError(429, 613, 'Fetch Call Permission For Consumer Phone Number API Limit Hit');
   }
@@ -127,9 +150,9 @@ export function handleGetCallPermissions(
     savePermission(ctx, perm);
   }
 
-  const req24h = pruneTimestamps(perm.request_timestamps, nowMs - DAY_MS);
-  const req7d = pruneTimestamps(perm.request_timestamps, nowMs - WEEK_MS);
-  const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS);
+  const req24h = pruneTimestamps(perm.request_timestamps, nowMs - DAY_MS, nowMs);
+  const req7d = pruneTimestamps(perm.request_timestamps, nowMs - WEEK_MS, nowMs);
+  const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS, nowMs);
   const { limit24h, limit7d } = getRequestLimits(phone);
   const restrictedBic = getActiveRestrictions(ctx, settings).some((r) => r.type === 'RESTRICTED_BUSINESS_INITIATED_CALLING');
 
@@ -185,7 +208,7 @@ export function checkBusinessCallPermission(ctx: SimContext, phone: GraphObject,
   } else if (!hasPermission) {
     throw callingError(400, 138006, 'No approved call permission found', 'Obtain temporary or permanent call permission before placing a business-initiated call.');
   }
-  const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS);
+  const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS, nowMs);
   if (conn24h.length >= CONNECTED_CALLS_LIMIT_24H) {
     const nextAt = oldestExpirySec(conn24h, DAY_MS) ?? ctx.clock.nowSeconds() + DAY_SEC;
     throw callingError(400, 138012, 'Business Initiated Calls Limit Hit', `Maximum ${CONNECTED_CALLS_LIMIT_24H} connected calls per 24h reached. Next call allowed at ${nextAt}.`);
@@ -206,8 +229,8 @@ export function recordPermissionRequest(ctx: SimContext, phone: GraphObject, con
   if (eff.state === 'permanent') {
     throw callingError(400, 138017, "Call permission request can't be sent because a permanent permission already exists.");
   }
-  const req24h = pruneTimestamps(perm.request_timestamps, nowMs - DAY_MS);
-  const req7d = pruneTimestamps(perm.request_timestamps, nowMs - WEEK_MS);
+  const req24h = pruneTimestamps(perm.request_timestamps, nowMs - DAY_MS, nowMs);
+  const req7d = pruneTimestamps(perm.request_timestamps, nowMs - WEEK_MS, nowMs);
   const { limit24h, limit7d } = getRequestLimits(phone);
   if (req24h.length >= limit24h || req7d.length >= limit7d) {
     throw callingError(400, 138009, 'Call Permission Request Limit Hit', `Limits: ${limit24h}/24h, ${limit7d}/7d.`);
@@ -224,7 +247,7 @@ export function recordConnectedCall(ctx: SimContext, phone: GraphObject, contact
   perm.unanswered_count = 0;
   perm.warning_sent = false;
   if (isBusinessInitiated) {
-    const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS);
+    const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS, nowMs);
     perm.connected_call_timestamps = [...conn24h, nowMs];
   }
   savePermission(ctx, perm);

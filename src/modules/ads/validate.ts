@@ -32,7 +32,7 @@ export function checkRateBucket(
 ): void {
   const now = ctx.clock.nowMs();
   const raw = Array.isArray(obj.fields[key]) ? obj.fields[key] : [];
-  const recent = raw.map((v) => Number(v)).filter((ts) => Number.isFinite(ts) && now - ts < windowMs);
+  const recent = raw.map((v) => Number(v)).filter((ts) => Number.isFinite(ts) && ts > now - windowMs && ts <= now);
   if (recent.length >= maxChanges) {
     throw adsError({ status: 429, code, subcode, message, userTitle: 'Limit reached', userMessage: message, isTransient: true });
   }

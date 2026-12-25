@@ -100,7 +100,7 @@ export function issueMediaDownloadUrl(ctx: RequestContext, meta: WaMediaMeta, us
   const now = ctx.clock.nowMs();
   const activeTokens: Record<string, number> = {};
   for (const [k, exp] of Object.entries(meta.download_tokens)) {
-    if (exp > now) activeTokens[k] = exp;
+    if (exp > now) activeTokens[k] = Math.min(exp, now + FIVE_MINUTES_MS);
   }
   activeTokens[token] = now + FIVE_MINUTES_MS;
   saveMediaMeta(ctx, { ...meta, download_tokens: activeTokens });

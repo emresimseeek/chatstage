@@ -89,9 +89,14 @@ const IG_SENDER_ACTIONS = ['mark_seen', 'typing_on', 'typing_off', 'react', 'unr
 
 function checkMessagingWindow(ctx: RequestContext, igUserId: string, recipientId: string, tag?: string): void {
   const conv = getOrCreateConversation(ctx, igUserId, recipientId);
+  const now = ctx.clock.nowMs();
+  if (conv.last_customer_message_at !== null && conv.last_customer_message_at > now) {
+    conv.last_customer_message_at = now;
+    saveConversation(ctx, conv);
+  }
   const useHumanAgent = tag === 'HUMAN_AGENT';
-  const until = getWindowOpenUntil(conv, useHumanAgent);
-  if (until === null || ctx.clock.nowMs() > until) {
+  const until = getWindowOpenUntil(conv, useHumanAgent, now);
+  if (until === null || now > until) {
     throw igOutsideMessagingWindow(useHumanAgent ? '7-day HUMAN_AGENT window' : '24-hour standard window');
   }
 }
@@ -199,7 +204,8 @@ function handlePrivateReplyTarget(ctx: RequestContext, commentId: string): strin
   if (media?.fields.media_product_type === 'LIVE' && media.fields.broadcast_status === 'ENDED') {
     throw igPrivateReplyUnavailable('Instagram Live broadcast has ended');
   }
-  if (ctx.clock.nowMs() - comment.created > MS_7_DAYS) {
+  const now = ctx.clock.nowMs();
+  if (now - Math.min(comment.created, now) > MS_7_DAYS) {
     throw igPrivateReplyUnavailable('comment is older than 7 days');
   }
   const fromObj = parseJsonObject(comment.fields.from);

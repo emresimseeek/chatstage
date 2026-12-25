@@ -49,6 +49,7 @@ import {
   handleWabaFlows,
 } from './phone.ts';
 import {
+  clampWhatsappClockRewind,
   deleteMediaMeta,
   findBusinessForWaba,
   getMediaMeta,
@@ -227,7 +228,10 @@ const whatsappModule: SimModule = {
     },
   },
   control: [...buildWhatsappControlRoutes(), ...buildWhatsappManageControlRoutes()],
-  init: upgradeWhatsappSeedMedia,
+  init(ctx): void {
+    upgradeWhatsappSeedMedia(ctx);
+    ctx.clock.onRewind?.((nowMs) => clampWhatsappClockRewind(ctx, nowMs));
+  },
   seed: seedWhatsapp,
 };
 

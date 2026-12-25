@@ -448,22 +448,41 @@ export function saveAppRolesMap(ctx: SimContext, pageId: string, roles: Record<s
   });
 }
 
-export function hasOpenWindow(
-  ctx: SimContext,
-  thread: MessengerThreadRecord | null,
-  tag?: string,
-  templateType?: string,
-): boolean {
-  if (!thread || thread.last_customer_message_at === null) {
-    return false;
-  }
+export function hasOpenWindow(ctx: SimContext, thread: MessengerThreadRecord | null, tag?: string, templateType?: string): boolean {
+  if (!thread || thread.last_customer_message_at === null) return false;
   const now = ctx.clock.nowMs();
-  if (tag === 'HUMAN_AGENT') {
-    return now <= thread.last_customer_message_at + MESSENGER_LIMITS.humanAgentWindowMs;
+  let changed = false;
+  if (thread.last_customer_message_at > now) { thread.last_customer_message_at = now; changed = true; }
+  const maxWin = thread.last_ad_referral_at !== null ? MESSENGER_LIMITS.adWindowMs : MESSENGER_LIMITS.standardWindowMs;
+  if (thread.window_open_until !== null && thread.window_open_until > now + maxWin) { thread.window_open_until = now + maxWin; changed = true; }
+  if (changed) saveThread(ctx, thread);
+  if (tag === 'HUMAN_AGENT') return now <= thread.last_customer_message_at + MESSENGER_LIMITS.humanAgentWindowMs;
+  if (tag === 'CUSTOMER_FEEDBACK' && templateType === 'customer_feedback') return now <= thread.last_customer_message_at + MESSENGER_LIMITS.customerFeedbackWindowMs;
+  return now <= (thread.window_open_until ?? (thread.last_customer_message_at + MESSENGER_LIMITS.standardWindowMs));
+}
+
+/** Clamps future thread windows and attachment expiries after a clock rewind; sent messages keep their time. */
+export function clampMessengerClockRewind(ctx: SimContext, nowMs: number): void {
+  const nowSec = Math.floor(nowMs / 1000);
+  for (const obj of ctx.store.listObjects('MessengerThread', 500)) {
+    const t = objToThread(obj);
+    let changed = false;
+    if (t.last_customer_message_at !== null && t.last_customer_message_at > nowMs) { t.last_customer_message_at = nowMs; changed = true; }
+    if (t.last_ad_referral_at !== null && t.last_ad_referral_at > nowMs) { t.last_ad_referral_at = nowMs; changed = true; }
+    const maxWin = t.last_ad_referral_at !== null ? MESSENGER_LIMITS.adWindowMs : MESSENGER_LIMITS.standardWindowMs;
+    if (t.window_open_until !== null && t.window_open_until > nowMs + maxWin) { t.window_open_until = nowMs + maxWin; changed = true; }
+    if (t.updated_at > nowMs) {
+      t.updated_at = nowMs;
+      if (t.owner_expiration !== null && t.owner_expiration > nowSec + MESSENGER_LIMITS.threadControlDefaultDurationSec) t.owner_expiration = nowSec + MESSENGER_LIMITS.threadControlDefaultDurationSec;
+      changed = true;
+    }
+    if (changed) saveThread(ctx, t);
   }
-  if (tag === 'CUSTOMER_FEEDBACK' && templateType === 'customer_feedback') {
-    return now <= thread.last_customer_message_at + MESSENGER_LIMITS.customerFeedbackWindowMs;
+  for (const obj of ctx.store.listObjects('MessengerAttachment', 500)) {
+    const att = getReusableAttachment(ctx, obj.id);
+    if (!att) continue;
+    const nextCreated = att.created_at > nowMs ? nowMs : att.created_at;
+    const nextExp = att.expires_at > nowMs + MESSENGER_LIMITS.attachmentTtlMs ? nowMs + MESSENGER_LIMITS.attachmentTtlMs : att.expires_at;
+    if (nextCreated !== att.created_at || nextExp !== att.expires_at) storeReusableAttachment(ctx, { ...att, created_at: nextCreated, expires_at: nextExp });
   }
-  const openUntil = thread.window_open_until ?? (thread.last_customer_message_at + MESSENGER_LIMITS.standardWindowMs);
-  return now <= openUntil;
 }

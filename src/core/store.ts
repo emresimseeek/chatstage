@@ -366,6 +366,11 @@ export class SimStore {
   deleteToken(token: string): boolean {
     return Number(this.#db.prepare('DELETE FROM tokens WHERE token = ?').run(token).changes) > 0;
   }
+  clampFutureTokens(nowSec: number): number {
+    return Number(this.#db.prepare(
+      'UPDATE tokens SET expires_at = CASE WHEN expires_at IS NOT NULL AND expires_at > issued_at THEN ? + (expires_at - issued_at) ELSE expires_at END, data_access_expires_at = CASE WHEN data_access_expires_at IS NOT NULL AND data_access_expires_at > issued_at THEN ? + (data_access_expires_at - issued_at) ELSE data_access_expires_at END, issued_at = ? WHERE issued_at > ?',
+    ).run(nowSec, nowSec, nowSec, nowSec).changes);
+  }
   getToken(token: string): TokenRecord | null {
     const row = this.#db.prepare('SELECT token, app_id, type, user_id, page_id, scopes, granular_scopes, data_access_expires_at, metadata, expires_at, is_valid, issued_at FROM tokens WHERE token = ?').get(token) as SqlRow | undefined;
     return row ? this.#rowToToken(row) : null;
@@ -424,7 +429,7 @@ export class SimStore {
 
   putWebhookDelivery(d: WebhookDelivery): void {
     this.#db.prepare(
-      'INSERT INTO webhook_deliveries (id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET attempt = excluded.attempt, status = excluded.status, http_status = excluded.http_status, response_body = excluded.response_body, response_time_ms = excluded.response_time_ms, error = excluded.error, next_retry_at = excluded.next_retry_at, updated_at = excluded.updated_at',
+      'INSERT INTO webhook_deliveries (id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET attempt = excluded.attempt, status = excluded.status, http_status = excluded.http_status, response_body = excluded.response_body, response_time_ms = excluded.response_time_ms, error = excluded.error, next_retry_at = excluded.next_retry_at, created_at = MIN(created_at, excluded.created_at), updated_at = excluded.updated_at',
     ).run(
       d.id, d.appId, d.object, d.objectId, d.field, d.callbackUrl, d.payload, d.signature, d.attempt, d.status,
       d.httpStatus, d.responseBody ?? null, d.responseTimeMs ?? null, d.error, d.nextRetryAt, d.createdAt, d.updatedAt, this.#realNow(),
@@ -441,6 +446,10 @@ export class SimStore {
   listDueWebhookDeliveries(nowMs: number, limit = 200): WebhookDelivery[] {
     const capped = Math.max(1, Math.min(limit, 500));
     return (this.#db.prepare("SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at FROM webhook_deliveries WHERE status = 'pending' AND next_retry_at IS NOT NULL AND next_retry_at <= ? ORDER BY next_retry_at ASC LIMIT ?").all(nowMs, capped) as SqlRow[]).map((r) => this.#rowToDelivery(r));
+  }
+  listFuturePendingWebhookDeliveries(nowMs: number, limit = 500): WebhookDelivery[] {
+    const capped = Math.max(1, Math.min(limit, 500));
+    return (this.#db.prepare("SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at FROM webhook_deliveries WHERE status = 'pending' AND (created_at > ? OR (next_retry_at IS NOT NULL AND next_retry_at > ?)) ORDER BY next_retry_at ASC LIMIT ?").all(nowMs, nowMs, capped) as SqlRow[]).map((r) => this.#rowToDelivery(r));
   }
   countPendingWebhookDeliveries(): number {
     const row = this.#db.prepare("SELECT COUNT(*) AS cnt FROM webhook_deliveries WHERE status = 'pending'").get() as SqlRow | undefined;

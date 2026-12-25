@@ -341,8 +341,8 @@ export async function handleEditTemplate(ctx: RequestContext, templateId: string
   }
   const now = ctx.clock.nowMs();
   if (tpl.status === 'APPROVED') {
-    const last24h = tpl.edit_timestamps.filter((t) => now - t < DAY_MS);
-    const last30d = tpl.edit_timestamps.filter((t) => now - t < 30 * DAY_MS);
+    const last24h = tpl.edit_timestamps.filter((t) => Number.isFinite(t) && t > now - DAY_MS && t <= now);
+    const last30d = tpl.edit_timestamps.filter((t) => Number.isFinite(t) && t > now - 30 * DAY_MS && t <= now);
     if (last24h.length >= 1) throw waParamError('Approved template can only be edited once per 24 hours.');
     if (last30d.length >= 10) throw waParamError('Approved template can only be edited 10 times per 30 days.');
     next.edit_timestamps = [...last30d, now];

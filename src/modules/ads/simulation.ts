@@ -300,6 +300,10 @@ export function ensureUpToCurrentClock(ctx: SimContext): void {
     return;
   }
   const lastMs = asInteger(meta.fields.lastMs) ?? now;
+  if (lastMs > now) {
+    ctx.store.putObject({ ...meta, fields: { ...meta.fields, lastMs: now }, updated: now });
+    return;
+  }
   const diffHours = (now - lastMs) / (3600 * 1000);
   if (diffHours >= 1) {
     const settings = getAdsSettings(ctx);

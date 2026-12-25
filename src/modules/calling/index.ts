@@ -3,9 +3,9 @@
 // docs: business-messaging/whatsapp/calling/reference.md
 import { nodeType } from '../../core/route-match.ts';
 import type { SimModule } from '../../core/types.ts';
-import { handleCallsPost } from './calls.ts';
+import { clampCallingCallsOnRewind, handleCallsPost } from './calls.ts';
 import { callingControlRoutes } from './control.ts';
-import { handleGetCallPermissions, recordPermissionRequest, resolveContactKey } from './permissions.ts';
+import { clampCallingPermissionsOnRewind, handleGetCallPermissions, recordPermissionRequest, resolveContactKey } from './permissions.ts';
 import { handleGetSettings, handleUpdateSettings } from './settings.ts';
 import { getPhoneObject } from './store.ts';
 
@@ -55,6 +55,10 @@ const callingModule: SimModule = {
       const phone = getPhoneObject(ctx, business);
       if (!phone) return;
       recordPermissionRequest(ctx, phone, resolveContactKey(ctx, contact));
+    });
+    ctx.clock.onRewind?.((nowMs) => {
+      clampCallingPermissionsOnRewind(ctx, nowMs);
+      clampCallingCallsOnRewind(ctx, nowMs);
     });
   },
 };

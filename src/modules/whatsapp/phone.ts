@@ -37,6 +37,7 @@ import {
   isBsuid,
   listQrCodes,
   normalizeDigits,
+  saveChat,
   saveQrCode,
   setBlockedUsers,
   TYPE_PHONE,
@@ -402,7 +403,12 @@ export function handleBlockUsers(ctx: RequestContext, pathParams: Record<string,
     const contact = ensureContact(ctx, input);
     if (ctx.req.method === 'POST') {
       const chat = getChat(ctx, phone.id, contact.id);
-      if (chat.last_inbound_at === null || ctx.clock.nowMs() - chat.last_inbound_at > CUSTOMER_SERVICE_WINDOW_MS) {
+      const now = ctx.clock.nowMs();
+      if (chat.last_inbound_at !== null && chat.last_inbound_at > now) {
+        chat.last_inbound_at = now;
+        saveChat(ctx, chat);
+      }
+      if (chat.last_inbound_at === null || now - chat.last_inbound_at > CUSTOMER_SERVICE_WINDOW_MS) {
         failed.push({ input, errors: [{ message: 'Re-engagement required', code: 131047, error_data: { details: 'User has not messaged in the last 24 hours' } }] });
         continue;
       }

@@ -233,11 +233,11 @@ export function listMessagesForChat(ctx: SimContext, businessId: string, contact
     .sort((a, b) => a.at - b.at);
 }
 
-export function listAllOutboundSince(ctx: SimContext, businessId: string, sinceMs: number): number {
+export function listAllOutboundSince(ctx: SimContext, businessId: string, sinceMs: number, nowMs = ctx.clock.nowMs()): number {
   return ctx.store
     .listObjects(TYPE_MESSAGE, 2000)
     .map((o) => o.fields as unknown as WaMessageRecord)
-    .filter((m) => m.business === businessId && m.direction === 'out' && m.at >= sinceMs).length;
+    .filter((m) => m.business === businessId && m.direction === 'out' && m.at >= sinceMs && m.at <= nowMs).length;
 }
 
 export function saveMediaMeta(ctx: SimContext, meta: WaMediaMeta): WaMediaMeta {
@@ -338,6 +338,51 @@ export function deleteQrCode(ctx: SimContext, phoneId: string, code: string): bo
   const id = `wa_qr:${code}`;
   ctx.store.disconnect(phoneId, 'message_qrdls', id);
   return ctx.store.deleteObject(id, ctx.clock.nowMs());
+}
+
+/** Clamps future windows and removes future rolling-window timestamps after a clock rewind; sent messages keep their time. */
+export function clampWhatsappClockRewind(ctx: SimContext, nowMs: number): void {
+  const fepMax = nowMs + 72 * 60 * 60 * 1000;
+  for (const obj of ctx.store.listObjects(TYPE_CHAT, 500)) {
+    const chat = obj.fields as unknown as WaChatRecord;
+    let changed = false;
+    if (chat.last_inbound_at !== null && chat.last_inbound_at > nowMs) { chat.last_inbound_at = nowMs; changed = true; }
+    if (typeof chat.free_entry_point_until === 'number' && chat.free_entry_point_until > fepMax) { chat.free_entry_point_until = fepMax; changed = true; }
+    const pair = Array.isArray(chat.pair_send_timestamps) ? chat.pair_send_timestamps.filter((t) => Number.isFinite(t) && t > nowMs - 6000 && t <= nowMs) : [];
+    if (Array.isArray(chat.pair_send_timestamps) && pair.length !== chat.pair_send_timestamps.length) { chat.pair_send_timestamps = pair; changed = true; }
+    if (changed) saveChat(ctx, chat);
+  }
+  for (const obj of ctx.store.listObjects(TYPE_TEMPLATE, 500)) {
+    const tpl = obj.fields as unknown as WaTemplateRecord;
+    const edits = Array.isArray(tpl.edit_timestamps) ? tpl.edit_timestamps.filter((t) => Number.isFinite(t) && t > nowMs - THIRTY_DAYS_MS && t <= nowMs) : [];
+    if (Array.isArray(tpl.edit_timestamps) && edits.length !== tpl.edit_timestamps.length) saveTemplate(ctx, { ...tpl, edit_timestamps: edits });
+  }
+  for (const obj of ctx.store.listObjects('WhatsAppPortfolioUsage', 500)) {
+    const f = obj.fields as { entries?: Array<{ contactId: string; phoneId: string; at: number }>; eligible_since_ms?: number | null };
+    const entries = Array.isArray(f.entries) ? f.entries.filter((e) => Number.isFinite(e.at) && e.at > nowMs - THIRTY_DAYS_MS && e.at <= nowMs) : [];
+    const eligible = typeof f.eligible_since_ms === 'number' && f.eligible_since_ms > nowMs ? nowMs : (f.eligible_since_ms ?? null);
+    if ((Array.isArray(f.entries) && entries.length !== f.entries.length) || eligible !== (f.eligible_since_ms ?? null)) {
+      ctx.store.putObject({ ...obj, fields: { ...obj.fields, entries, eligible_since_ms: eligible }, updated: nowMs });
+    }
+  }
+  for (const obj of ctx.store.listObjects(TYPE_MEDIA, 1000)) {
+    const meta = obj.fields as unknown as WaMediaMeta;
+    const maxExp = nowMs + (meta.source === 'inbound' ? SEVEN_DAYS_MS : THIRTY_DAYS_MS);
+    let changed = false;
+    const nextExp = meta.expires_at > maxExp ? maxExp : meta.expires_at;
+    if (nextExp !== meta.expires_at) changed = true;
+    const nextTokens: Record<string, number> = {};
+    for (const [k, exp] of Object.entries(meta.download_tokens ?? {})) {
+      const clamped = Math.min(exp, nowMs + FIVE_MINUTES_MS);
+      if (clamped !== exp) changed = true;
+      if (clamped > nowMs) nextTokens[k] = clamped;
+    }
+    if (changed) saveMediaMeta(ctx, { ...meta, expires_at: nextExp, download_tokens: nextTokens });
+  }
+  for (const obj of ctx.store.listObjects(TYPE_UPLOAD_SESSION, 500)) {
+    const session = obj.fields as unknown as WaUploadSession;
+    if (session.created_at > nowMs) saveUploadSession(ctx, { ...session, created_at: nowMs });
+  }
 }
 
 export function listFlows(ctx: SimContext, wabaId: string): WaFlowRecord[] {

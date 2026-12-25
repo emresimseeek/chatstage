@@ -28,7 +28,7 @@ import {
   stripActPrefix,
 } from './helpers.ts';
 import { handleInsights } from './insights.ts';
-import { getBudgetRemaining } from './simulation.ts';
+import { ensureUpToCurrentClock, getBudgetRemaining } from './simulation.ts';
 import {
   assertAdAccountUnsubscribesIfDisabled,
   assertStatusAllowedForUpdate,
@@ -262,7 +262,24 @@ const adsModule: SimModule = {
     AdReportRun: reportRunHooks(),
   },
   control: adsControlRoutes,
-  init: upgradeAdsSeedMedia,
+  init(ctx): void {
+    upgradeAdsSeedMedia(ctx);
+    ctx.clock.onRewind?.((nowMs) => {
+      ensureUpToCurrentClock(ctx);
+      for (const acc of ctx.store.listObjects('AdAccount', 500)) {
+        const raw = Array.isArray(acc.fields._spend_cap_changes) ? acc.fields._spend_cap_changes : null;
+        if (!raw) continue;
+        const kept = raw.map((v) => Number(v)).filter((ts) => Number.isFinite(ts) && ts <= nowMs);
+        if (kept.length !== raw.length) ctx.store.putObject({ ...acc, fields: { ...acc.fields, _spend_cap_changes: kept }, updated: nowMs });
+      }
+      for (const adset of ctx.store.listObjects('AdSet', 500)) {
+        const raw = Array.isArray(adset.fields._budget_changes) ? adset.fields._budget_changes : null;
+        if (!raw) continue;
+        const kept = raw.map((v) => Number(v)).filter((ts) => Number.isFinite(ts) && ts <= nowMs);
+        if (kept.length !== raw.length) ctx.store.putObject({ ...adset, fields: { ...adset.fields, _budget_changes: kept }, updated: nowMs });
+      }
+    });
+  },
   seed: seedAds,
 };
 

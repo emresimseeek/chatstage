@@ -404,6 +404,7 @@ export class WebhookDispatcher {
 
   #scheduleRetryOrFail(delivery: WebhookDelivery, now: number): void {
     const schedule = getRetrySchedule(delivery.object);
+    if (delivery.createdAt > now) delivery.createdAt = now;
     const elapsed = Math.max(0, now - delivery.createdAt);
     const delay = schedule.delaysMs[delivery.attempt - 1];
     if (schedule.alertAfterMs !== undefined && elapsed >= schedule.alertAfterMs) {
@@ -435,8 +436,35 @@ export class WebhookDispatcher {
     }
   }
 
+  /** Clamps pending retries scheduled from a future time so rewinding the clock never stalls or extends them. */
+  clampFutureRetries(nowMs = this.#clock.nowMs(), limit = 500): number {
+    const deliveries = this.#store.listFuturePendingWebhookDeliveries(nowMs, limit);
+    let updated = 0;
+    for (const delivery of deliveries) {
+      const schedule = getRetrySchedule(delivery.object);
+      const delay = schedule.delaysMs[Math.max(0, delivery.attempt - 1)] ?? schedule.maxWindowMs;
+      const maxAllowedNext = nowMs + Math.min(delay, schedule.maxWindowMs);
+      let changed = false;
+      if (delivery.createdAt > nowMs) {
+        delivery.createdAt = nowMs;
+        changed = true;
+      }
+      if (delivery.nextRetryAt !== null && delivery.nextRetryAt > maxAllowedNext) {
+        delivery.nextRetryAt = maxAllowedNext;
+        changed = true;
+      }
+      if (changed) {
+        delivery.updatedAt = nowMs;
+        this.#store.putWebhookDelivery(delivery);
+        updated += 1;
+      }
+    }
+    return updated;
+  }
+
   async processDueRetries(limit = 200): Promise<number> {
     const now = this.#clock.nowMs();
+    this.clampFutureRetries(now, Math.max(limit, 200));
     const deliveries = this.#store.listDueWebhookDeliveries(now, limit);
     let processed = 0;
     for (const delivery of deliveries) {

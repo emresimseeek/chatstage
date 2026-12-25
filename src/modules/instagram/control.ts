@@ -119,7 +119,7 @@ function handleListChats(ctx: RequestContext, pathParams: Record<string, string>
           contact: c.contact,
           last_message: last ? toPublicMessage(last, ctx) : null,
           unread: c.unread,
-          window_open_until: getWindowOpenUntil(c, false),
+          window_open_until: getWindowOpenUntil(c, false, ctx.clock.nowMs()),
         };
       }),
       next: null,

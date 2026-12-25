@@ -5,12 +5,14 @@ import type { OutgoingResponse, RequestContext, SimContext } from '../types.ts';
 export const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
 export const MAX_CONTROL_LIMIT = 100;
 
-export function windowOpenUntil(lastInboundAt: number | null): number | null {
-  return lastInboundAt !== null ? lastInboundAt + WINDOW_24H_MS : null;
+export function windowOpenUntil(lastInboundAt: number | null, nowMs?: number): number | null {
+  if (lastInboundAt === null) return null;
+  const base = nowMs !== undefined ? Math.min(lastInboundAt, nowMs) : lastInboundAt;
+  return base + WINDOW_24H_MS;
 }
 
 export function isWindowOpen(lastInboundAt: number | null, nowMs: number): boolean {
-  return lastInboundAt !== null && nowMs - lastInboundAt <= WINDOW_24H_MS;
+  return lastInboundAt !== null && nowMs - Math.min(lastInboundAt, nowMs) <= WINDOW_24H_MS;
 }
 
 export function controlError(status: number, code: string, message: string): OutgoingResponse {

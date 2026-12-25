@@ -124,10 +124,9 @@ export function handleListUserMedia(ctx: RequestContext, pathParams: Record<stri
 export function handleListUserStories(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const target = resolveIgTarget(ctx, pathParams.id ?? 'me');
   assertBasicScope(ctx, target.loginMode);
-  const cutoff = ctx.clock.nowMs() - MS_24_HOURS;
-  const items = ctx.store
-    .listConnected(target.igUser.id, 'media')
-    .filter((m) => m.fields.media_product_type === 'STORY' && m.created >= cutoff);
+  const now = ctx.clock.nowMs();
+  const items = ctx.store.listConnected(target.igUser.id, 'media')
+    .filter((m) => m.fields.media_product_type === 'STORY' && m.created >= now - MS_24_HOURS && m.created <= now);
   return {
     status: 200,
     body: {
@@ -244,9 +243,8 @@ export function handlePublishMedia(ctx: RequestContext, pathParams: Record<strin
   if (!container || container.type !== 'IGContainer' || container.fields.owner_id !== target.igUser.id) {
     throw igContainerNotFound(creationId);
   }
-  if (ctx.clock.nowMs() - container.created > MS_24_HOURS || container.fields.status_code === 'EXPIRED') {
-    throw igMediaExpired();
-  }
+  const cStart = typeof container.fields._sim_window_start_ms === 'number' ? container.fields._sim_window_start_ms : container.created;
+  if (ctx.clock.nowMs() - Math.min(cStart, ctx.clock.nowMs()) > MS_24_HOURS || container.fields.status_code === 'EXPIRED') throw igMediaExpired();
   if (container.fields.status_code !== 'FINISHED') {
     throw igMediaNotReady();
   }

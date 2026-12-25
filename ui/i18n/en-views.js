@@ -22,7 +22,7 @@ export const enViews = {
   'ads.since': 'Since',
   'ads.until': 'Until',
   'ads.advance': 'Advance clock',
-  'ads.advanceNote': 'Simulator time only — your app clock does not move.',
+  'ads.advanceNote': 'Simulator time only — your app clock does not move. Moving the clock back resets limits and caps open windows; messages already sent keep their time.',
   'ads.advanceHours': '+{h}h',
   'ads.advanced': 'Simulated +{h}h of delivery.',
   'ads.createCampaign': 'New campaign',

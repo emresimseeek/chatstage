@@ -139,11 +139,13 @@ function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>)
     body: {
       data: threads.map((t) => {
         const last = listMessagesForThread(ctx, t.id, 1)[0];
+        const maxWin = t.last_ad_referral_at !== null ? MESSENGER_LIMITS.adWindowMs : MESSENGER_LIMITS.standardWindowMs;
+        const winUntil = t.window_open_until !== null ? Math.min(t.window_open_until, ctx.clock.nowMs() + maxWin) : null;
         return {
           contact: t.contact_id,
           last_message: last ? toContractMessage(last, ctx) : null,
           unread: t.unread,
-          window_open_until: t.window_open_until,
+          window_open_until: winUntil,
         };
       }),
       next: null,

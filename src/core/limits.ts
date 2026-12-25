@@ -155,14 +155,14 @@ export class RateLimitManager {
     this.#buckets.set(key, bucket);
   }
 
-  #pruneEvents(events: Array<{ at: number; weight: number }>, cutoff: number): number {
-    let removeCount = 0;
-    while (removeCount < events.length && events[removeCount]!.at <= cutoff) {
-      removeCount += 1;
-    }
-    if (removeCount > 0) events.splice(0, removeCount);
+  #pruneEvents(events: Array<{ at: number; weight: number }>, cutoff: number, now: number): number {
+    let write = 0;
     let total = 0;
-    for (const ev of events) total += ev.weight;
+    for (let i = 0; i < events.length; i += 1) {
+      const ev = events[i]!;
+      if (ev.at > cutoff && ev.at <= now) { events[write] = ev; write += 1; total += ev.weight; }
+    }
+    if (write < events.length) events.length = write;
     return total;
   }
 
@@ -219,7 +219,8 @@ export class RateLimitManager {
   }
 
   #refillToken(bucket: TokenBucket, capacity: number, refillMs: number, now: number): void {
-    const elapsed = Math.max(0, now - bucket.lastRefillAt);
+    if (now < bucket.lastRefillAt) { bucket.tokens = capacity; bucket.lastRefillAt = now; return; }
+    const elapsed = now - bucket.lastRefillAt;
     if (elapsed >= refillMs) {
       const gained = Math.floor(elapsed / refillMs);
       bucket.tokens = Math.min(capacity, bucket.tokens + gained);
@@ -228,25 +229,17 @@ export class RateLimitManager {
   }
 
   #rollingStatus(bucket: RollingBucket, rule: LimitRuleConfig, now: number, limit: number, windowMs: number): LimitCheckResult {
-    bucket.totalWeight = this.#pruneEvents(bucket.events, now - windowMs);
-    if (bucket.exhaustedUntil !== undefined && bucket.exhaustedUntil > now) {
-      const retryAfterMs = bucket.exhaustedUntil - now;
-      return {
-        allowed: false, rule, bucketKey: bucket.key, used: limit, limit, windowMs,
-        pct: 100, retryAfterMs, estimatedMinutes: Math.max(1, Math.ceil(retryAfterMs / 60_000)),
-      };
-    }
-    if (bucket.exhaustedUntil !== undefined && bucket.exhaustedUntil <= now) {
-      bucket.exhaustedUntil = undefined;
+    bucket.totalWeight = this.#pruneEvents(bucket.events, now - windowMs, now);
+    if (bucket.exhaustedUntil !== undefined && (bucket.exhaustedUntil <= now || bucket.exhaustedUntil > now + windowMs)) bucket.exhaustedUntil = undefined;
+    if (bucket.exhaustedUntil !== undefined) {
+      const retryAfterMs = Math.min(windowMs, Math.max(0, bucket.exhaustedUntil - now));
+      return { allowed: false, rule, bucketKey: bucket.key, used: limit, limit, windowMs, pct: 100, retryAfterMs, estimatedMinutes: Math.max(1, Math.ceil(retryAfterMs / 60_000)) };
     }
     const used = bucket.totalWeight;
     const pct = limit > 0 ? Math.min(100, Math.floor((used / limit) * 100)) : 0;
     const blocked = used >= limit;
-    const retryAfterMs = blocked && bucket.events[0] ? Math.max(0, bucket.events[0].at + windowMs - now) : 0;
-    return {
-      allowed: !blocked, rule, bucketKey: bucket.key, used, limit, windowMs, pct, retryAfterMs,
-      estimatedMinutes: retryAfterMs > 0 ? Math.max(1, Math.ceil(retryAfterMs / 60_000)) : 0,
-    };
+    const retryAfterMs = blocked && bucket.events[0] ? Math.min(windowMs, Math.max(0, bucket.events[0].at + windowMs - now)) : 0;
+    return { allowed: !blocked, rule, bucketKey: bucket.key, used, limit, windowMs, pct, retryAfterMs, estimatedMinutes: retryAfterMs > 0 ? Math.max(1, Math.ceil(retryAfterMs / 60_000)) : 0 };
   }
 
   consumeRolling(
@@ -321,7 +314,8 @@ export class RateLimitManager {
     bucket.limitOverride = opts?.limit;
     bucket.windowMsOverride = opts?.windowMs;
     bucket.blockMsOverride = opts?.blockMs;
-    bucket.totalWeight = this.#pruneEvents(bucket.events, now - windowMs);
+    bucket.totalWeight = this.#pruneEvents(bucket.events, now - windowMs, now);
+    if (bucket.blockedUntil > now + blockMs || bucket.blockedUntil <= now) bucket.blockedUntil = 0;
 
     const active = this.#enabled && rule.enabled;
     if (active && bucket.blockedUntil > now) {
@@ -377,9 +371,11 @@ export class RateLimitManager {
     }
     const limit = bucket.limitOverride ?? rule.limit;
     const windowMs = bucket.windowMsOverride ?? rule.windowMs;
-    bucket.totalWeight = this.#pruneEvents(bucket.events, now - windowMs);
+    const blockMs = bucket.blockMsOverride ?? rule.blockMs ?? windowMs;
+    bucket.totalWeight = this.#pruneEvents(bucket.events, now - windowMs, now);
+    if (bucket.blockedUntil > now + blockMs || bucket.blockedUntil <= now) bucket.blockedUntil = 0;
     const blocked = bucket.blockedUntil > now;
-    const retryAfterMs = blocked ? bucket.blockedUntil - now : 0;
+    const retryAfterMs = blocked ? Math.min(blockMs, bucket.blockedUntil - now) : 0;
     return {
       allowed: !blocked && bucket.totalWeight < limit, rule, bucketKey, used: bucket.totalWeight, limit, windowMs,
       pct: limit > 0 ? Math.min(100, Math.floor((bucket.totalWeight / limit) * 100)) : 0,
@@ -422,15 +418,30 @@ export class RateLimitManager {
     };
   }
 
-  reset(bucketKey?: string, ruleKey?: string): void {
-    if (bucketKey) {
-      this.#buckets.delete(bucketKey);
-      return;
-    }
-    if (ruleKey) {
-      for (const [k, b] of this.#buckets) {
-        if (b.ruleKey === ruleKey) this.#buckets.delete(k);
+  pruneFuture(): void {
+    const now = this.#now();
+    for (const bucket of this.#buckets.values()) {
+      const rule = this.#rules.get(bucket.ruleKey);
+      if (!rule) continue;
+      if (bucket.kind === 'rolling') {
+        const w = bucket.windowMsOverride ?? rule.windowMs;
+        bucket.totalWeight = this.#pruneEvents(bucket.events, now - w, now);
+        if (bucket.exhaustedUntil !== undefined && bucket.exhaustedUntil > now + w) bucket.exhaustedUntil = undefined;
+      } else if (bucket.kind === 'score') {
+        const w = bucket.windowMsOverride ?? rule.windowMs;
+        const b = bucket.blockMsOverride ?? rule.blockMs ?? w;
+        bucket.totalWeight = this.#pruneEvents(bucket.events, now - w, now);
+        if (bucket.blockedUntil > now + b) bucket.blockedUntil = 0;
+      } else if (now < bucket.lastRefillAt) {
+        bucket.tokens = bucket.capacityOverride ?? rule.burst ?? rule.limit;
+        bucket.lastRefillAt = now;
       }
+    }
+  }
+  reset(bucketKey?: string, ruleKey?: string): void {
+    if (bucketKey) { this.#buckets.delete(bucketKey); return; }
+    if (ruleKey) {
+      for (const [k, b] of this.#buckets) { if (b.ruleKey === ruleKey) this.#buckets.delete(k); }
       const rule = this.#rules.get(ruleKey);
       if (rule?.kind === 'switch') rule.enabled = false;
       return;

@@ -198,6 +198,20 @@ export function saveOAuthCode(ctx: SimContext, rec: OAuthCodeRecord): void {
   putInternal(ctx.store, `${CODE_PREFIX}${hashKey(rec.code)}`, 'SimOAuthCode', rec, ctx.clock.nowMs());
 }
 
+/** Caps future OAuth authorization code expiry back to its original TTL when the clock rewinds. */
+export function clampOAuthClockRewind(ctx: SimContext, nowMs: number): void {
+  const nowSec = Math.floor(nowMs / 1000);
+  for (const obj of ctx.store.listObjects('SimOAuthCode', 500)) {
+    const f = obj.fields;
+    const issued = Number(f.issued_at_s ?? 0);
+    const expires = Number(f.expires_at_s ?? 0);
+    if (issued > nowSec) {
+      const ttl = expires > issued ? expires - issued : 0;
+      ctx.store.putObject({ ...obj, fields: { ...f, issued_at_s: nowSec, expires_at_s: ttl > 0 ? nowSec + ttl : expires }, updated: nowMs });
+    }
+  }
+}
+
 export function getOAuthCode(store: SimStore, code: string): OAuthCodeRecord | null {
   const obj = store.getObject(`${CODE_PREFIX}${hashKey(code)}`);
   if (!obj) return null;

@@ -222,7 +222,15 @@ function handleGetProducts(ctx: RequestContext, pathParams: Record<string, strin
 
 const catalogModule: SimModule = {
   name: 'catalog',
-  init: upgradeCatalogSeedMedia,
+  init(ctx): void {
+    upgradeCatalogSeedMedia(ctx);
+    ctx.clock.onRewind?.((nowMs) => {
+      for (const obj of ctx.store.listObjects(BATCH_TYPE, 500)) {
+        const batch = obj.fields as unknown as StoredBatch;
+        if (batch.created_at > nowMs) ctx.store.putObject({ ...obj, fields: { ...obj.fields, created_at: nowMs }, updated: nowMs });
+      }
+    });
+  },
   seed: seedCatalog,
   routes: [
     { method: 'POST', pattern: '/:id/items_batch', coverage: ['ProductCatalog/items_batch'], handler: handleItemsBatch },

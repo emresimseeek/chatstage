@@ -25,6 +25,7 @@ import {
   handleRecentlySearchedHashtags,
 } from './insights.ts';
 import { handleSendMessage, handleUploadAttachment } from './messaging.ts';
+import { clampInstagramClockRewind } from './store.ts';
 import {
   handleGetConversation,
   handleGetConversations,
@@ -132,7 +133,10 @@ const instagramModule: SimModule = {
     IGComment: igCommentHooks,
   },
   control: instagramControlRoutes,
-  init: upgradeInstagramSeedMedia,
+  init(ctx): void {
+    upgradeInstagramSeedMedia(ctx);
+    ctx.clock.onRewind?.((nowMs) => clampInstagramClockRewind(ctx, nowMs));
+  },
   seed: seedInstagram,
 };
 

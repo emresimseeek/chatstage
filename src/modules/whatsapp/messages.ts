@@ -434,7 +434,7 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   const now = ctx.clock.nowMs();
   const contact = ensureContact(ctx, recipientInput);
   const chat = getChat(ctx, phoneId, contact.id);
-  const recentPair = chat.pair_send_timestamps.filter((t) => now - t < 6000);
+  const recentPair = chat.pair_send_timestamps.filter((t) => Number.isFinite(t) && t > now - 6000 && t <= now);
   if (isContactBlocked(phone, contact)) throw waGraphError(131026, 'Recipient is blocked by this business number.');
 
   const { recordPatch, category, templateId, isCallPermissionRequest, linkedMedia } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
@@ -469,16 +469,14 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   saveChat(ctx, chat);
   ctx.events.emit('chat.message', toContractMessage(msg, ctx));
 
+  if (chat.last_inbound_at !== null && chat.last_inbound_at > now) { chat.last_inbound_at = now; saveChat(ctx, chat); }
   const windowOpen = chat.last_inbound_at !== null && now - chat.last_inbound_at <= CUSTOMER_SERVICE_WINDOW_MS;
   const suppliedHash = typeof ctx.req.params.recipient_identity_key_hash === 'string' ? ctx.req.params.recipient_identity_key_hash : undefined;
-  if (settings.identity_check_enabled && suppliedHash && suppliedHash !== contact.identity_key_hash) {
-    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 137000);
-  } else if (msgType === 'reaction') {
+  if (settings.identity_check_enabled && suppliedHash && suppliedHash !== contact.identity_key_hash) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 137000);
+  else if (msgType === 'reaction') {
     const err = applyReactionMutation(ctx, msg.reply_to ?? '', msg.text ?? '');
     await applyMessageStatus(ctx, phone, contact, msg, err ? 'failed' : 'sent', err ?? undefined);
-  } else if (msgType !== 'template' && !windowOpen) {
-    await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131047);
-  } else if (shouldFailSpamLimit(ctx)) {
+  } else if (msgType !== 'template' && !windowOpen) await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131047); else if (shouldFailSpamLimit(ctx)) {
     await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131048);
   } else if (shouldFailMarketingPerUser(ctx, category, windowOpen)) {
     await applyMessageStatus(ctx, phone, contact, msg, 'failed', 131049);

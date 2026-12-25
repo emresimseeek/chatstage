@@ -29,6 +29,7 @@ import {
 } from './routing-api.ts';
 import { handleSendMessage, handleUploadAttachment } from './send.ts';
 import { seedMessenger, upgradeMessengerSeedMedia } from './seed.ts';
+import { clampMessengerClockRewind } from './state.ts';
 
 function isInstagramHost(host: string): boolean {
   const normalized = host.split(':')[0]?.toLowerCase() ?? '';
@@ -163,7 +164,10 @@ const messengerModule: SimModule = {
     },
   },
   control: messengerControlRoutes,
-  init: upgradeMessengerSeedMedia,
+  init(ctx): void {
+    upgradeMessengerSeedMedia(ctx);
+    ctx.clock.onRewind?.((nowMs) => clampMessengerClockRewind(ctx, nowMs));
+  },
   seed: seedMessenger,
 };
 

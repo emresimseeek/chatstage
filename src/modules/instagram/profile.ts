@@ -80,7 +80,7 @@ function readIgConversationFields(
       case 'unread_count': out.unread_count = conv.unread; break;
       case 'message_count': out.message_count = messages.length; break;
       case 'can_reply': {
-        const until = getWindowOpenUntil(conv, false);
+        const until = getWindowOpenUntil(conv, false, ctx.clock.nowMs());
         out.can_reply = until !== null && ctx.clock.nowMs() <= until;
         break;
       }

@@ -136,8 +136,18 @@ function ensurePhoneCallable(ctx: SimContext, phone: GraphObject, direction: 'in
   }
 }
 
+export function clampCallingCallsOnRewind(ctx: SimContext, nowMs: number): void {
+  for (const call of listCalls(ctx)) {
+    if ((call.state === 'ringing' || call.state === 'connecting') && call.started_at > nowMs) {
+      call.started_at = nowMs;
+      saveCall(ctx, call);
+    }
+  }
+}
+
 export async function tickCallTimeouts(ctx: SimContext): Promise<StoredCall[]> {
   const nowMs = ctx.clock.nowMs();
+  clampCallingCallsOnRewind(ctx, nowMs);
   const expired: StoredCall[] = [];
   for (const call of listCalls(ctx)) {
     if (call.state !== 'ringing' && call.state !== 'connecting') continue;

@@ -365,11 +365,18 @@ async function handleDataControl(
   if (await handleLimitsControl(sim, req, res, method, subPath)) return true;
   if (subPath === '/clock' && method === 'GET') { sendJson(res, 200, { nowMs: sim.clock.nowMs(), iso: sim.clock.nowIso() }); return true; }
   if (subPath === '/clock' && method === 'POST') {
+    const prevNowMs = sim.clock.nowMs();
     const params = await readJsonParams(req, sim.config.maxBodyBytes);
     if (typeof params.setNowMs === 'number') sim.clock.setNowMs(params.setNowMs);
     if (typeof params.advanceMs === 'number') sim.clock.advanceMs(params.advanceMs);
+    const nextNowMs = sim.clock.nowMs();
+    if (nextNowMs < prevNowMs) {
+      sim.usage.limits.pruneFuture();
+      sim.webhooks.clampFutureRetries(nextNowMs);
+      sim.store.clampFutureTokens(Math.floor(nextNowMs / 1000));
+    }
     const retried = await sim.webhooks.processDueRetries();
-    sendJson(res, 200, { nowMs: sim.clock.nowMs(), iso: sim.clock.nowIso(), webhooksRetried: retried });
+    sendJson(res, 200, { nowMs: nextNowMs, iso: sim.clock.nowIso(), webhooksRetried: retried });
     return true;
   }
   if (subPath === '/objects' && method === 'GET') {

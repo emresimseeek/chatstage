@@ -92,7 +92,7 @@ function loadUsage(ctx: SimContext, businessId: string, fallbackTier: string): P
 function saveUsage(ctx: SimContext, rec: PortfolioUsageRecord): void {
   const now = ctx.clock.nowMs();
   const cutoff = now - THIRTY_DAYS_MS;
-  const pruned = rec.entries.filter((e) => e.at > cutoff);
+  const pruned = rec.entries.filter((e) => e.at > cutoff && e.at <= now);
   const bounded = pruned.length > MAX_TRACKED_ENTRIES ? pruned.slice(pruned.length - MAX_TRACKED_ENTRIES) : pruned;
   ctx.store.putObject({
     id: rec.id,
@@ -161,11 +161,12 @@ export function getMessagingLimitSnapshot(ctx: SimContext, phone: GraphObject): 
   const businessId = resolvePortfolioId(ctx, phone);
   const tier = getPortfolioMessagingTier(ctx, phone);
   const rec = loadUsage(ctx, businessId, tier);
-  const uniq24 = new Set(rec.entries.filter((e) => now - e.at < CUSTOMER_SERVICE_WINDOW_MS).map((e) => e.contactId));
-  const uniq7d = new Set(rec.entries.filter((e) => now - e.at < SEVEN_DAYS_MS).map((e) => e.contactId));
+  const uniq24 = new Set(rec.entries.filter((e) => e.at > now - CUSTOMER_SERVICE_WINDOW_MS && e.at <= now).map((e) => e.contactId));
+  const uniq7d = new Set(rec.entries.filter((e) => e.at > now - SEVEN_DAYS_MS && e.at <= now).map((e) => e.contactId));
   const limit = tierNumericLimit(tier);
   const unlimited = limit < 0;
   const pct = unlimited ? 0 : limit > 0 ? Math.min(100, Math.floor((uniq24.size / limit) * 100)) : 100;
+  const eligibleSince = rec.eligible_since_ms !== null ? Math.min(rec.eligible_since_ms, now) : null;
   return {
     business_id: businessId,
     tier,
@@ -175,8 +176,8 @@ export function getMessagingLimitSnapshot(ctx: SimContext, phone: GraphObject): 
     unlimited,
     pct,
     window_ms: CUSTOMER_SERVICE_WINDOW_MS,
-    eligible_since_ms: rec.eligible_since_ms,
-    upgrade_at_ms: rec.eligible_since_ms !== null ? rec.eligible_since_ms + SIX_HOURS_MS : null,
+    eligible_since_ms: eligibleSince,
+    upgrade_at_ms: eligibleSince !== null ? eligibleSince + SIX_HOURS_MS : null,
   };
 }
 
@@ -220,7 +221,7 @@ export function checkAndRecordPortfolioLimit(
   const businessId = resolvePortfolioId(ctx, phone);
   const tier = getPortfolioMessagingTier(ctx, phone);
   const rec = loadUsage(ctx, businessId, tier);
-  const uniq24 = new Set(rec.entries.filter((e) => now - e.at < CUSTOMER_SERVICE_WINDOW_MS).map((e) => e.contactId));
+  const uniq24 = new Set(rec.entries.filter((e) => e.at > now - CUSTOMER_SERVICE_WINDOW_MS && e.at <= now).map((e) => e.contactId));
   const limit = tierNumericLimit(tier);
   if (windowOpen || !ctx.usage.limits.isEnabled()) {
     return { allowed: true, snapshot: getMessagingLimitSnapshot(ctx, phone) };
@@ -253,9 +254,9 @@ export async function maybeAutoScalePortfolio(ctx: SimContext, phone: GraphObjec
 
   const now = ctx.clock.nowMs();
   const rec = loadUsage(ctx, bizId, curTier);
-  const uniq24 = new Set(rec.entries.filter((e) => now - e.at < CUSTOMER_SERVICE_WINDOW_MS).map((e) => e.contactId));
-  const uniq7d = new Set(rec.entries.filter((e) => now - e.at < SEVEN_DAYS_MS).map((e) => e.contactId));
-  const uniq30d = new Set(rec.entries.filter((e) => now - e.at < THIRTY_DAYS_MS).map((e) => e.contactId));
+  const uniq24 = new Set(rec.entries.filter((e) => e.at > now - CUSTOMER_SERVICE_WINDOW_MS && e.at <= now).map((e) => e.contactId));
+  const uniq7d = new Set(rec.entries.filter((e) => e.at > now - SEVEN_DAYS_MS && e.at <= now).map((e) => e.contactId));
+  const uniq30d = new Set(rec.entries.filter((e) => e.at > now - THIRTY_DAYS_MS && e.at <= now).map((e) => e.contactId));
   const curLimit = tierNumericLimit(curTier);
   const goodQuality = portfolioHasGoodQuality(ctx, waba.id);
 
@@ -272,7 +273,7 @@ export async function maybeAutoScalePortfolio(ctx: SimContext, phone: GraphObjec
     }
     return null;
   }
-  if (rec.eligible_since_ms === null) {
+  if (rec.eligible_since_ms === null || rec.eligible_since_ms > now) {
     rec.eligible_since_ms = now;
     saveUsage(ctx, rec);
     return null;

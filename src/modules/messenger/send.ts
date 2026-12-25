@@ -86,7 +86,7 @@ function validatePrivateReply(ctx: RequestContext, page: GraphObject, rec: Valid
     throw messengerInvalidParam(`Target ${rec.kind} '${rec.id}' does not exist`, undefined, 'recipient');
   }
   const now = ctx.clock.nowMs();
-  if (now > target.created + MESSENGER_LIMITS.privateReplyWindowMs) {
+  if (now > Math.min(target.created, now) + MESSENGER_LIMITS.privateReplyWindowMs) {
     throw outsideMessagingWindow();
   }
   const repliedKey = `msgr_private_reply_${page.id}_${rec.id}`;

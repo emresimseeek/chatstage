@@ -354,6 +354,11 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     timeoutMs: config.webhookTimeoutMs, mode: config.mode, outboundHosts: config.outboundHosts,
     outboundMaxBytes: config.outboundMaxBytes, transport: opts.webhookTransport,
   });
+  clock.onRewind?.((nowMs) => {
+    usage.limits.pruneFuture();
+    webhooks.clampFutureRetries(nowMs);
+    store.clampFutureTokens(Math.floor(nowMs / 1000));
+  });
   const modules = opts.modules ?? MODULES;
   const simContext: SimContext = { config, spec, store, clock, ids, events, webhooks, faults, usage };
 

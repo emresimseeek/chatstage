@@ -134,12 +134,11 @@ export function listConversationsForBusiness(ctx: SimContext, business: string):
     .sort((a, b) => b.updated_at - a.updated_at);
 }
 
-export function getWindowOpenUntil(conv: IgConversationRecord, withHumanAgentTag = false): number | null {
+export function getWindowOpenUntil(conv: IgConversationRecord, withHumanAgentTag = false, nowMs?: number): number | null {
   if (conv.last_customer_message_at === null) return null;
-  if (withHumanAgentTag || conv.last_customer_action_source === 'ctd_ad') {
-    return conv.last_customer_message_at + MS_7_DAYS;
-  }
-  return conv.last_customer_message_at + MS_24_HOURS;
+  const duration = withHumanAgentTag || conv.last_customer_action_source === 'ctd_ad' ? MS_7_DAYS : MS_24_HOURS;
+  const base = nowMs !== undefined ? Math.min(conv.last_customer_message_at, nowMs) : conv.last_customer_message_at;
+  return base + duration;
 }
 
 export function saveIgMessage(ctx: SimContext, msg: IgMessageRecord): IgMessageRecord {
@@ -217,10 +216,10 @@ export function recordPublishEvent(ctx: SimContext, igUserId: string, mediaId: s
   putRecord(ctx, id, TYPE_PUBLISH_LOG, { owner_id: igUserId, media_id: mediaId, at: ctx.clock.nowMs() });
 }
 
-export function countPublishEventsSince(ctx: SimContext, igUserId: string, sinceMs: number): number {
+export function countPublishEventsSince(ctx: SimContext, igUserId: string, sinceMs: number, nowMs = ctx.clock.nowMs()): number {
   return ctx.store
     .listObjects(TYPE_PUBLISH_LOG, 1000)
-    .filter((o) => o.fields.owner_id === igUserId && Number(o.fields.at) >= sinceMs)
+    .filter((o) => o.fields.owner_id === igUserId && Number(o.fields.at) >= sinceMs && Number(o.fields.at) <= nowMs)
     .length;
 }
 
@@ -229,10 +228,10 @@ export function recordContainerEvent(ctx: SimContext, igUserId: string, containe
   putRecord(ctx, id, TYPE_CONTAINER_LOG, { owner_id: igUserId, container_id: containerId, at: ctx.clock.nowMs() });
 }
 
-export function countContainerEventsSince(ctx: SimContext, igUserId: string, sinceMs: number): number {
+export function countContainerEventsSince(ctx: SimContext, igUserId: string, sinceMs: number, nowMs = ctx.clock.nowMs()): number {
   return ctx.store
     .listObjects(TYPE_CONTAINER_LOG, 1000)
-    .filter((o) => o.fields.owner_id === igUserId && Number(o.fields.at) >= sinceMs)
+    .filter((o) => o.fields.owner_id === igUserId && Number(o.fields.at) >= sinceMs && Number(o.fields.at) <= nowMs)
     .length;
 }
 
@@ -240,15 +239,39 @@ export function listRecentHashtagSearches(
   ctx: SimContext,
   igUserId: string,
   sinceMs: number,
+  nowMs = ctx.clock.nowMs(),
 ): IgHashtagSearchEntry[] {
   return ctx.store
     .listObjects(TYPE_HASHTAG_SEARCH, 500)
-    .filter((o) => o.fields.owner_id === igUserId && Number(o.fields.searched_at) >= sinceMs)
+    .filter((o) => o.fields.owner_id === igUserId && Number(o.fields.searched_at) >= sinceMs && Number(o.fields.searched_at) <= nowMs)
     .map((o) => ({
       hashtag_id: String(o.fields.hashtag_id ?? ''),
       name: String(o.fields.name ?? ''),
       searched_at: Number(o.fields.searched_at ?? 0),
     }));
+}
+
+/** Clamps future conversation windows/containers and removes future rolling quota logs on clock rewind. */
+export function clampInstagramClockRewind(ctx: SimContext, nowMs: number): void {
+  for (const obj of ctx.store.listObjects(TYPE_CONVERSATION, 500)) {
+    const conv = obj.fields as unknown as IgConversationRecord;
+    if (conv.last_customer_message_at !== null && conv.last_customer_message_at > nowMs) {
+      conv.last_customer_message_at = nowMs;
+      saveConversation(ctx, conv);
+    }
+  }
+  for (const obj of ctx.store.listObjects('IGContainer', 500)) {
+    const start = typeof obj.fields._sim_window_start_ms === 'number' ? obj.fields._sim_window_start_ms : obj.created;
+    if (start > nowMs) ctx.store.putObject({ ...obj, fields: { ...obj.fields, _sim_window_start_ms: nowMs }, updated: nowMs });
+  }
+  for (const t of [TYPE_PUBLISH_LOG, TYPE_CONTAINER_LOG]) {
+    for (const obj of ctx.store.listObjects(t, 1000)) {
+      if (Number(obj.fields.at) > nowMs) ctx.store.deleteObject(obj.id, nowMs);
+    }
+  }
+  for (const obj of ctx.store.listObjects(TYPE_HASHTAG_SEARCH, 500)) {
+    if (Number(obj.fields.searched_at) > nowMs) ctx.store.deleteObject(obj.id, nowMs);
+  }
 }
 
 export function recordHashtagSearch(

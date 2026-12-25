@@ -102,7 +102,7 @@ function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>)
       contact: c.contact,
       last_message: lastMsg ? toContractMessage(lastMsg, ctx) : null,
       unread: c.unread,
-      window_open_until: windowOpenUntil(c.last_inbound_at),
+      window_open_until: windowOpenUntil(c.last_inbound_at, ctx.clock.nowMs()),
     };
   });
   return { status: 200, body: paginateControl(items, ctx.req.query) };
