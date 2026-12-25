@@ -265,7 +265,7 @@ export function buildAddressSheet({ action, onClose, onSubmit }) {
         ));
       }
       savedSec.appendChild(el('button', {
-        type: 'button', class: `btn btn-sm${!selectedSavedId ? ' btn-primary' : ''}`,
+        type: 'button', class: 'btn btn-sm',
         onClick: () => { selectedSavedId = ''; renderForm(); },
       }, t('chat.addressNew')));
       body.appendChild(savedSec);

@@ -252,8 +252,8 @@ export class WebhookDispatcher {
     const appSub = this.#store.getSubscriptions(appId, object)[0];
     const requiresObjectSub = object === 'page' || object === 'instagram' || object === 'whatsapp_business_account';
     const appRoute = `#/business/apps/${encodeURIComponent(appId)}`;
+    const label = object === 'whatsapp_business_account' ? 'WhatsApp' : object === 'instagram' ? 'Instagram' : object;
     if (requiresObjectSub && !objSub) {
-      const label = object === 'whatsapp_business_account' ? 'WhatsApp account' : object === 'instagram' ? 'instagram account' : object;
       return {
         appId, object, objectId, field, reasonCode: 'not_subscribed',
         message: `Not sent: ${label} is not subscribed to the application (POST /${objectId}/subscribed_apps)`,
@@ -264,14 +264,14 @@ export class WebhookDispatcher {
     if (!appSub || !appSub.callbackUrl) {
       return {
         appId, object, objectId, field, reasonCode: 'no_callback',
-        message: `Not sent: no callback address configured for ${object}`,
+        message: `Not sent: no callback address for ${label}`,
         fixRoute: appRoute,
       };
     }
     if (!appSub.active) {
       return {
         appId, object, objectId, field, reasonCode: 'inactive',
-        message: `Not sent: webhook subscription for ${object} is inactive`,
+        message: `Not sent: ${label} webhook is inactive`,
         fixRoute: appRoute,
       };
     }

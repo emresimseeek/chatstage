@@ -62,12 +62,19 @@ export function createWebhooksView() {
     if (skipped.length === 0) { skippedWrap.hidden = true; return; }
     skippedWrap.hidden = false;
     skippedWrap.appendChild(el('div', { class: 'wh-skipped-head' }, t('wh.skippedTitle')));
+    const grouped = new Map();
+    for (const s of skipped) {
+      const key = `${s.object}|${s.objectId}|${s.field}|${s.reasonCode}`;
+      const existing = grouped.get(key);
+      if (existing) existing.count += 1;
+      else grouped.set(key, { entry: s, count: 1 });
+    }
     const lang = getLang();
-    for (const s of skipped.slice(0, 6)) {
+    for (const { entry: s, count } of [...grouped.values()].slice(0, 6)) {
       skippedWrap.appendChild(el('div', { class: 'wh-skipped-row' },
         el('span', { class: 'tabular muted' }, formatDateTime(s.at, lang)),
         el('span', { class: 'mono wh-skipped-target' }, `${s.object}/${s.field}`),
-        el('span', { class: 'wh-skipped-msg' }, s.message),
+        el('span', { class: 'wh-skipped-msg' }, count > 1 ? `${s.message} (×${count})` : s.message),
         s.fixRoute ? el('a', { class: 'setup-fault-link', href: s.fixRoute }, t('wh.fixLink')) : null,
       ));
     }
