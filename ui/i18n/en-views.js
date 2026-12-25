@@ -1,5 +1,6 @@
 // English strings for Ads Manager and Business Manager views (exact key parity with tr-views.js).
 export const enViews = {
+  'nav.server': 'Server settings',
   // Ads view shell
   'ads.title': 'Ads',
   'ads.tab.campaigns': 'Campaigns',

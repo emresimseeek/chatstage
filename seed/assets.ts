@@ -225,18 +225,20 @@ function renderBannerScene(kind: 'ig_post' | 'ig_story' | 'banner_autumn' | 'ban
   const isAutumn = kind === 'banner_autumn';
   const bg = isAutumn ? '#e8dfd3' : '#dfe7e3';
   const accent = isAutumn ? '#8a5a44' : '#3d6960';
-  const title = isAutumn ? 'Autumn Everyday Essentials' : 'Morning Pour-Over Ritual';
-  const sub = isAutumn ? 'Organic cotton totes &amp; merino basics' : 'Ceramic mugs &amp; small-batch beans';
+  const line1 = isAutumn ? 'Autumn' : 'Morning';
+  const line2 = isAutumn ? 'Everyday Essentials' : 'Pour-Over Ritual';
+  const sub = isAutumn ? 'Cotton totes &amp; merino basics' : 'Ceramic mugs &amp; fresh beans';
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 210" width="600" height="315">',
     `<rect width="400" height="210" fill="${bg}"/>`,
-    `<circle cx="322" cy="105" r="70" fill="${accent}" opacity="0.16"/>`,
-    `<rect x="282" y="65" width="80" height="80" rx="14" fill="${accent}"/>`,
-    `<circle cx="322" cy="105" r="20" fill="${bg}"/>`,
-    `<text x="32" y="96" font-family="system-ui, sans-serif" font-size="22" font-weight="700" fill="#2c2621">${title}</text>`,
-    `<text x="32" y="124" font-family="system-ui, sans-serif" font-size="13" fill="#5e554d">${sub}</text>`,
-    `<rect x="32" y="144" width="96" height="28" rx="6" fill="${accent}"/>`,
-    '<text x="80" y="162" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#faf8f5">Shop now</text>',
+    `<circle cx="328" cy="105" r="56" fill="${accent}" opacity="0.14"/>`,
+    `<rect x="294" y="71" width="68" height="68" rx="14" fill="${accent}"/>`,
+    `<circle cx="328" cy="105" r="17" fill="${bg}"/>`,
+    `<text x="26" y="72" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#2c2621">${line1}</text>`,
+    `<text x="26" y="98" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#2c2621">${line2}</text>`,
+    `<text x="26" y="124" font-family="system-ui, sans-serif" font-size="12.5" fill="#5e554d">${sub}</text>`,
+    `<rect x="26" y="144" width="94" height="28" rx="6" fill="${accent}"/>`,
+    '<text x="73" y="162" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="#faf8f5">Shop now</text>',
     '</svg>',
   ].join('');
 }

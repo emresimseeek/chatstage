@@ -5,6 +5,7 @@ import { maskSecret } from '../lib/ads-math.js';
 import { graph, loadWorld } from '../lib/graph.js';
 import { t } from '../i18n/index.js';
 import { graphErrorBox, statusPill } from '../components/controls.js';
+import { bindScrollVisibility } from '../components/stream.js';
 import { renderCatalogDetail, renderTokenDetail, renderUserDetail } from './business/assets.js';
 import { renderAppDetail, renderIgDetail, renderPageDetail, renderPortfolioDetail } from './business/sections.js';
 import { renderPhoneDetail, renderTemplateDetail, renderWabaDetail } from './business/whatsapp.js';
@@ -41,6 +42,8 @@ export function createBusinessView() {
   const searchWrap = el('div', { class: 'biz-search-wrap' });
   const listScroll = el('div', { class: 'biz-list-scroll' });
   const detailPane = el('div', { class: 'biz-detail' });
+  bindScrollVisibility(listScroll);
+  bindScrollVisibility(detailPane);
   listPane.append(searchWrap, listScroll);
   split.append(listPane, detailPane);
   root.append(header, split);
@@ -108,7 +111,7 @@ export function createBusinessView() {
             el('span', { class: 'biz-item-name' }, it.name),
             el('span', { class: 'biz-item-sub mono' }, it.sub),
           ),
-          statusPill(it.status),
+          statusPill(it.status, undefined, { hideWhenOk: true }),
         ));
       }
     }

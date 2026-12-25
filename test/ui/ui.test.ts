@@ -139,7 +139,8 @@ describe('ui ads math and business helpers', () => {
   });
 
   it('maps status tones and masks secrets safely', () => {
-    assert.equal(statusTone('ACTIVE'), 'ok');
+    assert.equal(statusTone('ACTIVE'), '');
+    assert.equal(statusTone('APPROVED'), '');
     assert.equal(statusTone('DISAPPROVED'), 'danger');
     assert.equal(statusTone('CAMPAIGN_PAUSED'), 'warn');
     assert.equal(maskSecret('sim-user-token-0001'), 'sim-••••••••0001');

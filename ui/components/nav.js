@@ -12,7 +12,7 @@ const NAV_ITEMS = [
   { view: 'ads', labelKey: 'nav.ads', iconFn: icon.ads },
 ];
 
-export function createNavRail({ onThemeToggle, getTheme }) {
+export function createNavRail({ onThemeToggle, getTheme, onServerSettings }) {
   const root = el('nav', { class: 'nav-rail', 'aria-label': 'Primary navigation' });
   const top = el('div', { class: 'nav-top' });
   const bottom = el('div', { class: 'nav-bottom' });
@@ -42,6 +42,16 @@ export function createNavRail({ onThemeToggle, getTheme }) {
       role: 'status',
       'aria-label': t(connStatus === 'live' ? 'conn.live' : connStatus === 'lost' ? 'conn.lost' : 'conn.connecting'),
     }, el('span', { class: `conn-dot ${connStatus}` })));
+
+    if (typeof onServerSettings === 'function') {
+      bottom.appendChild(el('button', {
+        type: 'button',
+        class: 'nav-util',
+        title: t('nav.server'),
+        'aria-label': t('nav.server'),
+        onClick: onServerSettings,
+      }, icon.server(16)));
+    }
 
     bottom.appendChild(el('button', {
       type: 'button',

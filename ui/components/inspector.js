@@ -33,7 +33,7 @@ export function createInspector({ onClose, onSaveSettings, onManualStatus, onSet
       el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('insp.direction')), el('span', {}, t(msg.direction === 'in' ? 'insp.dir.in' : 'insp.dir.out'))),
       el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('insp.type')), el('span', {}, msg.type)),
       el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('insp.time')), el('span', { class: 'tabular' }, formatDateTime(msg.at, getLang()))),
-      msg.status ? el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('insp.status')), el('span', { class: 'pill' }, t(`chat.status.${msg.status}`))) : null,
+      msg.status ? el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('insp.status')), el('span', { class: msg.status === 'failed' ? 'pill danger' : 'status-quiet' }, t(`chat.status.${msg.status}`))) : null,
     );
 
     const matchedWh = findWebhook(msg, state.webhooks);
@@ -114,11 +114,13 @@ export function createInspector({ onClose, onSaveSettings, onManualStatus, onSet
     const winLabel = winState === 'open'
       ? t('insp.windowOpen', { time: formatDateTime(state.windowOpenUntil, getLang()) })
       : winState === 'closed' ? t('insp.windowClosed') : t('insp.windowNone');
-    const pillCls = `pill${winState === 'open' ? ' ok' : winState === 'closed' ? ' danger' : ''}`;
+    const winNode = winState === 'closed'
+      ? el('span', { class: 'pill danger' }, winLabel)
+      : el('span', { class: 'status-quiet' }, winLabel);
 
     scroll.appendChild(el('div', { class: 'insp-section' },
       el('div', { class: 'insp-heading' }, t('insp.windowTitle')),
-      el('div', {}, el('span', { class: pillCls }, winLabel)),
+      el('div', {}, winNode),
     ));
 
     if (state.channel === 'whatsapp' && state.contactId) {

@@ -121,7 +121,7 @@ export function renderPhoneDetail(item, ctx) {
         kv('Phone', el('span', { class: 'mono tabular' }, f.display_phone_number || '—')),
         kv(t('biz.phone.verify'), statusPill(f.code_verification_status || 'VERIFIED')),
         kv(t('biz.phone.nameStatus'), statusPill(f.name_status || 'APPROVED')),
-        kv(t('biz.phone.calling'), el('span', { class: `pill${callingCfg.status === 'ENABLED' ? ' ok' : ''}` }, callingCfg.status || 'DISABLED')),
+        kv(t('biz.phone.calling'), statusPill(callingCfg.status || 'DISABLED')),
         kv(t('biz.phone.webhookUrl'), el('span', { class: 'mono', style: { fontSize: '12px' } }, whRow?.callbackUrl || '—')),
       ),
       el('div', { class: 'form-grid' },
@@ -170,6 +170,36 @@ export function renderTemplateDetail(item, ctx) {
   const reasonIn = el('input', { type: 'text', class: 'input', value: f.rejected_reason && f.rejected_reason !== 'NONE' ? f.rejected_reason : '', placeholder: t('biz.tpl.reason') });
   const qualSel = buildSelect(['GREEN', 'YELLOW', 'RED', 'UNKNOWN'], f.quality_score?.score || 'UNKNOWN');
   const catSel = buildSelect(['MARKETING', 'UTILITY', 'AUTHENTICATION'], f.category || 'UTILITY');
+  let lastQual = qualSel.value;
+  let lastCat = catSel.value;
+
+  qualSel.addEventListener('change', async () => {
+    const next = qualSel.value;
+    qualSel.disabled = true;
+    try {
+      await api.updateTemplateQuality(item.id, next);
+      lastQual = next;
+      showToast(t('biz.updated'), 'ok', 1800);
+      await ctx.reload();
+    } catch (err) {
+      qualSel.value = lastQual;
+      showToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally { qualSel.disabled = false; }
+  });
+
+  catSel.addEventListener('change', async () => {
+    const next = catSel.value;
+    catSel.disabled = true;
+    try {
+      await api.updateTemplateCategory(item.id, next);
+      lastCat = next;
+      showToast(t('biz.updated'), 'ok', 1800);
+      await ctx.reload();
+    } catch (err) {
+      catSel.value = lastCat;
+      showToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally { catSel.disabled = false; }
+  });
 
   const review = async (status) => {
     try {
@@ -181,38 +211,34 @@ export function renderTemplateDetail(item, ctx) {
 
   return el('div', { class: 'biz-detail-inner' },
     detailHead(f.name || item.id, item.id, f.status || 'PENDING'),
-    section(t('biz.tpl.preview'), el('div', { class: 'tpl-preview-stage' },
-      el('div', { class: 'tpl-preview-bubble' },
-        el('div', { class: 'tpl-preview-content' },
-          head?.text ? el('div', { class: 'tpl-preview-head' }, head.text) : null,
-          body?.text ? el('div', { class: 'tpl-preview-body' }, body.text) : el('div', { class: 'inline-hint' }, '—'),
-          foot?.text ? el('div', { class: 'tpl-preview-foot' }, foot.text) : null,
+    section(t('biz.tpl.preview'), el('div', { class: 'tpl-layout' },
+      el('div', { class: 'tpl-preview-stage' },
+        el('div', { class: 'tpl-preview-bubble' },
+          el('div', { class: 'tpl-preview-content' },
+            head?.text ? el('div', { class: 'tpl-preview-head' }, head.text) : null,
+            body?.text ? el('div', { class: 'tpl-preview-body' }, body.text) : el('div', { class: 'inline-hint' }, '—'),
+            foot?.text ? el('div', { class: 'tpl-preview-foot' }, foot.text) : null,
+          ),
+          Array.isArray(btns?.buttons) && btns.buttons.length > 0
+            ? el('div', { class: 'tpl-preview-btns' }, btns.buttons.map((b) => el('div', { class: 'tpl-preview-btn' }, b.text || b.type)))
+            : null,
         ),
-        Array.isArray(btns?.buttons) && btns.buttons.length > 0
-          ? el('div', { class: 'tpl-preview-btns' }, btns.buttons.map((b) => el('div', { class: 'tpl-preview-btn' }, b.text || b.type)))
-          : null,
       ),
-    )),
-    section(t('biz.tpl.review'), [
-      el('div', { class: 'biz-kv-grid' },
+      el('div', { class: 'biz-section-body' },
         kv(t('biz.tpl.status'), statusPill(f.status || 'PENDING')),
         kv(t('biz.tpl.language'), el('span', { class: 'mono' }, f.language || 'en_US')),
-        kv(t('biz.tpl.quality'), statusPill(f.quality_score?.score || 'UNKNOWN')),
-        kv(t('biz.tpl.category'), el('span', { class: 'mono' }, f.category || 'UTILITY')),
+        el('div', { class: 'form-grid' },
+          el('label', { class: 'field-label' }, t('biz.tpl.quality'), qualSel),
+          el('label', { class: 'field-label' }, t('biz.tpl.category'), catSel),
+        ),
+        el('label', { class: 'field-label' }, t('biz.tpl.reason'), reasonIn),
+        el('div', { class: 'biz-inline-form' },
+          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void review('APPROVED') }, t('biz.approve')),
+          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void review('REJECTED') }, t('biz.reject')),
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void review('PAUSED') }, t('biz.tpl.pause')),
+        ),
       ),
-      el('div', { class: 'biz-inline-form' },
-        reasonIn,
-        el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void review('APPROVED') }, t('biz.approve')),
-        el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void review('REJECTED') }, t('biz.reject')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void review('PAUSED') }, t('biz.tpl.pause')),
-      ),
-      el('div', { class: 'biz-inline-form' },
-        qualSel,
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => { await api.updateTemplateQuality(item.id, qualSel.value); await ctx.reload(); } }, t('biz.tpl.quality')),
-        catSel,
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => { await api.updateTemplateCategory(item.id, catSel.value); await ctx.reload(); } }, t('biz.tpl.category')),
-      ),
-    ]),
+    )),
     foldableJson(t('biz.rawJson'), ctx.rawGraph || item.raw, false),
   );
 }

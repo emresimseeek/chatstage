@@ -84,29 +84,7 @@
   font-size: var(--t-12);
 }
 
-.server-fab {
-  position: fixed;
-  right: var(--sp-4);
-  bottom: var(--sp-4);
-  z-index: 40;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: var(--r-full);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: var(--t-12);
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: var(--shadow-pop);
-}
-
-.server-fab:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
-}
+.server-fab { display: none; }
 
 .secret-backdrop {
   position: fixed;

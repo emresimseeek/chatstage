@@ -6,7 +6,7 @@ import { getLang, onLangChange, t } from './i18n/index.js';
 import { navigate, parseRoute } from './lib/router.js';
 import { createNavRail } from './components/nav.js';
 import { closeModal } from './components/modals.js';
-import { createServerSettingsButton, mountLoginScreen } from './login.js';
+import { mountLoginScreen, openServerSettingsModal } from './login.js';
 import { createAdsView } from './views/ads.js';
 import { createBusinessView } from './views/business.js';
 import { createFaultsView } from './views/faults.js';
@@ -54,6 +54,9 @@ function mountApp(appEl, mode, onLogout) {
       applyTheme(theme === 'dark' ? 'light' : 'dark');
       nav.rerender();
     },
+    onServerSettings: mode === 'server'
+      ? () => { void openServerSettingsModal({ mode, onLogout: () => { cleanup(); onLogout(); } }); }
+      : null,
   });
 
   const connBanner = el('div', { class: 'conn-banner', hidden: true, role: 'alert' });
@@ -83,8 +86,7 @@ function mountApp(appEl, mode, onLogout) {
     cleanup();
     onLogout();
   };
-  const settingsBtn = createServerSettingsButton({ mode, onLogout: () => { cleanup(); onLogout(); } });
-  appEl.append(nav.el, workspace, settingsBtn);
+  appEl.append(nav.el, workspace);
 
   const views = {
     phone: createPhoneView({

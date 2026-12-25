@@ -6,6 +6,7 @@ import { graph, loadWorld } from '../lib/graph.js';
 import { t } from '../i18n/index.js';
 import { graphErrorBox } from '../components/controls.js';
 import { showToast } from '../components/modals.js';
+import { bindScrollVisibility } from '../components/stream.js';
 import { createConversionsTab } from './ads/conversions.js';
 import { openAdsEntityModal } from './ads/form.js';
 import { renderAdsInspector } from './ads/inspector.js';
@@ -27,6 +28,7 @@ export function createAdsView() {
   const split = el('div', { class: 'ads-split' });
   const tableWrap = el('div', { class: 'table-scroll' });
   const inspector = el('div', { class: 'detail-pane' });
+  bindScrollVisibility(inspector);
   split.append(tableWrap, inspector);
   campaignsPane.append(toolbar, kpiStrip, split);
 

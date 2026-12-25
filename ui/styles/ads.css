@@ -38,7 +38,7 @@
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 10px;
   padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-subtle);
 }
-.ctrl-secret-label { grid-column: 1 / -1; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+.ctrl-secret-label { grid-column: 1 / -1; font-size: var(--t-12); font-weight: 500; }
 .ctrl-secret-val { font-size: var(--t-12); word-break: break-all; color: var(--text-primary); }
 .ctrl-secret-actions { display: flex; gap: 6px; flex-shrink: 0; }
 
@@ -96,7 +96,14 @@
   flex: 1; min-height: 0; display: grid;
   grid-template-columns: minmax(0, 1fr) 356px; overflow: hidden;
 }
-.ads-split .detail-pane { padding-bottom: 56px; gap: var(--sp-3); }
+.ads-split .detail-pane {
+  padding: var(--sp-4); padding-bottom: 28px; gap: var(--sp-3);
+  scrollbar-width: none;
+}
+.ads-split .detail-pane::-webkit-scrollbar { width: 0; height: 0; }
+.ads-split .detail-pane.scrolling { scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.35) transparent; }
+.ads-split .detail-pane.scrolling::-webkit-scrollbar { width: 4px; }
+.ads-split .detail-pane.scrolling::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.35); border-radius: 999px; }
 .ads-split .data-table th, .ads-split .data-table td { padding: 8px 9px; font-size: 12.5px; }
 .ads-split .table-scroll { background: var(--bg-surface); }
 .table-scroll::-webkit-scrollbar, .detail-pane::-webkit-scrollbar, .list-pane::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -152,7 +159,7 @@
   padding: 10px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border);
 }
 .feed-foot-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.feed-domain { font-size: 11px; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.02em; }
+.feed-domain { font-size: 11.5px; color: var(--text-muted); }
 .feed-title { font-size: var(--t-13); font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-cta {
   padding: 5px 10px; border-radius: var(--r-sm); background: var(--bg-surface);
@@ -175,7 +182,7 @@
 .ads-form-modal .modal-body { overflow-y: auto; max-height: 70vh; }
 .detail-sec { display: flex; flex-direction: column; gap: 8px; padding-bottom: var(--sp-3); border-bottom: 1px solid var(--border); }
 .detail-sec:last-child { border-bottom: 0; padding-bottom: 0; }
-.detail-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-12); font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.03em; }
+.detail-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-13); font-weight: 600; color: var(--text-primary); }
 .detail-kv { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--t-13); }
 .detail-kv > span:first-child { color: var(--text-muted); flex-shrink: 0; }
 .detail-kv > :last-child { text-align: right; min-width: 0; }
@@ -198,6 +205,10 @@
 .list-item-title { font-size: var(--t-13); font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-item-sub { font-size: var(--t-12); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lead-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
-.lead-card-row { padding: 9px 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.lead-card-row { padding: 12px 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .lead-card-row:last-child { border-bottom: 0; }
+.lead-answers { display: grid; grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); gap: 4px 16px; font-size: var(--t-13); }
+.lead-answer-label { color: var(--text-muted); }
+.lead-answer-val { color: var(--text-primary); word-break: break-word; }
+.biz-detail-inner .fold-json { margin-top: 18px; }
 .inline-hint { font-size: var(--t-12); color: var(--text-muted); }

@@ -28,24 +28,27 @@
 
 .pill {
   display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--r-full);
-  font-size: var(--t-12); font-weight: 600; white-space: nowrap;
+  font-size: var(--t-12); font-weight: 500; white-space: nowrap;
   background: var(--bg-subtle); color: var(--text-secondary); border: 1px solid var(--border);
 }
 .pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 .pill.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
 .pill.danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.status-quiet { font-size: var(--t-12); color: var(--text-secondary); white-space: nowrap; }
 
 .detail-pane { min-height: 0; overflow-y: auto; padding: var(--sp-4); background: var(--bg-surface); display: flex; flex-direction: column; gap: var(--sp-4); }
 .detail-pane .code-block { max-height: 360px; }
 
 .faults-scroll {
-  flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4);
-  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr); gap: var(--sp-4); align-content: start;
+  flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4) var(--sp-6);
+  background: var(--bg-surface);
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.85fr); gap: var(--sp-6); align-content: start;
 }
 
-.panel-section { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; display: flex; flex-direction: column; }
-.panel-section-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--t-13); font-weight: 600; }
-.panel-section-body { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.panel-section { border-top: 1px solid var(--border); padding-top: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
+.panel-section:first-child, .faults-scroll > .panel-section { border-top: 0; padding-top: 0; }
+.panel-section-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--t-13); font-weight: 600; color: var(--text-primary); }
+.panel-section-body { display: flex; flex-direction: column; gap: var(--sp-3); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: var(--t-13); color: var(--text-primary); }
 .restricted-list { display: flex; flex-direction: column; gap: 6px; }

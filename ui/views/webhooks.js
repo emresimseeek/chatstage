@@ -23,10 +23,11 @@ export function createWebhooksView() {
   const searchIn = el('input', { type: 'search', class: 'input', onInput: () => { search = searchIn.value.trim().toLowerCase(); renderTable(); } });
   const statusSel = el('select', { class: 'select', onChange: () => { filterStatus = statusSel.value; renderTable(); } });
 
-  function pillClass(st) {
-    if (st === 'delivered') return 'pill ok';
-    if (st === 'failed' || st === 'dropped') return 'pill danger';
-    return 'pill warn';
+  function statusBadge(st) {
+    const label = t(`wh.status.${st}`);
+    if (st === 'delivered') return el('span', { class: 'status-quiet' }, label);
+    if (st === 'failed' || st === 'dropped') return el('span', { class: 'pill danger' }, label);
+    return el('span', { class: 'pill warn' }, label);
   }
 
   async function replay(id) {
@@ -85,7 +86,7 @@ export function createWebhooksView() {
       },
         el('td', { class: 'tabular' }, formatDateTime(w.createdAt, lang)),
         el('td', {}, `${w.object || ''}/${w.field || ''}`),
-        el('td', {}, el('span', { class: pillClass(w.status) }, t(`wh.status.${w.status}`))),
+        el('td', {}, statusBadge(w.status)),
         el('td', { class: 'tabular' }, w.httpStatus ?? '—'),
         el('td', { class: 'tabular' }, w.attempt ?? 1),
         el('td', { class: 'muted' }, w.callbackUrl || '—'),
@@ -112,7 +113,7 @@ export function createWebhooksView() {
           el('strong', {}, `${w.object || ''}/${w.field || ''}`),
           el('button', { type: 'button', class: 'btn btn-sm btn-primary', onClick: () => void replay(w.id) }, t('wh.replay')),
         ),
-        el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.status')), el('span', { class: pillClass(w.status) }, t(`wh.status.${w.status}`))),
+        el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.status')), statusBadge(w.status)),
         el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.http')), el('span', { class: 'tabular' }, w.httpStatus ?? '—')),
         el('div', { class: 'kv-row' }, el('span', { class: 'muted' }, t('wh.col.attempts')), el('span', { class: 'tabular' }, w.attempt ?? 1)),
         w.signature ? el('div', { class: 'insp-section' }, el('div', { class: 'insp-heading' }, t('wh.signature')), el('pre', { class: 'code-block' }, w.signature)) : null,

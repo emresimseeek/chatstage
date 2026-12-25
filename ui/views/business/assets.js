@@ -47,7 +47,7 @@ export function renderCatalogDetail(item, ctx) {
             el('td', { style: { width: '48px' } }, imgSrc ? el('img', { class: 'cat-thumb', src: imgSrc, alt: p.title || p.name || '' }) : el('div', { class: 'cat-thumb' })),
             el('td', { class: 'mono' }, p.retailer_id || p.id || '—'),
             el('td', { style: { fontWeight: '500' } }, p.title || p.name || '—'),
-            el('td', {}, statusPill(p.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', p.availability || '—')),
+            el('td', {}, statusPill(p.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', p.availability === 'in stock' ? 'In stock' : (p.availability || '—'))),
             el('td', {}, p.condition || '—'),
             el('td', { class: 'num' }, p.price || '—'),
           );

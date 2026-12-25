@@ -93,6 +93,11 @@ export const icon = {
   moon: (size = 16) => svgIcon([
     { d: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5z' },
   ], size),
+  server: (size = 16) => svgIcon([
+    { tag: 'rect', x: 3.5, y: 4, width: 17, height: 6.5, rx: 1.5 },
+    { tag: 'rect', x: 3.5, y: 13.5, width: 17, height: 6.5, rx: 1.5 },
+    { d: 'M7 7.25h.01M7 16.75h.01' },
+  ], size),
   checkSingle: (size = 14) => svgIcon([
     { d: 'M5 12.5l4.2 4.2L19 7' },
   ], size, 2.0),

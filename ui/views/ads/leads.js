@@ -10,7 +10,7 @@ import { showToast } from '../../components/modals.js';
 export function createLeadsTab() {
   const root = el('div', { class: 'sub-split' });
   const listPane = el('div', { class: 'list-pane' });
-  const detailPane = el('div', { class: 'detail-pane', style: { background: 'var(--bg-canvas)' } });
+  const detailPane = el('div', { class: 'detail-pane', style: { background: 'var(--bg-surface)' } });
   root.append(listPane, detailPane);
 
   let forms = [];
@@ -71,7 +71,7 @@ export function createLeadsTab() {
       },
         el('div', { class: 'list-item-top' },
           el('span', { class: 'list-item-title' }, f.name || f.id),
-          statusPill(f.status || 'ACTIVE'),
+          statusPill(f.status || 'ACTIVE', undefined, { hideWhenOk: true }),
         ),
         el('div', { class: 'list-item-sub mono' }, `${f.id} · ${qs} fields`),
       ));
@@ -129,16 +129,23 @@ export function createLeadsTab() {
     } else {
       const lang = getLang();
       for (const lead of submissions) {
-        const pairs = (lead.field_data || []).map((fd) => `${fd.name}: ${(fd.values || []).join(', ')}`).join(' · ');
+        const answersGrid = el('div', { class: 'lead-answers' });
+        for (const fd of lead.field_data || []) {
+          const qDef = questions.find((q) => (q.key || q.type) === fd.name);
+          answersGrid.append(
+            el('span', { class: 'lead-answer-label' }, qDef?.label || fd.name),
+            el('span', { class: 'lead-answer-val' }, (fd.values || []).join(', ') || '—'),
+          );
+        }
         leadsBody.appendChild(el('div', { class: 'lead-card-row' },
           el('div', { class: 'detail-kv' },
             copyableId(lead.id),
-            el('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } },
-              statusPill(lead.is_organic ? 'CONNECTED' : 'ACTIVE', t(lead.is_organic ? 'leads.organic' : 'leads.paid')),
+            el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+              el('span', { class: 'status-quiet' }, t(lead.is_organic ? 'leads.organic' : 'leads.paid')),
               el('span', { class: 'inline-hint tabular' }, formatDateTime(lead.created_at, lang)),
             ),
           ),
-          el('div', { style: { fontSize: 'var(--t-13)' } }, pairs || '—'),
+          answersGrid,
         ));
       }
     }

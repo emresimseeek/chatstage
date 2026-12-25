@@ -77,12 +77,34 @@ export function indexInsightsBy(rows, idField) {
   return result;
 }
 
+const QUIET_STATES = new Set([
+  'ACTIVE', 'APPROVED', 'CONNECTED', 'VERIFIED', 'GREEN', 'AVAILABLE', 'PUBLISHED',
+  'ACCEPTED', 'LIVE', 'DELIVERED', 'ENABLED', 'OK', 'COMMERCE', 'ADMIN', 'EMPLOYEE', 'IN STOCK',
+]);
+const DANGER_STATES = new Set([
+  'DISAPPROVED', 'REJECTED', 'FAILED', 'DROPPED', 'BANNED', 'RESTRICTED', 'BLOCKED',
+  'RED', 'WITH_ISSUES', 'DELETED', 'CLOSED', 'REVOKED', 'NOT_VERIFIED', 'LOCKED',
+]);
+const WARN_STATES = new Set([
+  'PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'PENDING', 'PENDING_REVIEW', 'IN_PROCESS',
+  'IN_REVIEW', 'YELLOW', 'LIMITED', 'DUPLICATE', 'PENDING_BILLING_INFO', 'UNSETTLED',
+  'PENDING_NEED_MORE_INFO', 'PENDING_SUBMISSION', 'FLAGGED', 'DISCONNECTED', 'ARCHIVED',
+  'UNVERIFIED', 'UNREGISTERED', 'PAYMENT_MISSING', 'EXPIRED', 'INELIGIBLE', 'DISABLED',
+]);
+
 export function statusTone(raw) {
-  const s = String(raw || '').toUpperCase();
-  if (['ACTIVE', 'APPROVED', 'CONNECTED', 'VERIFIED', 'GREEN', 'AVAILABLE', 'PUBLISHED', 'ACCEPTED', 'LIVE'].includes(s)) return 'ok';
-  if (['DISAPPROVED', 'REJECTED', 'FAILED', 'BANNED', 'RESTRICTED', 'BLOCKED', 'RED', 'WITH_ISSUES', 'DELETED', 'DISABLED', 'CLOSED', 'REVOKED'].includes(s)) return 'danger';
-  if (['PAUSED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'PENDING', 'PENDING_REVIEW', 'IN_PROCESS', 'IN_REVIEW', 'YELLOW', 'LIMITED', 'DUPLICATE', 'PENDING_BILLING_INFO', 'UNSETTLED', 'PENDING_NEED_MORE_INFO', 'PENDING_SUBMISSION'].includes(s)) return 'warn';
+  const s = String(raw || '').trim().toUpperCase();
+  if (!s || QUIET_STATES.has(s)) return '';
+  if (DANGER_STATES.has(s)) return 'danger';
+  if (WARN_STATES.has(s)) return 'warn';
   return '';
+}
+
+export function formatStatusLabel(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '—';
+  const clean = s.replace(/_/g, ' ').toLowerCase();
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
 export function maskSecret(value) {

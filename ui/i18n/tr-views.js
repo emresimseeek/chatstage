@@ -1,5 +1,6 @@
 // Turkish strings for Ads Manager and Business Manager views (keeps developer terms in English; exact parity with en-views.js).
 export const trViews = {
+  'nav.server': 'Server ayarları',
   // Ads view shell
   'ads.title': 'Ads',
   'ads.tab.campaigns': 'Kampanyalar',

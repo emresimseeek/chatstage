@@ -1,7 +1,7 @@
 // Reusable calm UI primitives shared by Ads and Business views.
 // Never parses received strings as HTML.
 import { el, svgIcon } from '../lib/dom.js';
-import { maskSecret, statusTone } from '../lib/ads-math.js';
+import { formatStatusLabel, maskSecret, statusTone } from '../lib/ads-math.js';
 import { prettyJson } from '../lib/format.js';
 import { copyToClipboard } from '../lib/graph.js';
 import { t } from '../i18n/index.js';
@@ -33,10 +33,12 @@ export function copyableId(id, label) {
   }, el('span', {}, label || val), copyIcon(12));
 }
 
-export function statusPill(value, customLabel) {
-  const text = customLabel || String(value || '—');
+export function statusPill(value, customLabel, opts = {}) {
   const tone = statusTone(value);
-  return el('span', { class: `pill${tone ? ` ${tone}` : ''}` }, text);
+  if (opts.hideWhenOk && tone === '') return null;
+  const text = customLabel || formatStatusLabel(value);
+  if (tone === '') return el('span', { class: 'status-quiet' }, text);
+  return el('span', { class: `pill ${tone}` }, text);
 }
 
 export function toggleSwitch(checked, onToggle, ariaLabel, disabled = false) {
