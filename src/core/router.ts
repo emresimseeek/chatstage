@@ -11,7 +11,14 @@ import {
 } from './errors.ts';
 import { getNumericModifier, parseFields, type FieldSelection } from './fields.ts';
 import { paginate, parsePagingParams } from './paging.ts';
-import { compareRouteSpecificity, matchPattern, nodeType, type CompiledRoute } from './route-match.ts';
+import {
+  collectSimulatedEdges,
+  compareRouteSpecificity,
+  isEdgeSimulated,
+  matchPattern,
+  nodeType,
+  type CompiledRoute,
+} from './route-match.ts';
 import { unwrapListType } from './spec.ts';
 import type {
   GraphObject,
@@ -25,7 +32,7 @@ import type {
 } from './types.ts';
 import { validateParams } from './validate.ts';
 
-export { matchPattern, nodeType, type CompiledRoute };
+export { collectSimulatedEdges, isEdgeSimulated, matchPattern, nodeType, type CompiledRoute };
 
 function isValidateOnly(params: Params): boolean {
   const raw = params.execution_options;
@@ -55,23 +62,18 @@ export class GraphRouter {
 
   constructor(sim: SimContext, modules: readonly SimModule[]) {
     this.#sim = sim;
+    this.simulatedEdges = collectSimulatedEdges(modules);
     let order = 0;
     for (const mod of modules) {
       for (const route of mod.routes ?? []) {
         const segments = route.pattern.split('/').filter((s) => s.length > 0);
         const literalCount = segments.filter((s) => !s.startsWith(':')).length;
         this.#routes.push({ route, segments, moduleName: mod.name, order: order++, literalCount });
-        for (const edgeKey of route.coverage ?? []) {
-          this.simulatedEdges.add(edgeKey);
-        }
       }
       for (const [hookKey, hook] of Object.entries(mod.hooks ?? {})) {
         const list = this.#hooks.get(hookKey) ?? [];
         list.push(hook);
         this.#hooks.set(hookKey, list);
-        if (hookKey.includes('/')) {
-          this.simulatedEdges.add(hookKey);
-        }
       }
     }
     this.#routes.sort(compareRouteSpecificity);

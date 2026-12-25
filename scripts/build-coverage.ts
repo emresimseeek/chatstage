@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { MODULES } from '../src/core/modules.ts';
+import { collectSimulatedEdges, isEdgeSimulated } from '../src/core/router.ts';
 import { SpecRegistry } from '../src/core/spec.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -9,19 +10,7 @@ const OUT_FILE = join(ROOT, 'docs', 'coverage.md');
 
 function main(): void {
   const spec = new SpecRegistry(join(ROOT, 'spec'));
-  const simulated = new Set<string>();
-  for (const mod of MODULES) {
-    for (const route of mod.routes ?? []) {
-      for (const key of route.coverage ?? []) {
-        simulated.add(key);
-      }
-    }
-    for (const key of Object.keys(mod.hooks ?? {})) {
-      if (key.includes('/')) {
-        simulated.add(key);
-      }
-    }
-  }
+  const simulated = collectSimulatedEdges(MODULES);
 
   const edges = spec.listAllEdges();
   let simCount = 0;
@@ -29,8 +18,7 @@ function main(): void {
   const rows: string[] = [];
 
   for (const edge of edges) {
-    const key = `${edge.objectType}/${edge.endpoint}`;
-    const status = simulated.has(key) ? 'simulated' : 'stored';
+    const status = isEdgeSimulated(simulated, edge.objectType, edge.method, edge.endpoint) ? 'simulated' : 'stored';
     if (status === 'simulated') simCount += 1;
     else storedCount += 1;
     rows.push(`| ${edge.objectType} | ${edge.method} | \`${edge.endpoint}\` | ${status} |`);

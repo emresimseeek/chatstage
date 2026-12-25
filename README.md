@@ -1,7 +1,7 @@
 # meta-sim
 
 A local simulator of the Meta business platform for development and end-to-end tests: Graph API, WhatsApp Cloud API with voice calls,
-Messenger, Instagram, Pages, Business Manager and the Marketing API. It never contacts Meta.
+Messenger, Instagram, Pages, Business Manager, OAuth, Marketing API, audiences, conversions, leads, and catalogs. It never contacts Meta.
 
 ## Start
 
@@ -15,35 +15,63 @@ Or with Docker Compose:
 docker compose up
 ```
 
-Requirements: Node.js 26 (see `.nvmrc`) with no runtime dependencies. Development tools (`typescript`, `@types/node`) install with `pnpm install`.
+Requires Node.js 26 (see `.nvmrc`) with no runtime dependencies. Development tools install with `pnpm install`.
 
 ## Addresses
 
-- HTTP (Graph API and control API): `http://127.0.0.1:4700`
-- HTTPS (Graph API): `https://127.0.0.1:4743`
+- Screen (UI): `http://127.0.0.1:4700/`
+- Graph API over HTTP: `http://127.0.0.1:4700`
+- Graph API over HTTPS: `https://127.0.0.1:4743`
 - Generated local CA certificate: `data/ca.pem` (override with `META_SIM_CA_OUT`)
-- Control endpoints (loopback only by default): `/_sim/health`, `/_sim/reset`, `/_sim/world`, `/_sim/events`, `/_sim/webhooks`, `/_sim/webhooks/replay`, `/_sim/faults`, `/_sim/clock`, `/_sim/objects`, `/_sim/coverage`
+- Control API (loopback only unless `META_SIM_CONTROL_FROM` permits more): `http://127.0.0.1:4700/_sim/*`
 
-Settings are read from `META_SIM_HOST`, `META_SIM_HTTP_PORT`, `META_SIM_HTTPS_PORT`, `META_SIM_PUBLIC_URL`, `META_SIM_TLS_NAMES`, `META_SIM_CA_OUT`, `META_SIM_TRUST`, `META_SIM_DATA` and `META_SIM_CONTROL_FROM`.
+Environment variables: `META_SIM_HOST`, `META_SIM_HTTP_PORT`, `META_SIM_HTTPS_PORT`, `META_SIM_PUBLIC_URL`, `META_SIM_TLS_NAMES`,
+`META_SIM_CA_OUT`, `META_SIM_TRUST`, `META_SIM_DATA`, `META_SIM_CONTROL_FROM`.
+Meta host headers (`graph.facebook.com`, `graph.instagram.com`, `graph-video.facebook.com`, `lookaside.fbsbx.com`) are recognised.
 
 ## Connect a product
 
-Point your application's Graph base URL to `http://127.0.0.1:4700` or `https://127.0.0.1:4743`. When using HTTPS, trust `data/ca.pem` in your client or runtime (for example, `NODE_EXTRA_CA_CERTS=data/ca.pem`). Read seeded IDs and visibly invented starting tokens from `GET http://127.0.0.1:4700/_sim/world`.
+1. Point your product's Graph base URL to `http://127.0.0.1:4700` or `https://127.0.0.1:4743`.
+2. For HTTPS, trust `data/ca.pem` (for example, `NODE_EXTRA_CA_CERTS=data/ca.pem`).
+3. Read seeded IDs and visibly invented tokens from `GET http://127.0.0.1:4700/_sim/world`.
+4. Register webhooks via `POST /{app_id}/subscriptions` (runs the `hub.challenge` handshake and signs deliveries with `X-Hub-Signature-256`) and subscribe each asset via `POST /{page_id|ig_id|waba_id}/subscribed_apps`.
 
-## Write a module
+## Screen
 
-1. Create `src/modules/<name>/index.ts` exporting a default `SimModule`.
-2. Register exact routes in `routes`, generic engine lifecycle hooks in `hooks`, control routes in `control`, and optional seed objects in `seed`.
-3. Add one import line and entry for your module in `src/core/modules.ts`.
-4. Never import from another module or write SQL directly; use `ctx.store`, `ctx.webhooks`, `ctx.events`, `ctx.clock`, and `ctx.faults`.
+Open `http://127.0.0.1:4700/` for the built-in browser screen: customer phone view across WhatsApp, Messenger and Instagram,
+WebRTC voice call controls, ads manager, webhook delivery log, and fault injection toggles.
+
+## Control API
+
+Core endpoints under `/_sim`:
+
+- `GET /_sim/health`, `POST /_sim/reset`, `GET /_sim/world`, `GET /_sim/coverage`
+- `GET /_sim/events` (`?stream=1` or `Accept: text/event-stream` for SSE)
+- `GET /_sim/webhooks`, `POST /_sim/webhooks/replay`, `POST /_sim/webhooks/dispatch`
+- `GET|POST /_sim/faults`, `GET|POST /_sim/clock`, `GET|POST /_sim/objects`, `GET /_sim/media/:id`
+
+Module control routes live under `/_sim/<module>/*` (see `docs/contracts.md`).
+
+## Faults
+
+Inject errors, latency, dropped webhooks, and restricted accounts at runtime via `POST /_sim/faults`:
+
+- `rules`: array of `{ id, enabled, pathPrefix?, objectId?, errorCode?, errorSubcode?, httpStatus?, message?, delayMs?, dropWebhook?, remaining? }`
+- `restrictedAccountIds`: array of object IDs returning HTTP 403 (`code: 1404163`)
+
+## Limits of what it proves
+
+meta-sim validates requests against Meta's compiled specification (`spec/`, version recorded in `docs/coverage.md`) and documented behaviour.
+It does not prove undocumented server quirks, live review outcomes, real carrier/payment delivery, or Meta rate-limit behaviour under production load.
+Edges without module behaviour are listed as `stored` in `docs/coverage.md`.
 
 ## Scripts
 
 - `npm start`: run the simulator
-- `npm run check`: run `tsc --noEmit` and structural size/import/SQL checks
+- `npm run check`: run `tsc --noEmit` and structural checks (file/function size, module isolation, SQL scope, route collisions)
 - `npm test`: run unit tests (`node --test`)
 - `npm run build-spec`: compile `spec/*.json` from local reference specs
 - `npm run coverage`: regenerate `docs/coverage.md`
-- `npm run conformance`: SDK conformance check placeholder
+- `npm run conformance`: run SDK conformance checks
 
 This project is not affiliated with or endorsed by Meta.

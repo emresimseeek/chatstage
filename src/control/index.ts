@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseBodyParams, readBodyWithLimit, sendOutgoingResponse } from '../core/http.ts';
 import type { FaultState } from '../core/faults.ts';
 import type { GraphRouter } from '../core/router.ts';
-import { matchPattern } from '../core/router.ts';
+import { isEdgeSimulated, matchPattern } from '../core/router.ts';
 import type { GraphObject, OutgoingResponse, Params, SimContext, SimModule } from '../core/types.ts';
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -34,8 +34,7 @@ export function buildCoverageSummary(sim: SimContext, router: GraphRouter): {
   let simulated = 0;
   let stored = 0;
   const edges = all.map((edge) => {
-    const key = `${edge.objectType}/${edge.endpoint}`;
-    const isSimulated = router.simulatedEdges.has(key);
+    const isSimulated = isEdgeSimulated(router.simulatedEdges, edge.objectType, edge.method, edge.endpoint);
     if (isSimulated) simulated += 1;
     else stored += 1;
     return {

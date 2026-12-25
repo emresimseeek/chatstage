@@ -1,5 +1,5 @@
 // Route matching helpers, specificity sorting and nodeType lookup (including `me` resolution).
-import type { RequestContext, Route } from './types.ts';
+import type { RequestContext, Route, SimModule } from './types.ts';
 
 export interface CompiledRoute {
   route: Route;
@@ -72,4 +72,34 @@ export function nodeType(ctx: RequestContext, id: string): string | undefined {
     }
   }
   return ctx.store.getObject(targetId)?.type;
+}
+
+export function collectSimulatedEdges(modules: readonly SimModule[]): Set<string> {
+  const simulated = new Set<string>();
+  for (const mod of modules) {
+    for (const route of mod.routes ?? []) {
+      for (const edgeKey of route.coverage ?? []) {
+        simulated.add(`${route.method} ${edgeKey}`);
+      }
+    }
+    for (const [hookKey, hook] of Object.entries(mod.hooks ?? {})) {
+      if (!hookKey.includes('/')) continue;
+      if (hook.beforeRead) simulated.add(`GET ${hookKey}`);
+      if (hook.beforeCreate || hook.afterCreate || hook.beforeUpdate || hook.afterUpdate) {
+        simulated.add(`POST ${hookKey}`);
+      }
+      if (hook.beforeDelete) simulated.add(`DELETE ${hookKey}`);
+    }
+  }
+  return simulated;
+}
+
+export function isEdgeSimulated(
+  simulated: ReadonlySet<string>,
+  objectType: string,
+  method: string,
+  endpoint: string,
+): boolean {
+  const key = `${objectType}/${endpoint}`;
+  return simulated.has(`${method.toUpperCase()} ${key}`) || simulated.has(`* ${key}`);
 }
