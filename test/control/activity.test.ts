@@ -78,6 +78,41 @@ describe('GET /_sim/activity', () => {
     });
   });
 
+  it('strips hub.verify_token from recorded activity paths', async () => {
+    await withServer(async (base, srv) => {
+      const contact = '15550100091';
+      const secret = 'verify-secret-value-123';
+      srv.context.store.putWebhookDelivery({
+        id: 'wh_secret_test',
+        appId: SEED_IDS.appId,
+        object: 'whatsapp_business_account',
+        objectId: SEED_IDS.wabaId,
+        field: 'messages',
+        callbackUrl: `https://example.test/webhook?hub.verify_token=${secret}&ok=1`,
+        payload: JSON.stringify({
+          object: 'whatsapp_business_account',
+          entry: [{ id: SEED_IDS.wabaId, changes: [{ field: 'messages', value: { metadata: { phone_number_id: SEED_IDS.phoneId }, messages: [{ from: contact, type: 'text', text: { body: 'ping' } }] } }] }],
+        }),
+        signature: 'sha256=deadbeef',
+        attempt: 1,
+        status: 'delivered',
+        httpStatus: 200,
+        error: null,
+        nextRetryAt: null,
+        createdAt: 1000,
+        updatedAt: 1001,
+      });
+
+      const actRes = await fetch(`${base}/_sim/activity?channel=whatsapp&business=${SEED_IDS.phoneId}&contact=${contact}`);
+      assert.equal(actRes.status, 200);
+      const act = await actRes.json() as { data: Array<{ id: string; path: string | null }> };
+      const row = act.data.find((r) => r.id === 'wh:wh_secret_test');
+      assert.ok(row);
+      assert.equal(row.path, 'https://example.test/webhook?ok=1');
+      assert.ok(!JSON.stringify(act).includes(secret));
+    });
+  });
+
   it('caps activity_log at 2000 rows and returns 400 for missing params', async () => {
     await withServer(async (base, srv) => {
       const badRes = await fetch(`${base}/_sim/activity?channel=whatsapp`);

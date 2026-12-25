@@ -8,7 +8,7 @@ type ChannelName = 'whatsapp' | 'messenger' | 'instagram';
 const CHANNELS: readonly ChannelName[] = ['whatsapp', 'messenger', 'instagram'];
 const MAX_ACTIVITY_ROWS = 2000;
 const MAX_BODY_BYTES = 32 * 1024;
-const SECRET_KEY_PATTERN = /^(access_token|appsecret_proof|app_secret|client_secret|verify_token|token|authorization|cookie|set-cookie|page_access_token|x-hub-signature-256)$/i;
+const SECRET_KEY_PATTERN = /^(access_token|appsecret_proof|app_secret|client_secret|verify_token|hub\.verify_token|token|authorization|cookie|set-cookie|page_access_token|x-hub-signature-256)$/i;
 
 export interface ActivityView {
   id: string;
