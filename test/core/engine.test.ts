@@ -11,13 +11,13 @@ import { FaultManager } from '../../src/core/faults.ts';
 import { parseFields } from '../../src/core/fields.ts';
 import { SequentialIdSource } from '../../src/core/ids.ts';
 import { paginate } from '../../src/core/paging.ts';
-import { GraphRouter } from '../../src/core/router.ts';
+import { GraphRouter, nodeType } from '../../src/core/router.ts';
 import { SpecRegistry } from '../../src/core/spec.ts';
 import { SimStore } from '../../src/core/store.ts';
 import { createLocalTls } from '../../src/core/tls.ts';
 import type { IncomingRequest, SimContext } from '../../src/core/types.ts';
 import { UsageTracker } from '../../src/core/usage.ts';
-import { WebhookDispatcher, signWebhookPayload, type WebhookTransport } from '../../src/core/webhooks.ts';
+import { WebhookDispatcher, serializeWebhookPayload, signWebhookPayload, type WebhookTransport } from '../../src/core/webhooks.ts';
 import loginModule from '../../src/modules/login/index.ts';
 import { SEED_IDS, SEED_SECRETS, seedWorld } from '../../seed/index.ts';
 
@@ -319,13 +319,31 @@ describe('webhooks and retries', () => {
       );
       assert.equal(subRes.status, 200);
 
-      const delivered = await h.sim.webhooks.dispatch({
+      // Without subscribed_apps on the WABA, no webhook is delivered.
+      const unsub = await h.sim.webhooks.dispatch({
         object: 'whatsapp_business_account',
         objectId: SEED_IDS.wabaId,
         field: 'messages',
         payload: { object: 'whatsapp_business_account', entry: [{ id: SEED_IDS.wabaId, changes: [] }] },
       });
+      assert.equal(unsub.length, 0);
+
+      h.sim.store.putSubscribedApp({
+        objectId: SEED_IDS.wabaId,
+        appId: SEED_IDS.appId,
+        subscribedFields: [],
+        updatedAt: h.clock.nowMs(),
+      });
+
+      const delivered = await h.sim.webhooks.dispatch({
+        object: 'whatsapp_business_account',
+        objectId: SEED_IDS.wabaId,
+        field: 'messages',
+        payload: { object: 'whatsapp_business_account', entry: [{ id: SEED_IDS.wabaId, note: 'äöå', changes: [] }] },
+      });
       assert.equal(delivered[0]?.status, 'pending');
+      assert.ok(lastBody.includes('\\u00e4\\u00f6\\u00e5'));
+      assert.equal(lastBody, serializeWebhookPayload({ object: 'whatsapp_business_account', entry: [{ id: SEED_IDS.wabaId, note: 'äöå', changes: [] }] }));
       assert.equal(lastSig, signWebhookPayload(lastBody, SEED_SECRETS.appSecret));
 
       h.clock.advanceMs(1500);
@@ -353,5 +371,81 @@ describe('faults and local TLS', () => {
     assert.equal(ca.ca, true);
     assert.equal(leaf.verify(ca.publicKey), true);
     assert.ok(leaf.subjectAltName?.includes('DNS:graph.facebook.com'));
+  });
+});
+
+describe('Route.match, beforeRead, validate_only and afterCreate response', () => {
+  it('routes by predicate, runs beforeRead, skips writes on validate_only and returns custom afterCreate body', async () => {
+    const clock = new FakeClock(Date.UTC(2026, 0, 1, 12, 0, 0));
+    const ids = new SequentialIdSource(300000000000n);
+    const spec = new SpecRegistry();
+    const store = new SimStore(':memory:');
+    const events = new EventBus(clock, ids);
+    const faults = new FaultManager();
+    const usage = new UsageTracker();
+    const webhooks = new WebhookDispatcher({
+      store, clock, ids, events, faults, trustPaths: [], timeoutMs: 1000,
+      transport: async () => ({ status: 200, body: '', error: null }),
+    });
+    const sim: SimContext = { config: loadConfig({}), spec, store, clock, ids, events, webhooks, faults, usage };
+    seedWorld(sim);
+    const readCalls: string[] = [];
+    const customRouter = new GraphRouter(sim, [
+      {
+        name: 'custom',
+        routes: [
+          {
+            method: 'GET',
+            pattern: '/:id',
+            match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page',
+            handler: () => ({ status: 200, body: { matched: 'page' } }),
+          },
+        ],
+        hooks: {
+          AdAccount: {
+            beforeRead: (_ctx, obj, fields) => {
+              readCalls.push(`${obj.id}:${fields.join(',')}`);
+            },
+          },
+          'AdAccount/campaigns': {
+            afterCreate: (_ctx, obj) => ({ id: obj.id, custom: true }),
+          },
+        },
+      },
+    ]);
+    try {
+      const pageRes = await customRouter.handle(makeReq({ path: `/${SEED_IDS.pageId}`, token: SEED_SECRETS.systemToken }));
+      assert.deepEqual(pageRes.body, { matched: 'page' });
+      assert.ok(pageRes.headers?.['X-Business-Use-Case-Usage']);
+
+      const dryRun = await customRouter.handle(
+        makeReq({
+          method: 'POST',
+          path: `/${SEED_IDS.adAccountId}/campaigns`,
+          token: SEED_SECRETS.systemToken,
+          params: { name: 'Dry', status: 'PAUSED', special_ad_categories: ['NONE'], execution_options: ['validate_only'] },
+        }),
+      );
+      assert.equal(dryRun.status, 200);
+      assert.deepEqual(dryRun.body, { success: true });
+      assert.equal(store.listConnected(SEED_IDS.adAccountId, 'campaigns').length, 0);
+
+      const created = await customRouter.handle(
+        makeReq({
+          method: 'POST',
+          path: `/${SEED_IDS.adAccountId}/campaigns`,
+          token: SEED_SECRETS.systemToken,
+          params: { name: 'Real', status: 'PAUSED', special_ad_categories: ['NONE'] },
+        }),
+      );
+      assert.equal((created.body as { custom?: boolean }).custom, true);
+
+      await customRouter.handle(
+        makeReq({ path: `/${SEED_IDS.adAccountId}`, token: SEED_SECRETS.systemToken, query: { fields: 'id,name' } }),
+      );
+      assert.deepEqual(readCalls, [`${SEED_IDS.adAccountId}:id,name`]);
+    } finally {
+      store.close();
+    }
   });
 });
