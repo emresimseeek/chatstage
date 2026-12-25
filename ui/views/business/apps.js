@@ -1,18 +1,30 @@
-// Applications list, detail shell, and full-page create/edit editor with row editors & live preview.
+// Applications list, detail with developer-first overview (ID, secret, connected addresses),
+// and tabbed settings/tokens/roles/webhooks/access level.
 import { clear, el, safeUrl } from '../../lib/dom.js';
-import { copyableId, secretField, statusPill } from '../../components/controls.js';
+import { openConnect } from '../../lib/connect.js';
+import { icon } from '../../components/icons.js';
+import {
+  button,
+  emptyState,
+  head,
+  iconButton,
+  keyValue,
+  openMenu,
+  statusDot,
+  table,
+  tabs,
+} from '../../components/kit.js';
 import { bt } from './text.js';
 import {
   confirmDelete,
   ctrlReq,
+  detailHead,
   editorSplit,
   errorSlot,
   fieldRow,
-  kv,
-  makeDataTable,
-  pageHead,
+  rowMoreButton,
   section,
-  subTabs,
+  statusCell,
   toastErr,
   toastOk,
 } from './ui.js';
@@ -20,10 +32,20 @@ import { createStringListEditor } from './rows.js';
 import { renderAppPermissions, renderAppRoles, renderAppWebhooks } from './apps-config.js';
 import { renderAppTokens } from './apps-tokens.js';
 
+function channelMark(channel) {
+  const fn = channel === 'whatsapp' ? icon.chWhatsapp : channel === 'messenger' ? icon.chMessenger : icon.chInstagram;
+  return el('span', { class: `bm-ch-mark ch-${channel}`, 'aria-hidden': 'true' }, fn(14));
+}
+
 function renderAppPreviewCard(draft) {
   const iconSrc = safeUrl(draft.icon_url);
   const avatar = iconSrc
-    ? el('img', { class: 'bm-app-preview-icon', src: iconSrc, alt: draft.name || 'App', onError: () => avatar.replaceWith(el('div', { class: 'bm-app-preview-icon bm-app-preview-fallback' }, (draft.name || 'A').slice(0, 2).toUpperCase())) })
+    ? el('img', {
+      class: 'bm-app-preview-icon',
+      src: iconSrc,
+      alt: draft.name || 'App',
+      onError: () => avatar.replaceWith(el('div', { class: 'bm-app-preview-icon bm-app-preview-fallback' }, (draft.name || 'A').slice(0, 2).toUpperCase())),
+    })
     : el('div', { class: 'bm-app-preview-icon bm-app-preview-fallback' }, (draft.name || 'A').slice(0, 2).toUpperCase());
   return el('div', { class: 'bm-preview-card' },
     el('div', { class: 'bm-app-preview-head' },
@@ -34,33 +56,50 @@ function renderAppPreviewCard(draft) {
       ),
     ),
     el('div', { class: 'bm-preview-rows' },
-      el('div', { class: 'bm-preview-row' }, el('span', {}, 'App domains'), el('span', { class: 'tabular' }, String(draft.app_domains.length))),
-      el('div', { class: 'bm-preview-row' }, el('span', {}, 'Redirect URIs'), el('span', { class: 'tabular' }, String(draft.valid_oauth_redirect_uris.length))),
-      draft.contact_email ? el('div', { class: 'bm-preview-row' }, el('span', {}, 'Contact'), el('span', { class: 'mono bm-xs' }, draft.contact_email)) : null,
+      el('div', { class: 'bm-preview-row' }, el('span', {}, 'App domains'), el('span', { class: 'k-num' }, String(draft.app_domains.length))),
+      el('div', { class: 'bm-preview-row' }, el('span', {}, 'Redirect URIs'), el('span', { class: 'k-num' }, String(draft.valid_oauth_redirect_uris.length))),
+      draft.contact_email ? el('div', { class: 'bm-preview-row' }, el('span', {}, 'Contact'), el('span', { class: 'k-mono' }, draft.contact_email)) : null,
     ),
-    draft.privacy_policy_url ? el('div', { class: 'bm-preview-foot mono' }, draft.privacy_policy_url) : null,
+    draft.privacy_policy_url ? el('div', { class: 'bm-preview-foot k-mono' }, draft.privacy_policy_url) : null,
   );
 }
 
 export function renderAppsList(ctx) {
   const apps = ctx.apps || [];
-  const head = pageHead(bt('apps.title'), null, [
-    el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('apps/new') }, bt('apps.new')),
-  ]);
+  const newBtn = button({ label: bt('apps.new'), variant: 'main', onClick: () => ctx.go('apps/new') });
   const cols = [
     { label: bt('common.name'), render: (a) => el('span', { class: 'bm-cell-title' }, a.name) },
-    { label: bt('common.id'), render: (a) => copyableId(a.id) },
-    { label: bt('apps.mode'), render: (a) => statusPill(a.app_mode === 'development' ? 'DEVELOPMENT' : 'LIVE', a.app_mode === 'development' ? bt('apps.mode.development') : bt('apps.mode.live'), { hideWhenOk: false }) },
-    { label: bt('apps.wh.fields'), num: true, render: (a) => el('span', { class: 'tabular' }, String((a.subscriptions || []).length)) },
-    { label: bt('common.actions'), num: true, render: (a) => el('div', { class: 'biz-row-actions' },
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: (ev) => { ev.stopPropagation(); ctx.go(`apps/${a.id}/edit`); } }, bt('common.edit')),
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: (ev) => { ev.stopPropagation(); ctx.go(`apps/${a.id}/webhooks`); } }, bt('apps.tab.webhooks')),
-    ) },
+    { label: bt('apps.mode'), render: (a) => statusCell(a.app_mode === 'development' ? 'warn' : 'ok', a.app_mode === 'development' ? bt('apps.mode.development') : bt('apps.mode.live')) },
+    { label: bt('apps.wh.fields'), align: 'right', render: (a) => el('span', { class: 'k-num' }, String((a.subscriptions || []).length)) },
+    {
+      label: '',
+      align: 'right',
+      render: (a) => rowMoreButton([
+        { icon: icon.edit(15), label: bt('common.edit'), onSelect: () => ctx.go(`apps/${a.id}/settings`) },
+        { icon: icon.webhooks(15), label: bt('apps.tab.webhooks'), onSelect: () => ctx.go(`apps/${a.id}/webhooks`) },
+        { type: 'sep' },
+        {
+          icon: icon.trash(15),
+          label: bt('common.delete'),
+          danger: true,
+          onSelect: () => confirmDelete(a.name, bt('apps.deleteWarn', { name: a.name }), async () => {
+            await ctrlReq('DELETE', `/_sim/business/apps/${encodeURIComponent(a.id)}`);
+            toastOk(bt('common.deleted'));
+            await ctx.reload();
+          }),
+        },
+      ]),
+    },
   ];
-  return el('div', { class: 'bm-page' }, head, apps.length ? makeDataTable(cols, apps, (a) => ctx.go(`apps/${a.id}`)) : el('div', { class: 'empty-state' }, bt('apps.empty')));
+  return [
+    head({ title: bt('apps.title'), ruled: true, actions: apps.length > 0 ? [newBtn] : [] }),
+    apps.length > 0
+      ? table({ columns: cols, rows: apps, onRowClick: (a) => ctx.go(`apps/${a.id}`) })
+      : emptyState({ message: bt('apps.empty'), action: newBtn }),
+  ];
 }
 
-export function renderAppEditor(ctx, existing) {
+function buildAppForm(ctx, existing, { onSaved, onCancel } = {}) {
   const isNew = !existing;
   const draft = {
     name: existing?.name || '',
@@ -82,35 +121,35 @@ export function renderAppEditor(ctx, existing) {
   const touch = (key, val) => { draft[key] = val; ctx.setDirty(true); syncPreview(); };
 
   const mkIn = (key, type = 'text', placeholder = '') => {
-    const inp = el('input', { type, class: 'input', value: draft[key], placeholder, onInput: () => touch(key, inp.value) });
+    const inp = el('input', { type, class: 'k-input', value: draft[key], placeholder, onInput: () => touch(key, inp.value) });
     return inp;
   };
-  const modeSel = el('select', { class: 'select', onChange: () => touch('app_mode', modeSel.value) },
+  const modeSel = el('select', { class: 'k-select', onChange: () => touch('app_mode', modeSel.value) },
     el('option', { value: 'live', selected: draft.app_mode === 'live' }, bt('apps.mode.live')),
     el('option', { value: 'development', selected: draft.app_mode === 'development' }, bt('apps.mode.development')),
   );
-  const bizSel = el('select', { class: 'select', onChange: () => touch('owner_business', bizSel.value) },
+  const bizSel = el('select', { class: 'k-select', onChange: () => touch('owner_business', bizSel.value) },
     el('option', { value: '' }, bt('common.none')),
-    ...(ctx.portfolios || []).map((b) => el('option', { value: b.id, selected: draft.owner_business === b.id }, `${b.name} (${b.id})`)),
+    ...(ctx.portfolios || []).map((b) => el('option', { value: b.id, selected: draft.owner_business === b.id }, b.name)),
   );
   const domainsEd = createStringListEditor({
     items: draft.app_domains,
     placeholder: 'example.com',
-    addLabel: '+ Add domain',
+    addLabel: `+ ${bt('common.add')}`,
     onChange: (vals) => touch('app_domains', vals),
     validate: (v) => (v && /^https?:\/\//i.test(v) ? 'Enter domain without http(s)://' : ''),
   });
   const redirectsEd = createStringListEditor({
     items: draft.valid_oauth_redirect_uris,
     placeholder: 'https://example.com/oauth/callback',
-    addLabel: '+ Add redirect URI',
+    addLabel: `+ ${bt('common.add')}`,
     onChange: (vals) => touch('valid_oauth_redirect_uris', vals),
     validate: (v) => (v && !/^https?:\/\//i.test(v) ? 'Must start with http:// or https://' : ''),
   });
 
-  const saveBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-primary',
+  const saveBtn = button({
+    label: isNew ? bt('common.create') : bt('common.save'),
+    variant: 'main',
     onClick: async () => {
       err.clear();
       saveBtn.disabled = true;
@@ -124,19 +163,22 @@ export function renderAppEditor(ctx, existing) {
         if (isNew) {
           const created = await ctrlReq('POST', '/_sim/business/apps', payload);
           ctx.setDirty(false);
-          toastOk(`${created.name} created`);
+          toastOk(bt('common.created'));
           await ctx.reload();
-          ctx.go(`apps/${created.id}`);
+          onSaved?.(created.id);
         } else {
           await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(existing.id)}/settings`, payload);
           ctx.setDirty(false);
-          toastOk(`${draft.name} saved`);
+          toastOk(bt('common.saved'));
           await ctx.reload();
-          ctx.go(`apps/${existing.id}`);
+          onSaved?.(existing.id);
         }
-      } catch (e) { saveBtn.disabled = false; err.show(e); }
+      } catch (e) {
+        saveBtn.disabled = false;
+        err.show(e);
+      }
     },
-  }, isNew ? bt('common.create') : bt('common.save'));
+  });
 
   syncPreview();
   const form = [
@@ -148,102 +190,167 @@ export function renderAppEditor(ctx, existing) {
     el('div', { class: 'bm-grid-2' }, fieldRow(bt('apps.privacyUrl'), mkIn('privacy_policy_url', 'url', 'https://…')), fieldRow('Terms of service URL', mkIn('terms_of_service_url', 'url', 'https://…'))),
     fieldRow('App domains', domainsEd.el),
     fieldRow('OAuth redirect URIs', redirectsEd.el),
+    el('div', { class: 'bm-btn-row' },
+      saveBtn,
+      onCancel ? button({ label: bt('common.cancel'), onClick: onCancel }) : null,
+    ),
   ];
 
-  return el('div', { class: 'bm-page' },
-    pageHead(isNew ? bt('apps.new') : existing.name, isNew ? null : copyableId(existing.id), [
-      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(isNew ? 'apps' : `apps/${existing.id}`) }, bt('common.cancel')),
-      saveBtn,
-    ]),
-    editorSplit(form, bt('common.preview'), previewHost),
-  );
+  return { body: editorSplit(form, bt('common.preview'), previewHost), saveBtn };
+}
+
+export function renderAppEditor(ctx, existing) {
+  const isNew = !existing;
+  const built = buildAppForm(ctx, existing, {
+    onSaved: (id) => ctx.go(`apps/${id}`),
+    onCancel: () => ctx.go(isNew ? 'apps?list=1' : `apps/${existing.id}`),
+  });
+  return [
+    detailHead({
+      title: isNew ? bt('apps.new') : existing.name,
+      onBack: () => ctx.go(isNew ? 'apps?list=1' : `apps/${existing.id}`),
+    }),
+    el('div', { class: 'bm-content-body' }, built.body),
+  ];
 }
 
 export function renderAppDetail(ctx, appId, tab = 'overview') {
   const app = (ctx.apps || []).find((a) => a.id === appId);
   if (!app) {
-    return el('div', { class: 'bm-page' },
-      pageHead(bt('apps.title'), null, [el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('apps') }, bt('common.back'))]),
-      el('div', { class: 'empty-state' }, bt('common.empty')),
-    );
+    return [
+      detailHead({ title: bt('apps.title'), onBack: () => ctx.go('apps?list=1') }),
+      emptyState({ message: bt('common.empty') }),
+    ];
   }
-  const activeTab = ['overview', 'permissions', 'webhooks', 'roles', 'tokens'].includes(tab) ? tab : 'overview';
-  const tabs = [
-    { key: 'overview', label: bt('apps.tab.overview') },
-    { key: 'permissions', label: bt('apps.tab.permissions') },
-    { key: 'webhooks', label: bt('apps.tab.webhooks') },
-    { key: 'roles', label: bt('apps.tab.roles') },
-    { key: 'tokens', label: bt('apps.tab.tokens') },
-  ];
-  const head = pageHead(app.name, el('div', { class: 'bm-sub-inline' },
-    copyableId(app.id),
-    statusPill(app.app_mode === 'development' ? 'DEVELOPMENT' : 'LIVE', app.app_mode === 'development' ? bt('apps.mode.development') : bt('apps.mode.live'), { hideWhenOk: false }),
-  ), [
-    el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('apps') }, bt('common.back')),
-    el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(`apps/${app.id}/edit`) }, bt('common.edit')),
-    el('button', {
-      type: 'button',
-      class: 'btn btn-danger',
-      onClick: () => confirmDelete(app.name, bt('apps.deleteWarn', { name: app.name }), async () => {
-        await ctrlReq('DELETE', `/_sim/business/apps/${encodeURIComponent(app.id)}`);
-        toastOk(`${app.name} deleted`);
-        await ctx.reload();
-        ctx.go('apps');
-      }),
-    }, bt('common.delete')),
-  ]);
+  const activeTab = ['overview', 'tokens', 'roles', 'webhooks', 'permissions', 'settings'].includes(tab) ? tab : 'overview';
+  const tabBar = tabs({
+    items: [
+      { id: 'overview', label: bt('apps.tab.overview') },
+      { id: 'tokens', label: bt('apps.tab.tokens') },
+      { id: 'roles', label: bt('apps.tab.roles') },
+      { id: 'webhooks', label: bt('apps.tab.webhooks') },
+      { id: 'permissions', label: bt('apps.tab.permissions') },
+      { id: 'settings', label: bt('apps.tab.settings') },
+    ],
+    active: activeTab,
+    onChange: (key) => ctx.go(`apps/${app.id}/${key}`),
+  });
+
+  const moreBtn = iconButton({
+    icon: icon.dots(18),
+    label: bt('common.more'),
+    ghost: true,
+    onClick: (ev) => openMenu(ev.currentTarget, [
+      { icon: icon.connect(15), label: bt('apps.conn.connect'), onSelect: () => openConnect('whatsapp') },
+      {
+        icon: icon.edit(15),
+        label: bt('apps.renewSecret'),
+        onSelect: async () => {
+          try {
+            await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(app.id)}/renew-secret`, {});
+            toastOk(bt('apps.secretRenewed'));
+            await ctx.reload();
+          } catch (e) { toastErr(e); }
+        },
+      },
+      { type: 'sep' },
+      {
+        icon: icon.trash(15),
+        label: bt('common.delete'),
+        danger: true,
+        onSelect: () => confirmDelete(app.name, bt('apps.deleteWarn', { name: app.name }), async () => {
+          await ctrlReq('DELETE', `/_sim/business/apps/${encodeURIComponent(app.id)}`);
+          toastOk(bt('common.deleted'));
+          await ctx.reload();
+          ctx.go('apps?list=1');
+        }),
+      },
+    ]),
+  });
 
   let body;
-  if (activeTab === 'permissions') body = renderAppPermissions(ctx, app);
-  else if (activeTab === 'webhooks') body = renderAppWebhooks(ctx, app);
+  if (activeTab === 'tokens') body = renderAppTokens(ctx, app);
   else if (activeTab === 'roles') body = renderAppRoles(ctx, app);
-  else if (activeTab === 'tokens') body = renderAppTokens(ctx, app);
+  else if (activeTab === 'webhooks') body = renderAppWebhooks(ctx, app);
+  else if (activeTab === 'permissions') body = renderAppPermissions(ctx, app);
+  else if (activeTab === 'settings') body = buildAppForm(ctx, app, { onSaved: () => ctx.go(`apps/${app.id}/settings`) }).body;
   else body = renderAppOverview(ctx, app);
 
-  return el('div', { class: 'bm-page' }, head, subTabs(tabs, activeTab, (key) => ctx.go(`apps/${app.id}/${key}`)), body);
+  return [
+    detailHead({
+      title: app.name,
+      onBack: () => ctx.go('apps?list=1'),
+      actions: [moreBtn],
+    }),
+    tabBar.el,
+    el('div', { class: 'bm-content-body' }, body),
+  ];
+}
+
+function renderConnectedChannels(ctx, app) {
+  const subs = Array.isArray(app.subscriptions) ? app.subscriptions : [];
+  const connectChannels = Array.isArray(ctx.connectInfo?.channels) ? ctx.connectInfo.channels : [];
+  const mapObj = { whatsapp: 'whatsapp_business_account', messenger: 'page', instagram: 'instagram' };
+  const list = ['whatsapp', 'messenger', 'instagram'].map((ch) => {
+    const info = connectChannels.find((c) => c.channel === ch);
+    const sub = subs.find((s) => s.object === mapObj[ch]);
+    const url = info?.callback_url || sub?.callback_url || '';
+    const connected = Boolean(info?.connected || sub?.callback_url);
+    return el('div', { class: 'bm-conn-row' },
+      channelMark(ch),
+      el('div', { class: 'bm-conn-main' },
+        el('div', { class: 'bm-conn-name' }, bt(`ch.${ch}`)),
+        el('div', { class: 'bm-conn-sub' },
+          statusDot(connected ? 'ok' : 'off'),
+          el('span', { class: url ? 'k-mono k-ellipsis' : 'k-muted' }, url || bt('apps.conn.notConnected')),
+        ),
+      ),
+      el('button', {
+        type: 'button',
+        class: 'bm-link-btn',
+        onClick: () => openConnect(ch),
+      }, bt('apps.conn.connect')),
+    );
+  });
+  return el('div', { class: 'bm-conn-list' }, ...list);
 }
 
 function renderAppOverview(ctx, app) {
   const modeSel = el('select', {
-    class: 'select bm-inline-select',
+    class: 'k-select bm-compact-select',
+    ariaLabel: bt('apps.mode'),
     onChange: async () => {
       try {
         await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(app.id)}/settings`, { app_mode: modeSel.value });
-        toastOk(`${app.name} set to ${modeSel.value}`);
+        toastOk(bt('common.saved'));
         await ctx.reload();
       } catch (e) { toastErr(e); }
     },
   },
-    el('option', { value: 'live', selected: app.app_mode === 'live' }, bt('apps.mode.live')),
-    el('option', { value: 'development', selected: app.app_mode === 'development' }, bt('apps.mode.development')),
-  );
+  el('option', { value: 'live', selected: app.app_mode === 'live' }, bt('apps.mode.live')),
+  el('option', { value: 'development', selected: app.app_mode === 'development' }, bt('apps.mode.development')));
+
+  const credEntries = [
+    { key: bt('common.id'), value: app.id, copy: true },
+    { key: bt('apps.secret'), value: app.secret || '', secret: true },
+  ];
+  const metaEntries = [
+    { key: bt('apps.mode'), value: modeSel },
+    { key: bt('apps.category'), value: app.category || 'Business' },
+    app.owner_business ? { key: bt('apps.ownerBiz'), value: app.owner_business, copy: true } : null,
+    app.contact_email ? { key: 'Contact email', value: app.contact_email, mono: true } : null,
+    app.namespace ? { key: 'Namespace', value: app.namespace, mono: true } : null,
+  ].filter(Boolean);
 
   return el('div', { class: 'bm-stack' },
-    el('div', { class: 'bm-grid-2' },
-      kv(bt('common.id'), copyableId(app.id)),
-      kv(bt('apps.category'), el('span', {}, app.category || 'Business')),
-      kv(bt('apps.mode'), modeSel),
-      kv(bt('apps.ownerBiz'), app.owner_business ? copyableId(app.owner_business) : el('span', { class: 'muted' }, bt('common.none'))),
-      app.contact_email ? kv('Contact email', el('span', { class: 'mono bm-xs' }, app.contact_email)) : null,
-      app.namespace ? kv('Namespace', el('span', { class: 'mono bm-xs' }, app.namespace)) : null,
-    ),
-    secretField(bt('apps.secret'), app.secret || ''),
-    el('div', { class: 'bm-btn-row' }, el('button', {
-      type: 'button',
-      class: 'btn btn-sm',
-      onClick: async () => {
-        try {
-          await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(app.id)}/renew-secret`, {});
-          toastOk(`${app.name} secret renewed`);
-          await ctx.reload();
-        } catch (e) { toastErr(e); }
-      },
-    }, bt('apps.renewSecret'))),
-    section('App domains', (app.app_domains || []).length > 0
-      ? el('div', { class: 'chip-list' }, app.app_domains.map((d) => el('span', { class: 'chip mono' }, d)))
-      : el('span', { class: 'inline-hint' }, bt('common.none'))),
-    section('OAuth redirect URIs', (app.valid_oauth_redirect_uris || []).length > 0
-      ? el('div', { class: 'bm-list-plain' }, app.valid_oauth_redirect_uris.map((u) => el('div', { class: 'mono bm-small' }, u)))
-      : el('span', { class: 'inline-hint' }, bt('common.none'))),
+    keyValue(credEntries),
+    section(bt('apps.conn.title'), renderConnectedChannels(ctx, app)),
+    keyValue(metaEntries),
+    (app.app_domains || []).length > 0
+      ? section('App domains', el('div', { class: 'bm-chips' }, ...app.app_domains.map((d) => el('span', { class: 'bm-chip k-mono' }, d))))
+      : null,
+    (app.valid_oauth_redirect_uris || []).length > 0
+      ? section('OAuth redirect URIs', el('div', { class: 'bm-chips' }, ...app.valid_oauth_redirect_uris.map((u) => el('span', { class: 'bm-chip k-mono' }, u))))
+      : null,
   );
 }

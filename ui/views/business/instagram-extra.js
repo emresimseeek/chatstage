@@ -3,10 +3,10 @@ import { clear, el } from '../../lib/dom.js';
 import { formatDateTime } from '../../lib/format.js';
 import { graph } from '../../lib/graph.js';
 import { getLang } from '../../i18n/index.js';
-import { copyableId, statusPill } from '../../components/controls.js';
+import { button, copyValue, emptyState, table } from '../../components/kit.js';
 import { createLocalizedMenuEditor, createLocalizedPairsEditor, showRequestFold } from './rows.js';
 import { bt } from './text.js';
-import { ctrlReq, editorSplit, errorSlot, makeDataTable, section, toastOk } from './ui.js';
+import { ctrlReq, editorSplit, errorSlot, section, statusCell, toastOk } from './ui.js';
 
 export function renderIgComments(_ctx, ig) {
   const err = errorSlot();
@@ -17,20 +17,20 @@ export function renderIgComments(_ctx, ig) {
       const mRes = await graph.get(`/${ig.id}/media`, { fields: 'id,caption,media_type' });
       const items = mRes?.data || [];
       clear(listHost);
-      if (items.length === 0) { listHost.appendChild(el('div', { class: 'empty-state' }, bt('common.empty'))); return; }
+      if (items.length === 0) { listHost.appendChild(emptyState({ message: bt('common.empty') })); return; }
       for (const m of items) {
         const cHost = el('div', { class: 'bm-comment-list' });
-        const input = el('input', { type: 'text', class: 'input', placeholder: bt('ig.reply') });
+        const input = el('input', { type: 'text', class: 'k-input', placeholder: bt('ig.reply') });
         const loadComments = async () => {
           try {
             const cr = await graph.get(`/${m.id}/comments`, { fields: 'id,text,username,hidden' });
             clear(cHost);
             for (const c of cr?.data || []) {
               cHost.appendChild(el('div', { class: 'bm-comment-row bm-comment-between' },
-                el('div', {}, el('strong', {}, `@${c.username || 'user'}: `), el('span', {}, c.text || ''), c.hidden ? el('span', { class: 'muted bm-xs' }, ' (hidden)') : null),
-                el('button', {
-                  type: 'button',
-                  class: 'btn btn-sm',
+                el('div', {}, el('strong', {}, `@${c.username || 'user'}: `), el('span', {}, c.text || ''), c.hidden ? el('span', { class: 'k-muted' }, ' (hidden)') : null),
+                button({
+                  label: c.hidden ? bt('ig.unhide') : bt('ig.hide'),
+                  size: 'sm',
                   onClick: async () => {
                     try {
                       await graph.post(`/${c.id}`, { hide: !c.hidden });
@@ -38,20 +38,20 @@ export function renderIgComments(_ctx, ig) {
                       void loadComments();
                     } catch (e) { err.show(e); }
                   },
-                }, c.hidden ? bt('ig.unhide') : bt('ig.hide')),
+                }),
               ));
             }
           } catch { /* ignore */ }
         };
         void loadComments();
         listHost.appendChild(el('div', { class: 'bm-post-card' },
-          el('div', { class: 'bm-post-head' }, copyableId(m.id), el('span', { class: 'muted bm-xs' }, m.caption || m.media_type)),
+          el('div', { class: 'bm-post-head' }, copyValue(m.id), el('span', { class: 'k-muted' }, m.caption || m.media_type)),
           cHost,
           el('div', { class: 'bm-inline-row' },
             input,
-            el('button', {
-              type: 'button',
-              class: 'btn btn-sm',
+            button({
+              label: bt('ig.reply'),
+              size: 'sm',
               onClick: async () => {
                 if (!input.value.trim()) return;
                 try {
@@ -60,10 +60,10 @@ export function renderIgComments(_ctx, ig) {
                   void loadComments();
                 } catch (e) { err.show(e); }
               },
-            }, bt('ig.reply')),
-            el('button', {
-              type: 'button',
-              class: 'btn btn-sm',
+            }),
+            button({
+              label: bt('ig.customerComment'),
+              size: 'sm',
               onClick: async () => {
                 try {
                   await ctrlReq('POST', `/_sim/instagram/media/${encodeURIComponent(m.id)}/comments`, { text: input.value.trim() || 'Love this!' });
@@ -71,7 +71,7 @@ export function renderIgComments(_ctx, ig) {
                   void loadComments();
                 } catch (e) { err.show(e); }
               },
-            }, bt('ig.customerComment')),
+            }),
           ),
         ));
       }
@@ -84,31 +84,34 @@ export function renderIgComments(_ctx, ig) {
 
 export function renderIgMentions(ctx, ig) {
   const err = errorSlot();
-  const textIn = el('input', { type: 'text', class: 'input', value: `@${ig.fields?.username || 'account'} great service!` });
+  const textIn = el('input', { type: 'text', class: 'k-input', value: `@${ig.fields?.username || 'account'} great service!` });
   const mentionEvents = (ctx.webhooks || []).filter((w) => w.object === 'instagram' && w.field === 'mentions');
 
   return el('div', { class: 'bm-stack' },
     err.el,
     section(bt('ig.sendMention'), el('div', { class: 'bm-inline-row' },
       textIn,
-      el('button', {
-        type: 'button',
-        class: 'btn btn-primary btn-sm',
+      button({
+        label: bt('ig.sendMention'),
+        variant: 'main',
         onClick: async () => {
           err.clear();
           try {
             await ctrlReq('POST', '/_sim/instagram/mentions', { business: ig.id, text: textIn.value.trim() });
-            toastOk('Mention simulated');
+            toastOk(bt('common.created'));
             await ctx.reload();
           } catch (e) { err.show(e); }
         },
-      }, bt('ig.sendMention')),
+      }),
     )),
-    section(bt('ig.mentionHistory'), mentionEvents.length ? makeDataTable([
-      { label: 'Time', render: (w) => el('span', { class: 'tabular bm-xs' }, formatDateTime(w.createdAt, getLang())) },
-      { label: bt('common.status'), render: (w) => statusPill(w.status || 'pending') },
-      { label: 'Payload', render: (w) => el('span', { class: 'mono bm-xs' }, String(w.payload || '').slice(0, 90)) },
-    ], mentionEvents) : el('div', { class: 'inline-hint' }, bt('common.empty'))),
+    section(bt('ig.mentionHistory'), mentionEvents.length > 0 ? table({
+      columns: [
+        { label: 'Time', render: (w) => el('span', { class: 'k-num k-muted' }, formatDateTime(w.createdAt, getLang())) },
+        { label: bt('common.status'), render: (w) => statusCell(w.status === 'delivered' || w.status === 'ok' ? 'ok' : w.status === 'failed' ? 'bad' : 'warn', w.status || 'pending') },
+        { label: 'Payload', align: 'right', render: (w) => el('span', { class: 'k-mono k-muted' }, String(w.payload || '').slice(0, 90)) },
+      ],
+      rows: mentionEvents,
+    }) : emptyState({ message: bt('common.empty') })),
   );
 }
 
@@ -173,19 +176,19 @@ export function renderIgMessenger(ctx, ig) {
     section('Ice breakers', ibEd.el),
     section('Persistent menu', menuEd.el),
     el('div', { class: 'bm-btn-row' },
-      el('button', {
-        type: 'button',
-        class: 'btn btn-primary',
+      button({
+        label: bt('common.save'),
+        variant: 'main',
         onClick: async () => {
           err.clear();
           try {
             await graph.post(`/${ig.id}/messenger_profile`, buildPayload());
             ctx.setDirty(false);
-            toastOk('Instagram profile saved');
+            toastOk(bt('common.saved'));
           } catch (e) { err.show(e); }
         },
-      }, bt('common.save')),
-      showRequestFold('Show request', buildPayload),
+      }),
     ),
+    showRequestFold(bt('common.rawJson'), buildPayload),
   ], bt('common.preview'), previewHost);
 }

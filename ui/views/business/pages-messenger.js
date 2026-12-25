@@ -1,7 +1,7 @@
-// Messenger profile settings with structured row editors (no raw JSON or pipe syntax)
-// and a palette-accurate live customer preview on the right.
+// Messenger profile settings with structured row editors and a calm live preview.
 import { clear, el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
+import { button } from '../../components/kit.js';
 import { bt } from './text.js';
 import { createLocalizedMenuEditor, createLocalizedPairsEditor, createStringListEditor, showRequestFold } from './rows.js';
 import { editorSplit, errorSlot, fieldRow, section, toastOk } from './ui.js';
@@ -44,8 +44,8 @@ export function renderMessengerSettings(ctx, page, pageTok) {
     previewHost.appendChild(renderMessengerPreview(page.fields?.name || page.id, state));
   };
 
-  const greetIn = el('input', { type: 'text', class: 'input', placeholder: 'Hi, how can we help today?', onInput: () => { state.greeting = greetIn.value; ctx.setDirty(true); sync(); } });
-  const startIn = el('input', { type: 'text', class: 'input mono', placeholder: 'GET_STARTED', onInput: () => { state.getStarted = startIn.value; ctx.setDirty(true); sync(); } });
+  const greetIn = el('input', { type: 'text', class: 'k-input', placeholder: 'Hi, how can we help today?', onInput: () => { state.greeting = greetIn.value; ctx.setDirty(true); sync(); } });
+  const startIn = el('input', { type: 'text', class: 'k-input k-mono', placeholder: 'GET_STARTED', onInput: () => { state.getStarted = startIn.value; ctx.setDirty(true); sync(); } });
 
   const ibEd = createLocalizedPairsEditor({
     maxItems: 4, leftKey: 'question', rightKey: 'payload', wrapKey: 'call_to_actions',
@@ -62,7 +62,7 @@ export function renderMessengerSettings(ctx, page, pageTok) {
     onChange: (val) => { state.commands = val; ctx.setDirty(true); },
   });
   const domEd = createStringListEditor({
-    items: [], placeholder: 'https://example.com', addLabel: '+ Add domain',
+    items: [], placeholder: 'https://example.com', addLabel: `+ ${bt('common.add')}`,
     onChange: (vals) => { state.domains = vals; ctx.setDirty(true); },
     validate: (v) => (v && !/^https:\/\//i.test(v) ? 'Must use https://' : ''),
   });
@@ -105,7 +105,7 @@ export function renderMessengerSettings(ctx, page, pageTok) {
     try {
       await graph.post(`/${page.id}/messenger_profile`, buildPayload(), pageTok);
       ctx.setDirty(false);
-      toastOk('Messenger profile saved');
+      toastOk(bt('common.saved'));
     } catch (e) { err.show(e); }
   };
 
@@ -117,8 +117,8 @@ export function renderMessengerSettings(ctx, page, pageTok) {
     section('Commands', cmdEd.el),
     section('Whitelisted domains', domEd.el),
     el('div', { class: 'bm-btn-row' },
-      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => void save() }, bt('pg.saveProfile')),
-      showRequestFold('Show request', buildPayload),
+      button({ label: bt('pg.saveProfile'), variant: 'main', onClick: () => void save() }),
     ),
+    showRequestFold(bt('common.rawJson'), buildPayload),
   ], bt('common.preview'), previewHost);
 }

@@ -1,10 +1,57 @@
-// Instagram accounts manager: list, profile & Page link, posts & stories with live publish preview.
+// Instagram accounts manager: list (no ID col), detail with tabs, profile & link, posts & stories.
 import { clear, el, safeUrl } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
-import { copyableId } from '../../components/controls.js';
+import { icon } from '../../components/icons.js';
+import { button, copyValue, dialog, emptyState, head, keyValue, table, tabs } from '../../components/kit.js';
 import { bt } from './text.js';
-import { ctrlReq, editorSplit, errorSlot, fieldRow, makeDataTable, pageHead, section, subTabs, toastOk } from './ui.js';
+import {
+  confirmDelete,
+  ctrlReq,
+  detailHead,
+  editorSplit,
+  errorSlot,
+  fieldRow,
+  rowMoreButton,
+  section,
+  toastOk,
+} from './ui.js';
 import { renderIgComments, renderIgMentions, renderIgMessenger } from './instagram-extra.js';
+
+function openAddIgDialog(ctx) {
+  const err = errorSlot();
+  const nameIn = el('input', { type: 'text', class: 'k-input', placeholder: 'Example Retail' });
+  const userIn = el('input', { type: 'text', class: 'k-input k-mono', placeholder: 'example_retail' });
+  const bizSel = el('select', { class: 'k-select' }, (ctx.portfolios || []).map((b) => el('option', { value: b.id }, b.name)));
+  let dlg;
+  const submit = button({
+    label: bt('common.create'),
+    variant: 'main',
+    onClick: async () => {
+      err.clear();
+      try {
+        const created = await ctrlReq('POST', '/_sim/business/assets/instagram', {
+          name: nameIn.value.trim(),
+          username: userIn.value.trim(),
+          business_id: bizSel.value || undefined,
+        });
+        toastOk(bt('common.created'));
+        dlg.close();
+        await ctx.reload();
+        if (created?.id) ctx.go(`instagram/${created.id}`);
+      } catch (e) { err.show(e); }
+    },
+  });
+  dlg = dialog({
+    title: bt('ast.new'),
+    body: el('div', { class: 'bm-form' },
+      err.el,
+      fieldRow(bt('common.name'), nameIn),
+      fieldRow(bt('ast.username'), userIn),
+      (ctx.portfolios || []).length > 0 ? fieldRow(bt('ast.portfolio'), bizSel) : null,
+    ),
+    footer: [button({ label: bt('common.cancel'), onClick: () => dlg.close() }), submit],
+  });
+}
 
 export function renderIgList(ctx) {
   const accounts = (ctx.objects || []).filter((o) => o.type === 'IGUser');
@@ -13,39 +60,64 @@ export function renderIgList(ctx) {
   for (const p of pages) {
     if (p.fields?.instagram_business_account) pageByIg.set(String(p.fields.instagram_business_account), p);
   }
+  const addBtn = button({ label: bt('ast.new'), variant: 'main', onClick: () => openAddIgDialog(ctx) });
   const cols = [
     { label: bt('common.name'), render: (a) => el('span', { class: 'bm-cell-title' }, a.fields?.name || a.fields?.username || a.id) },
-    { label: bt('ast.username'), render: (a) => el('span', { class: 'mono' }, a.fields?.username ? `@${a.fields.username}` : '—') },
-    { label: bt('common.id'), render: (a) => copyableId(a.id) },
-    { label: bt('ig.linkedPage'), render: (a) => {
-      const pg = pageByIg.get(a.id);
-      return pg ? copyableId(pg.id, pg.fields?.name || pg.id) : el('span', { class: 'muted' }, bt('common.none'));
-    } },
+    { label: bt('ast.username'), render: (a) => el('span', { class: 'k-mono' }, a.fields?.username ? `@${a.fields.username}` : '—') },
+    {
+      label: bt('ig.linkedPage'),
+      render: (a) => {
+        const pg = pageByIg.get(a.id);
+        return pg ? el('span', {}, pg.fields?.name || pg.id) : el('span', { class: 'k-muted' }, bt('common.none'));
+      },
+    },
+    {
+      label: '',
+      align: 'right',
+      render: (a) => rowMoreButton([
+        { icon: icon.edit(15), label: bt('common.open'), onSelect: () => ctx.go(`instagram/${a.id}`) },
+        { type: 'sep' },
+        {
+          icon: icon.trash(15),
+          label: bt('common.delete'),
+          danger: true,
+          onSelect: () => confirmDelete(a.fields?.name || a.id, bt('ast.deleteWarn', { name: a.fields?.name || a.id }), async () => {
+            await ctrlReq('DELETE', `/_sim/business/assets/instagram/${encodeURIComponent(a.id)}`);
+            toastOk(bt('common.deleted'));
+            await ctx.reload();
+          }),
+        },
+      ]),
+    },
   ];
-  return el('div', { class: 'bm-page' },
-    pageHead(bt('ig.title'), null, [
-      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('assets/instagram/new') }, bt('ast.new')),
-    ]),
-    accounts.length ? makeDataTable(cols, accounts, (a) => ctx.go(`instagram/${a.id}`)) : el('div', { class: 'empty-state' }, bt('common.empty')),
-  );
+  return [
+    head({ title: bt('ig.title'), ruled: true, actions: accounts.length > 0 ? [addBtn] : [] }),
+    accounts.length > 0
+      ? table({ columns: cols, rows: accounts, onRowClick: (a) => ctx.go(`instagram/${a.id}`) })
+      : emptyState({ message: bt('common.empty'), action: addBtn }),
+  ];
 }
 
 export function renderIgDetail(ctx, igId, tab = 'profile') {
   const ig = (ctx.objects || []).find((o) => o.type === 'IGUser' && o.id === igId);
   if (!ig) {
-    return el('div', { class: 'bm-page' },
-      pageHead(bt('ig.title'), null, [el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('instagram') }, bt('common.back'))]),
-      el('div', { class: 'empty-state' }, bt('common.empty')),
-    );
+    return [
+      detailHead({ title: bt('ig.title'), onBack: () => ctx.go('instagram?list=1') }),
+      emptyState({ message: bt('common.empty') }),
+    ];
   }
   const activeTab = ['profile', 'media', 'comments', 'mentions', 'messenger'].includes(tab) ? tab : 'profile';
-  const tabs = [
-    { key: 'profile', label: bt('ig.tab.profile') },
-    { key: 'media', label: bt('ig.tab.media') },
-    { key: 'comments', label: bt('ig.tab.comments') },
-    { key: 'mentions', label: bt('ig.tab.mentions') },
-    { key: 'messenger', label: bt('ig.tab.messenger') },
-  ];
+  const tabBar = tabs({
+    items: [
+      { id: 'profile', label: bt('ig.tab.profile') },
+      { id: 'media', label: bt('ig.tab.media') },
+      { id: 'comments', label: bt('ig.tab.comments') },
+      { id: 'mentions', label: bt('ig.tab.mentions') },
+      { id: 'messenger', label: bt('ig.tab.messenger') },
+    ],
+    active: activeTab,
+    onChange: (k) => ctx.go(`instagram/${ig.id}/${k}`),
+  });
 
   let body;
   if (activeTab === 'media') body = renderIgMedia(ctx, ig);
@@ -54,13 +126,14 @@ export function renderIgDetail(ctx, igId, tab = 'profile') {
   else if (activeTab === 'messenger') body = renderIgMessenger(ctx, ig);
   else body = renderIgProfile(ctx, ig);
 
-  return el('div', { class: 'bm-page' },
-    pageHead(ig.fields?.name || ig.fields?.username || ig.id, el('div', { class: 'bm-sub-inline' }, copyableId(ig.id), ig.fields?.username ? el('span', { class: 'mono muted' }, `@${ig.fields.username}`) : null), [
-      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('instagram') }, bt('common.back')),
-    ]),
-    subTabs(tabs, activeTab, (k) => ctx.go(`instagram/${ig.id}/${k}`)),
-    body,
-  );
+  return [
+    detailHead({
+      title: ig.fields?.name || ig.fields?.username || ig.id,
+      onBack: () => ctx.go('instagram?list=1'),
+    }),
+    tabBar.el,
+    el('div', { class: 'bm-content-body' }, body),
+  ];
 }
 
 function renderIgProfile(ctx, ig) {
@@ -69,25 +142,26 @@ function renderIgProfile(ctx, ig) {
   const pages = (ctx.objects || []).filter((o) => o.type === 'Page');
   const linked = pages.find((p) => String(p.fields?.instagram_business_account || '') === ig.id);
 
-  const nameIn = el('input', { type: 'text', class: 'input', value: f.name || '' });
-  const userIn = el('input', { type: 'text', class: 'input mono', value: f.username || '' });
-  const bioIn = el('textarea', { class: 'textarea', rows: 2, value: f.biography || '' });
-  const webIn = el('input', { type: 'url', class: 'input', value: f.website || '' });
-  const picIn = el('input', { type: 'url', class: 'input', value: f.profile_picture_url || '' });
-  const pageSel = el('select', { class: 'select bm-inline-select' },
+  const nameIn = el('input', { type: 'text', class: 'k-input', value: f.name || '' });
+  const userIn = el('input', { type: 'text', class: 'k-input k-mono', value: f.username || '' });
+  const bioIn = el('textarea', { class: 'k-textarea', rows: 2, value: f.biography || '' });
+  const webIn = el('input', { type: 'url', class: 'k-input', value: f.website || '' });
+  const picIn = el('input', { type: 'url', class: 'k-input', value: f.profile_picture_url || '' });
+  const pageSel = el('select', { class: 'k-select' },
     el('option', { value: '' }, bt('common.none')),
-    ...pages.map((p) => el('option', { value: p.id, selected: linked?.id === p.id }, `${p.fields?.name || p.id} (${p.id})`)),
+    ...pages.map((p) => el('option', { value: p.id, selected: linked?.id === p.id }, p.fields?.name || p.id)),
   );
 
   return el('div', { class: 'bm-stack' },
     err.el,
+    keyValue([{ key: bt('common.id'), value: ig.id, copy: true }]),
     section(bt('ig.tab.profile'), [
       el('div', { class: 'bm-grid-2' }, fieldRow(bt('common.name'), nameIn), fieldRow(bt('ast.username'), userIn)),
       fieldRow(bt('ig.bio'), bioIn),
       el('div', { class: 'bm-grid-2' }, fieldRow(bt('pg.website'), webIn), fieldRow(bt('ig.pic'), picIn)),
-      el('div', { class: 'bm-btn-row' }, el('button', {
-        type: 'button',
-        class: 'btn btn-primary btn-sm',
+      el('div', { class: 'bm-btn-row' }, button({
+        label: bt('common.save'),
+        variant: 'main',
         onClick: async () => {
           err.clear();
           try {
@@ -99,13 +173,12 @@ function renderIgProfile(ctx, ig) {
             await ctx.reload();
           } catch (e) { err.show(e); }
         },
-      }, bt('common.save'))),
+      })),
     ]),
     section(bt('ig.linkedPage'), el('div', { class: 'bm-inline-row' },
       pageSel,
-      el('button', {
-        type: 'button',
-        class: 'btn btn-primary btn-sm',
+      button({
+        label: bt('ig.linkBtn'),
         onClick: async () => {
           err.clear();
           try {
@@ -114,7 +187,7 @@ function renderIgProfile(ctx, ig) {
             await ctx.reload();
           } catch (e) { err.show(e); }
         },
-      }, bt('ig.linkBtn')),
+      }),
     )),
   );
 }
@@ -125,7 +198,7 @@ function renderIgPostPreview(username, draft) {
     el('div', { class: 'bm-ig-head' },
       el('div', { class: 'bm-msg-avatar' }, (username || 'I').slice(0, 1).toUpperCase()),
       el('span', { class: 'bm-ig-user' }, `@${username || 'account'}`),
-      el('span', { class: 'muted bm-xs', style: { marginLeft: 'auto' } }, draft.mediaType),
+      el('span', { class: 'k-muted', style: { marginLeft: 'auto', fontSize: '12px' } }, draft.mediaType),
     ),
     imgSrc
       ? el('img', { class: 'bm-ig-media', src: imgSrc, alt: draft.caption || '' })
@@ -141,11 +214,11 @@ function renderIgMedia(ctx, ig) {
   const sync = () => { clear(previewHost); previewHost.appendChild(renderIgPostPreview(ig.fields?.username || ig.id, draft)); };
   const touch = (k, v) => { draft[k] = v; ctx.setDirty(true); sync(); };
 
-  const typeSel = el('select', { class: 'select', onChange: () => touch('mediaType', typeSel.value) },
+  const typeSel = el('select', { class: 'k-select', onChange: () => touch('mediaType', typeSel.value) },
     ['IMAGE', 'VIDEO', 'REELS', 'STORIES'].map((tp) => el('option', { value: tp }, tp)),
   );
-  const urlIn = el('input', { type: 'url', class: 'input', placeholder: 'https://example.invalid/photo.jpg', onInput: () => touch('url', urlIn.value) });
-  const capIn = el('textarea', { class: 'textarea', rows: 3, onInput: () => touch('caption', capIn.value) });
+  const urlIn = el('input', { type: 'url', class: 'k-input', placeholder: 'https://example.invalid/photo.jpg', onInput: () => touch('url', urlIn.value) });
+  const capIn = el('textarea', { class: 'k-textarea', rows: 3, onInput: () => touch('caption', capIn.value) });
   const mediaHost = el('div', { class: 'bm-stack' });
 
   const loadMedia = async () => {
@@ -154,16 +227,16 @@ function renderIgMedia(ctx, ig) {
         graph.get(`/${ig.id}/media`, { fields: 'id,caption,media_type,media_product_type,media_url,timestamp' }),
         graph.get(`/${ig.id}/stories`, { fields: 'id,media_type,media_url,timestamp' }),
       ]);
-      const mkGrid = (items) => items.length ? el('div', { class: 'bm-media-grid' }, items.map((m) => {
+      const mkGrid = (items) => items.length > 0 ? el('div', { class: 'bm-media-grid' }, items.map((m) => {
         const src = safeUrl(m.media_url || '');
         return el('div', { class: 'bm-media-card' },
           src ? el('img', { class: 'bm-media-thumb', src, alt: m.caption || '' }) : el('div', { class: 'bm-media-thumb bm-media-blank' }, m.media_type || 'MEDIA'),
           el('div', { class: 'bm-media-meta' },
-            copyableId(m.id),
+            copyValue(m.id),
             m.caption ? el('div', { class: 'bm-media-cap' }, m.caption) : null,
           ),
         );
-      })) : el('div', { class: 'inline-hint' }, bt('common.empty'));
+      })) : el('span', { class: 'k-muted' }, bt('common.empty'));
       clear(mediaHost);
       mediaHost.append(
         section(`${bt('ig.stories')} (${(storiesRes?.data || []).length})`, mkGrid(storiesRes?.data || [])),
@@ -174,9 +247,9 @@ function renderIgMedia(ctx, ig) {
   void loadMedia();
   sync();
 
-  const publishBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-primary btn-sm',
+  const publishBtn = button({
+    label: bt('ig.publishBtn'),
+    variant: 'main',
     onClick: async () => {
       err.clear();
       try {
@@ -192,7 +265,7 @@ function renderIgMedia(ctx, ig) {
         void loadMedia();
       } catch (e) { err.show(e); }
     },
-  }, bt('ig.publishBtn'));
+  });
 
   return el('div', { class: 'bm-stack' },
     err.el,

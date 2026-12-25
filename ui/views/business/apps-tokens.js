@@ -1,12 +1,11 @@
-// Application Token tool: uses the engine's grouped permissions catalog (searchable + select all in group)
-// and inspects any token via Graph GET /debug_token.
+// Application Token tool: grouped permissions catalog + GET /debug_token inspector with folded raw answer.
 import { clear, el } from '../../lib/dom.js';
 import { formatDateTime } from '../../lib/format.js';
 import { graph } from '../../lib/graph.js';
 import { getLang } from '../../i18n/index.js';
-import { foldableJson, secretField, statusPill } from '../../components/controls.js';
+import { button, emptyState, keyValue, searchBox, table } from '../../components/kit.js';
 import { bt, enumLabel } from './text.js';
-import { ctrlReq, errorSlot, fieldRow, findAppToken, makeDataTable, section, toastOk } from './ui.js';
+import { ctrlReq, errorSlot, fieldRow, findAppToken, foldedJson, section, statusCell, toastOk } from './ui.js';
 
 const LIFETIMES = [
   { label: '1 hour', s: 3600 },
@@ -23,27 +22,19 @@ export function renderAppTokens(ctx, app) {
   const users = (ctx.objects || []).filter((o) => o.type === 'User' || o.type === 'SystemUser');
   const groups = ctx.permissionsCatalog?.groups || [];
 
-  const typeSel = el('select', { class: 'select' },
-    ['user', 'page', 'system_user', 'app'].map((tp) => el('option', { value: tp }, enumLabel('tokenType', tp))),
-  );
-  const userSel = el('select', { class: 'select' },
-    users.map((u) => el('option', { value: u.id }, `${u.fields?.name || u.id} (${u.type})`)),
-  );
-  const pageSel = el('select', { class: 'select' },
-    pages.map((p) => el('option', { value: p.id }, `${p.fields?.name || p.id} (${p.id})`)),
-  );
-  const lifeSel = el('select', { class: 'select' },
-    LIFETIMES.map((l) => el('option', { value: String(l.s), selected: l.s === 86400 }, l.label)),
-  );
+  const typeSel = el('select', { class: 'k-select' }, ['user', 'page', 'system_user', 'app'].map((tp) => el('option', { value: tp }, enumLabel('tokenType', tp))));
+  const userSel = el('select', { class: 'k-select' }, users.map((u) => el('option', { value: u.id }, u.fields?.name || u.id)));
+  const pageSel = el('select', { class: 'k-select' }, pages.map((p) => el('option', { value: p.id }, p.fields?.name || p.id)));
+  const lifeSel = el('select', { class: 'k-select' }, LIFETIMES.map((l) => el('option', { value: String(l.s), selected: l.s === 86400 }, l.label)));
 
   const selectedScopes = new Set(['public_profile', 'pages_show_list', 'pages_messaging', 'whatsapp_business_management', 'whatsapp_business_messaging']);
-  const scopeSearchIn = el('input', { type: 'search', class: 'input', placeholder: 'Filter permissions…' });
-  const scopeCountEl = el('span', { class: 'muted bm-xs tabular' });
+  const scopeCountEl = el('span', { class: 'k-muted k-num' });
   const scopeHost = el('div', { class: 'bm-perm-groups' });
+  let scopeQuery = '';
 
   function renderScopes() {
     clear(scopeHost);
-    const q = scopeSearchIn.value.trim().toLowerCase();
+    const q = scopeQuery.trim().toLowerCase();
     scopeCountEl.textContent = `${selectedScopes.size} selected`;
     for (const grp of groups) {
       const shown = grp.permissions.filter((p) => !q || p.toLowerCase().includes(q));
@@ -51,17 +42,17 @@ export function renderAppTokens(ctx, app) {
       const allChecked = shown.every((p) => selectedScopes.has(p));
       const head = el('div', { class: 'bm-perm-group-head' },
         el('span', {}, `${enumLabel('permGroup', grp.group)} (${shown.length})`),
-        el('button', {
-          type: 'button',
-          class: 'btn btn-sm',
+        button({
+          label: allChecked ? 'Clear group' : 'Select all',
+          size: 'sm',
           onClick: () => {
             if (allChecked) shown.forEach((p) => selectedScopes.delete(p));
             else shown.forEach((p) => selectedScopes.add(p));
             renderScopes();
           },
-        }, allChecked ? 'Clear group' : 'Select all in group'),
+        }),
       );
-      const grid = el('div', { class: 'bm-scope-grid' }, shown.map((sc) => {
+      const grid = el('div', { class: 'bm-scope-grid' }, ...shown.map((sc) => {
         const chk = el('input', {
           type: 'checkbox',
           checked: selectedScopes.has(sc),
@@ -71,12 +62,12 @@ export function renderAppTokens(ctx, app) {
             scopeCountEl.textContent = `${selectedScopes.size} selected`;
           },
         });
-        return el('label', { class: 'check-row bm-xs' }, chk, el('span', { class: 'mono' }, sc));
+        return el('label', { class: 'bm-check-row' }, chk, el('span', { class: 'k-mono' }, sc));
       }));
       scopeHost.appendChild(el('div', { class: 'bm-perm-group' }, head, grid));
     }
   }
-  scopeSearchIn.addEventListener('input', renderScopes);
+  const scopeSearch = searchBox({ placeholder: bt('common.search'), onInput: (v) => { scopeQuery = v; renderScopes(); } });
   renderScopes();
 
   const pageWrap = fieldRow(bt('apps.tokens.page'), pageSel);
@@ -90,12 +81,12 @@ export function renderAppTokens(ctx, app) {
 
   const resultHost = el('div', {});
   if (ctx.lastMintedToken?.appId === app.id) {
-    resultHost.appendChild(secretField(bt('apps.tokens.result'), ctx.lastMintedToken.token));
+    resultHost.appendChild(keyValue([{ key: bt('apps.tokens.result'), value: ctx.lastMintedToken.token, secret: true }]));
   }
 
-  const mintBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-primary btn-sm',
+  const mintBtn = button({
+    label: bt('apps.tokens.mint'),
+    variant: 'main',
     onClick: async () => {
       err.clear();
       try {
@@ -109,18 +100,17 @@ export function renderAppTokens(ctx, app) {
         });
         ctx.lastMintedToken = { appId: app.id, token: res.token };
         clear(resultHost);
-        resultHost.appendChild(secretField(bt('apps.tokens.result'), res.token));
-        toastOk(`${enumLabel('tokenType', typeSel.value)} token created`);
+        resultHost.appendChild(keyValue([{ key: bt('apps.tokens.result'), value: res.token, secret: true }]));
+        toastOk(bt('common.created'));
         await ctx.reload();
       } catch (e) { err.show(e); }
     },
-  }, bt('apps.tokens.mint'));
+  });
 
-  const inspectIn = el('input', { type: 'text', class: 'input mono', placeholder: bt('apps.tokens.inspectPlaceholder') });
+  const inspectIn = el('input', { type: 'text', class: 'k-input k-mono', placeholder: bt('apps.tokens.inspectPlaceholder') });
   const inspectOut = el('div', {});
-  const inspectBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-sm',
+  const inspectBtn = button({
+    label: bt('apps.tokens.inspectBtn'),
     onClick: async () => {
       inspectErr.clear();
       clear(inspectOut);
@@ -128,26 +118,24 @@ export function renderAppTokens(ctx, app) {
       if (!tok) return;
       try {
         const data = await graph.get('/debug_token', { input_token: tok }, appTok);
-        inspectOut.appendChild(foldableJson('debug_token response', data, true));
+        inspectOut.appendChild(foldedJson(bt('common.rawJson'), data));
       } catch (e) { inspectErr.show(e); }
     },
-  }, bt('apps.tokens.inspectBtn'));
+  });
 
   const appTokens = (ctx.tokens || []).filter((t) => t.appId === app.id);
   const cols = [
-    { label: bt('apps.tokens.type'), render: (t) => el('span', {}, enumLabel('tokenType', t.type)) },
-    { label: bt('common.status'), render: (t) => statusPill(t.isValid === false ? 'REVOKED' : 'ACTIVE') },
-    { label: bt('apps.tokens.lifetime'), render: (t) => el('span', { class: 'tabular bm-xs' }, t.expiresAt ? formatDateTime(t.expiresAt * 1000, getLang()) : 'Never') },
-    { label: bt('common.actions'), num: true, render: (t) => el('button', {
-      type: 'button', class: 'btn btn-sm', onClick: () => { inspectIn.value = t.token; inspectBtn.click(); },
-    }, bt('apps.tokens.inspectBtn')) },
+    { label: bt('apps.tokens.type'), render: (t) => el('span', { class: 'bm-cell-title' }, enumLabel('tokenType', t.type)) },
+    { label: bt('common.status'), render: (t) => statusCell(t.isValid === false ? 'bad' : 'ok', t.isValid === false ? 'Revoked' : 'Active') },
+    { label: bt('apps.tokens.lifetime'), render: (t) => el('span', { class: 'k-num k-muted' }, t.expiresAt ? formatDateTime(t.expiresAt * 1000, getLang()) : 'Never') },
+    { label: '', align: 'right', render: (t) => button({ label: bt('apps.tokens.inspectBtn'), size: 'sm', onClick: () => { inspectIn.value = t.token; inspectBtn.click(); } }) },
   ];
 
   return el('div', { class: 'bm-stack' },
     section(bt('apps.tokens.mint'), [
       err.el,
       el('div', { class: 'bm-grid-3' }, fieldRow(bt('apps.tokens.type'), typeSel), userWrap, pageWrap, fieldRow(bt('apps.tokens.lifetime'), lifeSel)),
-      el('div', { class: 'bm-toolbar-line' }, scopeSearchIn, scopeCountEl),
+      el('div', { class: 'bm-toolbar' }, scopeSearch.el, scopeCountEl),
       scopeHost,
       el('div', { class: 'bm-btn-row' }, mintBtn),
       resultHost,
@@ -157,6 +145,6 @@ export function renderAppTokens(ctx, app) {
       el('div', { class: 'bm-inline-row' }, inspectIn, inspectBtn),
       inspectOut,
     ]),
-    section(bt('apps.tokens.existing'), appTokens.length ? makeDataTable(cols, appTokens) : el('div', { class: 'inline-hint' }, bt('common.empty'))),
+    section(bt('apps.tokens.existing'), appTokens.length > 0 ? table({ columns: cols, rows: appTokens, rowId: (t) => t.token }) : emptyState({ message: bt('common.empty') })),
   );
 }

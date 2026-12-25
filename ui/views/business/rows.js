@@ -1,7 +1,6 @@
 // Reusable row editors for Messenger/Instagram profiles, domains, redirects, and filter rules.
-// Replaces raw JSON textareas and "a|b per line" inputs with structured inline controls.
 import { clear, el } from '../../lib/dom.js';
-import { foldableJson } from '../../components/controls.js';
+import { button, codeBlock } from '../../components/kit.js';
 import { bt } from './text.js';
 
 function moveItem(arr, idx, delta) {
@@ -13,9 +12,9 @@ function moveItem(arr, idx, delta) {
 
 function rowActions(arr, idx, rerender, onChange) {
   return el('div', { class: 'bm-row-btns' },
-    el('button', { type: 'button', class: 'btn btn-sm', disabled: idx === 0, 'aria-label': 'Move up', onClick: () => { moveItem(arr, idx, -1); onChange(); rerender(); } }, '↑'),
-    el('button', { type: 'button', class: 'btn btn-sm', disabled: idx === arr.length - 1, 'aria-label': 'Move down', onClick: () => { moveItem(arr, idx, 1); onChange(); rerender(); } }, '↓'),
-    el('button', { type: 'button', class: 'btn btn-danger btn-sm', 'aria-label': bt('common.remove'), onClick: () => { arr.splice(idx, 1); onChange(); rerender(); } }, '×'),
+    button({ label: '↑', size: 'sm', variant: 'ghost', disabled: idx === 0, ariaLabel: 'Move up', onClick: () => { moveItem(arr, idx, -1); onChange(); rerender(); } }),
+    button({ label: '↓', size: 'sm', variant: 'ghost', disabled: idx === arr.length - 1, ariaLabel: 'Move down', onClick: () => { moveItem(arr, idx, 1); onChange(); rerender(); } }),
+    button({ label: '×', size: 'sm', variant: 'danger', ariaLabel: bt('common.remove'), onClick: () => { arr.splice(idx, 1); onChange(); rerender(); } }),
   );
 }
 
@@ -29,7 +28,7 @@ export function createStringListEditor({ items, placeholder, addLabel, onChange,
       const errText = validate ? validate(val) : '';
       const inp = el('input', {
         type: 'text',
-        class: `input mono${errText ? ' bm-input-invalid' : ''}`,
+        class: `k-input k-mono${errText ? ' bm-input-invalid' : ''}`,
         value: val,
         placeholder,
         onInput: () => {
@@ -43,15 +42,17 @@ export function createStringListEditor({ items, placeholder, addLabel, onChange,
         errText ? el('div', { class: 'bm-row-err' }, errText) : null,
       ));
     });
-    host.appendChild(el('button', {
-      type: 'button',
-      class: 'btn btn-sm bm-add-row-btn',
-      onClick: () => { list.push(''); render(); },
-    }, addLabel || `+ ${bt('common.add')}`));
+    const addBtn = button({ label: addLabel || `+ ${bt('common.add')}`, size: 'sm', onClick: () => { list.push(''); render(); } });
+    addBtn.classList.add('bm-add-row-btn');
+    host.appendChild(addBtn);
   }
 
   render();
-  return { el: host, getValues: () => list.map((s) => s.trim()).filter(Boolean), setValues(next) { list.splice(0, list.length, ...(next || [])); render(); } };
+  return {
+    el: host,
+    getValues: () => list.map((s) => s.trim()).filter(Boolean),
+    setValues(next) { list.splice(0, list.length, ...(next || [])); render(); },
+  };
 }
 
 function localeBar(state, onSelect, onAdd) {
@@ -60,20 +61,19 @@ function localeBar(state, onSelect, onAdd) {
   for (const loc of keys) {
     bar.appendChild(el('button', {
       type: 'button',
-      class: `bm-locale-tab${state.active === loc ? ' active' : ''}`,
+      class: `bm-locale-tab${state.active === loc ? ' k-on' : ''}`,
       onClick: () => onSelect(loc),
     }, loc));
   }
   const addSel = el('select', {
-    class: 'select bm-locale-add',
+    class: 'k-select bm-locale-add',
     onChange: () => {
       const v = addSel.value;
       if (v) { onAdd(v); addSel.value = ''; }
     },
   },
-    el('option', { value: '' }, '+ Locale'),
-    ...['en_US', 'tr_TR', 'de_DE', 'fr_FR', 'es_ES'].filter((l) => !keys.includes(l)).map((l) => el('option', { value: l }, l)),
-  );
+  el('option', { value: '' }, '+ Locale'),
+  ...['en_US', 'tr_TR', 'de_DE', 'fr_FR', 'es_ES'].filter((l) => !keys.includes(l)).map((l) => el('option', { value: l }, l)));
   bar.appendChild(addSel);
   return bar;
 }
@@ -84,7 +84,7 @@ export function createLocalizedMenuEditor({ maxItems = 3, maxTitle = 30, onChang
 
   const emit = () => {
     const out = Object.entries(state.byLocale)
-      .filter(([loc, rows]) => loc === 'default' ? rows.length > 0 : rows.length > 0)
+      .filter(([, rows]) => rows.length > 0)
       .map(([locale, rows]) => ({
         locale,
         composer_input_disabled: false,
@@ -102,23 +102,22 @@ export function createLocalizedMenuEditor({ maxItems = 3, maxTitle = 30, onChang
     rows.forEach((row, idx) => {
       const titleErr = row.title.length > maxTitle ? `Max ${maxTitle} characters` : '';
       const targetErr = row.type === 'web_url' && row.target && !/^https:\/\//i.test(row.target) ? 'Use HTTPS URL' : '';
-      const tpSel = el('select', { class: 'select bm-row-type', onChange: () => { row.type = tpSel.value; emit(); render(); } },
+      const tpSel = el('select', { class: 'k-select', onChange: () => { row.type = tpSel.value; emit(); render(); } },
         el('option', { value: 'postback', selected: row.type !== 'web_url' }, 'Postback'),
         el('option', { value: 'web_url', selected: row.type === 'web_url' }, 'Web URL'),
       );
-      const tIn = el('input', { type: 'text', class: 'input', value: row.title, placeholder: 'Title', onInput: () => { row.title = tIn.value; counter.textContent = `${row.title.length}/${maxTitle}`; emit(); } });
-      const counter = el('span', { class: `bm-counter tabular${row.title.length > maxTitle ? ' bad' : ''}` }, `${row.title.length}/${maxTitle}`);
-      const valIn = el('input', { type: 'text', class: 'input mono', value: row.target, placeholder: row.type === 'web_url' ? 'https://example.com' : 'PAYLOAD', onInput: () => { row.target = valIn.value; emit(); } });
+      const tIn = el('input', { type: 'text', class: 'k-input', value: row.title, placeholder: 'Title', onInput: () => { row.title = tIn.value; counter.textContent = `${row.title.length}/${maxTitle}`; emit(); } });
+      const counter = el('span', { class: `bm-counter k-num${row.title.length > maxTitle ? ' bad' : ''}` }, `${row.title.length}/${maxTitle}`);
+      const valIn = el('input', { type: 'text', class: 'k-input k-mono', value: row.target, placeholder: row.type === 'web_url' ? 'https://example.com' : 'PAYLOAD', onInput: () => { row.target = valIn.value; emit(); } });
       host.appendChild(el('div', { class: 'bm-row-item-wrap' },
         el('div', { class: 'bm-row-item bm-row-menu' }, tpSel, el('div', { class: 'bm-input-count' }, tIn, counter), valIn, rowActions(rows, idx, render, emit)),
         (titleErr || targetErr) ? el('div', { class: 'bm-row-err' }, [titleErr, targetErr].filter(Boolean).join(' · ')) : null,
       ));
     });
-    const addRow = el('div', { class: 'bm-row-footer' },
-      el('button', { type: 'button', class: 'btn btn-sm', disabled: rows.length >= maxItems, onClick: () => { rows.push({ type: 'postback', title: '', target: '' }); render(); } }, `+ ${bt('common.add')}`),
-      el('span', { class: 'bm-counter tabular' }, `${rows.length}/${maxItems}`),
-    );
-    host.appendChild(addRow);
+    host.appendChild(el('div', { class: 'bm-row-footer' },
+      button({ label: `+ ${bt('common.add')}`, size: 'sm', disabled: rows.length >= maxItems, onClick: () => { rows.push({ type: 'postback', title: '', target: '' }); render(); } }),
+      el('span', { class: 'bm-counter k-num' }, `${rows.length}/${maxItems}`),
+    ));
   }
 
   render();
@@ -173,16 +172,16 @@ export function createLocalizedPairsEditor({ maxItems = 4, leftKey, rightKey, le
     rows.forEach((row, idx) => {
       const errLeft = (noLeadingSlash && row.left.startsWith('/')) ? 'No leading "/"' : row.left.length > maxLeft ? `Max ${maxLeft} chars` : '';
       const errRight = row.right.length > maxRight ? `Max ${maxRight} chars` : '';
-      const lIn = el('input', { type: 'text', class: 'input', value: row.left, placeholder: leftPlaceholder, onInput: () => { row.left = lIn.value; emit(); } });
-      const rIn = el('input', { type: 'text', class: 'input', value: row.right, placeholder: rightPlaceholder, onInput: () => { row.right = rIn.value; emit(); } });
+      const lIn = el('input', { type: 'text', class: 'k-input', value: row.left, placeholder: leftPlaceholder, onInput: () => { row.left = lIn.value; emit(); } });
+      const rIn = el('input', { type: 'text', class: 'k-input', value: row.right, placeholder: rightPlaceholder, onInput: () => { row.right = rIn.value; emit(); } });
       host.appendChild(el('div', { class: 'bm-row-item-wrap' },
         el('div', { class: 'bm-row-item bm-row-pair' }, lIn, rIn, rowActions(rows, idx, render, emit)),
         (errLeft || errRight) ? el('div', { class: 'bm-row-err' }, [errLeft, errRight].filter(Boolean).join(' · ')) : null,
       ));
     });
     host.appendChild(el('div', { class: 'bm-row-footer' },
-      el('button', { type: 'button', class: 'btn btn-sm', disabled: rows.length >= maxItems, onClick: () => { rows.push({ left: '', right: '' }); render(); } }, `+ ${bt('common.add')}`),
-      el('span', { class: 'bm-counter tabular' }, `${rows.length}/${maxItems}`),
+      button({ label: `+ ${bt('common.add')}`, size: 'sm', disabled: rows.length >= maxItems, onClick: () => { rows.push({ left: '', right: '' }); render(); } }),
+      el('span', { class: 'bm-counter k-num' }, `${rows.length}/${maxItems}`),
     ));
   }
 
@@ -224,26 +223,28 @@ export function createFilterRulesEditor({ onChange }) {
   function render() {
     clear(host);
     rules.forEach((r, idx) => {
-      const fSel = el('select', { class: 'select', onChange: () => { r.field = fSel.value; emit(); } }, FIELDS.map((f) => el('option', { value: f, selected: r.field === f }, f)));
-      const oSel = el('select', { class: 'select', onChange: () => { r.op = oSel.value; emit(); } }, OPS.map((o) => el('option', { value: o, selected: r.op === o }, o)));
-      const vIn = el('input', { type: 'text', class: 'input', value: r.value, placeholder: 'Value', onInput: () => { r.value = vIn.value; emit(); } });
+      const fSel = el('select', { class: 'k-select', onChange: () => { r.field = fSel.value; emit(); } }, FIELDS.map((f) => el('option', { value: f, selected: r.field === f }, f)));
+      const oSel = el('select', { class: 'k-select', onChange: () => { r.op = oSel.value; emit(); } }, OPS.map((o) => el('option', { value: o, selected: r.op === o }, o)));
+      const vIn = el('input', { type: 'text', class: 'k-input', value: r.value, placeholder: 'Value', onInput: () => { r.value = vIn.value; emit(); } });
       host.appendChild(el('div', { class: 'bm-row-item bm-row-filter' }, fSel, oSel, vIn, rowActions(rules, idx, render, emit)));
     });
-    host.appendChild(el('button', { type: 'button', class: 'btn btn-sm bm-add-row-btn', onClick: () => { rules.push({ field: 'brand', op: 'eq', value: '' }); render(); } }, `+ ${bt('common.add')}`));
+    const addBtn = button({ label: `+ ${bt('common.add')}`, size: 'sm', onClick: () => { rules.push({ field: 'brand', op: 'eq', value: '' }); render(); } });
+    addBtn.classList.add('bm-add-row-btn');
+    host.appendChild(addBtn);
   }
   render();
   return { el: host, getFilter: buildFilter };
 }
 
 export function showRequestFold(label, getPayload) {
-  const host = el('details', { class: 'bm-req-fold' });
-  const sum = el('summary', { class: 'bm-req-sum' }, label || 'Show request');
+  const host = el('details', { class: 'bm-fold' });
+  const sum = el('summary', {}, label || bt('common.rawJson'));
   const body = el('div', {});
   host.append(sum, body);
   host.addEventListener('toggle', () => {
     if (host.open) {
       clear(body);
-      body.appendChild(foldableJson('JSON', getPayload(), true));
+      body.appendChild(codeBlock(getPayload()));
     }
   });
   return host;
