@@ -25,7 +25,7 @@ export class UsageTracker {
     };
   }
 
-  headers(appId: string | undefined, accountId?: string): Record<string, string> {
+  headers(appId: string | undefined, accountId?: string, useCaseType?: string): Record<string, string> {
     const appUsage = this.record(appId, accountId);
     const out: Record<string, string> = {
       'X-App-Usage': JSON.stringify(appUsage),
@@ -33,11 +33,27 @@ export class UsageTracker {
     if (accountId) {
       const acctCalls = this.#accountCounts.get(accountId) ?? 0;
       const pct = Math.min(100, Math.floor((acctCalls / 60) * 100));
-      out['X-Ad-Account-Usage'] = JSON.stringify({
-        acc_id_util_pct: pct,
-        reset_time_duration: 300,
-        ads_api_access_tier: 'development_access',
+      const isAdAccount = accountId.startsWith('act_');
+      const bucType = useCaseType ?? (isAdAccount ? 'ads_management' : 'pages');
+      out['X-Business-Use-Case-Usage'] = JSON.stringify({
+        [accountId]: [
+          {
+            type: bucType,
+            call_count: pct,
+            total_cputime: Math.min(100, Math.floor(pct * 0.4)),
+            total_time: Math.min(100, Math.floor(pct * 0.6)),
+            estimated_time_to_regain_access: pct >= 100 ? 5 : 0,
+            ...(isAdAccount ? { ads_api_access_tier: 'development_access' } : {}),
+          },
+        ],
       });
+      if (isAdAccount) {
+        out['X-Ad-Account-Usage'] = JSON.stringify({
+          acc_id_util_pct: pct,
+          reset_time_duration: 300,
+          ads_api_access_tier: 'development_access',
+        });
+      }
     }
     return out;
   }
