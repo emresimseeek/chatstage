@@ -202,6 +202,24 @@ describe('smb_message_echoes', () => {
     assert.deepEqual(revokeEcho.revoke, { original_message_id: id });
   });
 
+  it('edits the caption of a media message in its own type and keeps to the chat of the message', async () => {
+    const h = createHarness();
+    const created = await h.sendEcho(CUSTOMER_WA, { type: 'image', media: { mime_type: 'image/png', caption: 'Old caption' } });
+    const id = String((created.body as Record<string, unknown>).id);
+
+    const edited = await h.editEcho(CUSTOMER_WA, id, 'New caption');
+    assert.equal(edited.status, 200);
+    const echo = (getChangeValue(h.deliveries[1]!).value.message_echoes as Array<Record<string, unknown>>)[0]!;
+    const { message } = echo.edit as { message: { type: string; image: Record<string, unknown> } };
+    assert.equal(message.type, 'image');
+    assert.equal(message.image.caption, 'New caption');
+    assert.equal(message.image.mime_type, 'image/png');
+
+    assert.equal((await h.editEcho(HIDDEN_WA, id, 'Other chat')).status, 404);
+    assert.equal((await h.deleteEcho(HIDDEN_WA, id)).status, 404);
+    assert.equal(h.deliveries.length, 2);
+  });
+
   it('omits wa_id and to when customer has a username and hidden phone number', async () => {
     const h = createHarness();
     saveContact(h.sim, {

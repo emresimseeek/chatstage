@@ -131,10 +131,10 @@ export async function handleBusinessEchoEditOrDelete(
   const phone = ctx.store.getObject(business);
   if (!phone || phone.type !== TYPE_PHONE) return controlError(404, 'not_found', `Business phone '${business}' not found`);
   const target = getMessage(ctx, messageId);
-  if (!target || target.business !== business || target.direction !== 'out') {
+  const contact = ensureContact(ctx, contactId);
+  if (!target || target.business !== business || target.contact !== contact.id || target.direction !== 'out') {
     return controlError(404, 'not_found', `Message '${messageId}' not found`);
   }
-  const contact = ensureContact(ctx, contactId);
   const now = ctx.clock.nowMs();
   const base: Record<string, unknown> = {
     id: makeWamid(ctx, contact.wa_id),
@@ -143,12 +143,22 @@ export async function handleBusinessEchoEditOrDelete(
   if (action === 'edit') {
     const newText = readTextParam(ctx.req.params.text);
     if (!newText) return controlError(400, 'invalid_params', 'text is required');
-    const updated: WaMessageRecord = { ...target, text: newText, edited: true };
+    // The edited content keeps its type: the text of a media message is its caption.
+    const isMedia = ECHO_MEDIA_TYPES.has(target.type);
+    const updated: WaMessageRecord = {
+      ...target,
+      text: newText,
+      edited: true,
+      ...(isMedia && target.media ? { media: { ...target.media, caption: newText } } : {}),
+    };
+    const content = isMedia
+      ? { type: target.type, [target.type]: { caption: newText, mime_type: target.media?.mime_type, id: target.media?.id } }
+      : { type: 'text', text: { body: newText } };
     saveMessage(ctx, updated);
     await dispatchMessageEchoWebhook(ctx, phone, contact, {
       ...base,
       type: 'edit',
-      edit: { original_message_id: messageId, message: { type: 'text', text: { body: newText } } },
+      edit: { original_message_id: messageId, message: content },
     });
     const contractMsg = toContractMessage(updated, ctx);
     ctx.events.emit('chat.message', contractMsg);
