@@ -2,6 +2,7 @@
 // docs: business-messaging/instagram-messaging/webhooks.md
 // docs: instagram-platform/webhooks/fields.md
 // docs: instagram-platform/webhooks/examples.md
+import { coversInstagramField } from '../../core/instagram-fields.ts';
 import type { SimContext, SubscribedAppRecord } from '../../core/types.ts';
 import { toAbsoluteUrl } from '../../core/url.ts';
 import { findLinkedPage } from './auth.ts';
@@ -26,7 +27,7 @@ function findSubscribedTargets(ctx: SimContext, igUserId: string, field: string)
   }
   const out: SubscriptionTarget[] = [];
   for (const entry of candidates) {
-    if (entry.subscribedFields.length > 0 && !entry.subscribedFields.includes(field)) {
+    if (entry.subscribedFields.length > 0 && !coversInstagramField(entry.subscribedFields, field, entry.objectId !== igUserId)) {
       continue;
     }
     if (!entry.overrideCallbackUri) {

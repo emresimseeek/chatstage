@@ -51,7 +51,7 @@ Graph API requests accept tokens via `Authorization: Bearer <token>`, `Authoriza
 ## Webhooks
 
 1. Register an app callback URL and verify token via `POST /{app_id}/subscriptions`. `chatstage` performs the `GET` `hub.challenge` handshake immediately and verifies the echoed challenge.
-2. Subscribe each asset (Page, Instagram account, or WABA) via `POST /{asset_id}/subscribed_apps`.
+2. Subscribe each asset (Page or WABA) via `POST /{asset_id}/subscribed_apps`. For Instagram, subscribe the linked Page with Facebook Login, or the Instagram account itself with Instagram Login.
 3. Every outbound webhook POST includes `X-Hub-Signature-256: sha256=<hex>` computed with HMAC-SHA256 using the app secret over the exact UTF-8 request body.
 4. Non-`2xx` responses are retried according to per-object schedules (see [Limits and faults](limits-and-faults.md)). Inspect deliveries, skip diagnostics, and replay deliveries via the **Webhooks** screen or `/_sim/webhooks`.
 
@@ -61,7 +61,7 @@ In `server` mode, outbound webhook and media-fetch requests require HTTPS and bl
 
 ## Media URLs
 
-In `local` mode, media assets are served at `/_sim/media/<id>`. In `server` mode, unsigned requests to `/_sim/media/<id>` require authentication; call `POST /_sim/media/<id>/sign` to mint an expiring HMAC-signed URL (`?exp=<unix>&sig=<hmac>`) that can be fetched without a login cookie until expiry.
+In `local` mode, media assets are served at `/_sim/media/<id>` on the HTTP and the HTTPS port. In `server` mode, unsigned requests to `/_sim/media/<id>` require authentication; call `POST /_sim/media/<id>/sign` to mint an expiring HMAC-signed URL (`?exp=<unix>&sig=<hmac>`) that can be fetched without a login cookie until expiry.
 
 ## OAuth dialog and WebRTC voice calls
 

@@ -265,13 +265,15 @@ function makeRequestHandler(
       }
       const screenAllowed = config.mode !== 'server' || isScreenAllowedOnHost(req, reqHost, config);
       const allowLocalControl = config.mode === 'server' || isAllowedControlAddress(req.socket.remoteAddress ?? '', config.controlFrom);
-      if ((!isHttps || config.mode === 'server') && pathname.startsWith('/_sim/')) {
+      // Media addresses in webhooks are HTTPS, so the local HTTPS port answers for them, and for nothing else of the control API.
+      const publicControl = isPublicControlAllowed(method, pathname);
+      if ((!isHttps || config.mode === 'server' || (publicControl && method !== 'POST')) && pathname.startsWith('/_sim/')) {
         if (!allowLocalControl) {
           status = 403;
           sendOutgoingResponse(res, { status: 403, body: { error: { code: 'forbidden', message: 'Control API is restricted to loopback addresses' } } });
           return;
         }
-        if (!screenAllowed && !isPublicControlAllowed(method, pathname)) {
+        if (!screenAllowed && !publicControl) {
           status = 404;
           sendOutgoingResponse(res, { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } });
           return;

@@ -8,6 +8,7 @@ import type { EventBus } from './events.ts';
 import type { FaultManager } from './faults.ts';
 import type { IdSource } from './ids.ts';
 import { outboundRequest } from './outbound.ts';
+import { coversInstagramField } from './instagram-fields.ts';
 import type { SimStore } from './store.ts';
 import type { WebhookDelivery, WebhookSkipReason } from './types.ts';
 import { getRetrySchedule, MAX_PENDING_DELIVERIES, WEBHOOK_RETRY_SCHEDULES } from './webhook-retry.ts';
@@ -285,7 +286,7 @@ export class WebhookDispatcher {
       };
     }
     if (object === 'page' || object === 'instagram') {
-      if (!objSub || !objSub.subscribedFields.includes(field)) {
+      if (!objSub || !this.#coversField(object, objectId, objSub.subscribedFields, field)) {
         return {
           appId, object, objectId, field, reasonCode: 'field_not_subscribed',
           message: `Not sent: field \`${field}\` is not subscribed on ${object} (POST /${objectId}/subscribed_apps)`,
@@ -326,6 +327,11 @@ export class WebhookDispatcher {
     return firstIssue ? { id: this.#ids.nextOpaque('whskip'), at: now, ...firstIssue } : null;
   }
 
+  #coversField(object: string, objectId: string, fields: readonly string[], field: string): boolean {
+    if (object !== 'instagram') return fields.includes(field);
+    return coversInstagramField(fields, field, this.#store.getObject(objectId)?.type === 'Page');
+  }
+
   #resolveCallbackUrl(appId: string, object: string, objectId: string, field: string): string | null {
     const subscribedApps = this.#store.getSubscribedApps(objectId);
     const objSub = subscribedApps.find((entry) => entry.appId === appId);
@@ -346,7 +352,7 @@ export class WebhookDispatcher {
       return null;
     }
     if (object === 'page' || object === 'instagram') {
-      if (!objSub || !objSub.subscribedFields.includes(field)) {
+      if (!objSub || !this.#coversField(object, objectId, objSub.subscribedFields, field)) {
         return null;
       }
     } else if (objSub && objSub.subscribedFields.length > 0 && !objSub.subscribedFields.includes(field)) {
