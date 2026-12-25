@@ -30,6 +30,25 @@ export type WebhookTransport = (options: {
   ca?: Buffer[];
 }) => Promise<WebhookHttpResult>;
 
+/**
+ * Serializes JSON with non-ASCII characters escaped as lowercase \uXXXX
+ * so the HMAC-SHA256 signature matches the exact bytes sent on the wire.
+ * docs: business-messaging/messenger-platform/webhooks.md
+ */
+export function serializeWebhookPayload(payload: Record<string, unknown>): string {
+  const raw = JSON.stringify(payload);
+  let out = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code >= 0x80) {
+      out += `\\u${code.toString(16).padStart(4, '0')}`;
+    } else {
+      out += raw[i] ?? '';
+    }
+  }
+  return out;
+}
+
 export function signWebhookPayload(payload: string, appSecret: string): string {
   const digest = createHmac('sha256', appSecret).update(payload, 'utf8').digest('hex');
   return `sha256=${digest}`;
@@ -153,7 +172,7 @@ export class WebhookDispatcher {
     payload: Record<string, unknown>;
     appId?: string;
   }): Promise<WebhookDelivery[]> {
-    const json = JSON.stringify(input.payload);
+    const json = serializeWebhookPayload(input.payload);
     if (Buffer.byteLength(json, 'utf8') > MAX_PAYLOAD_BYTES) {
       throw new Error('Webhook payload exceeds 3 MB limit');
     }
@@ -202,6 +221,12 @@ export class WebhookDispatcher {
     const subscribedApps = this.#store.getSubscribedApps(objectId);
     const objSub = subscribedApps.find((entry) => entry.appId === appId);
     const appSub = this.#store.getSubscriptions(appId, object)[0];
+    const requiresObjectSub = object === 'page' || object === 'instagram' || object === 'whatsapp_business_account';
+    // docs: business-messaging/messenger-platform/webhooks.md (page/ig require per-object subscribed_apps + field)
+    // docs: business-messaging/whatsapp/webhooks/override.md (WABA requires subscribed_apps; fields live on app subscription)
+    if (requiresObjectSub && !objSub) {
+      return null;
+    }
     if (objSub?.overrideCallbackUri) {
       return objSub.overrideCallbackUri;
     }
@@ -211,7 +236,11 @@ export class WebhookDispatcher {
     if (appSub.fields.length > 0 && !appSub.fields.includes(field)) {
       return null;
     }
-    if (objSub && objSub.subscribedFields.length > 0 && !objSub.subscribedFields.includes(field)) {
+    if (object === 'page' || object === 'instagram') {
+      if (!objSub || !objSub.subscribedFields.includes(field)) {
+        return null;
+      }
+    } else if (objSub && objSub.subscribedFields.length > 0 && !objSub.subscribedFields.includes(field)) {
       return null;
     }
     return appSub.callbackUrl;
