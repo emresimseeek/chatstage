@@ -58,6 +58,13 @@ export function tryServeUiFile(method: string, pathname: string, res: ServerResp
   if (!filePath) return false;
   const ext = extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+  const isImmutableAsset =
+    pathname.startsWith('/fonts/') ||
+    pathname.startsWith('/ui/fonts/') ||
+    pathname.startsWith('/icons/') ||
+    pathname.startsWith('/ui/icons/') ||
+    ext === '.woff2';
+  const cacheControl = isImmutableAsset ? 'public, max-age=31536000, immutable' : 'no-cache';
   const data = method === 'HEAD' ? Buffer.alloc(0) : readFileSync(filePath);
   res.statusCode = 200;
   sendOutgoingResponse(res, {
@@ -65,7 +72,7 @@ export function tryServeUiFile(method: string, pathname: string, res: ServerResp
     body: null,
     raw: data,
     contentType,
-    headers: { 'Cache-Control': 'no-cache', ...uiSecurityHeaders() },
+    headers: { 'Cache-Control': cacheControl, ...uiSecurityHeaders() },
   });
   return true;
 }
