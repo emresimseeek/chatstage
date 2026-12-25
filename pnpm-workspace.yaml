@@ -1,0 +1,8 @@
+# Supply-chain settings (D-048, D-121, D-170). pnpm reads only registry and auth settings from .npmrc,
+# so everything else lives here.
+# A version must have been public for 14 days (in minutes) before it is resolved.
+minimumReleaseAge: 20160
+saveExact: true
+engineStrict: true
+# A dependency's build script runs only when its package is true here; an unlisted one fails the install.
+allowBuilds: {}
