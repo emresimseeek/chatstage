@@ -312,11 +312,15 @@ export class GraphRouter {
       };
       this.#sim.store.putObject(obj);
       this.#sim.store.connect(parent.id, edge, obj.id);
+      let customResponse: Record<string, unknown> | undefined;
       for (const hook of [...this.#getHooks(hookKey), ...this.#getHooks(returnType)]) {
-        hook.afterCreate?.(ctx, obj);
+        const res = hook.afterCreate?.(ctx, obj);
+        if (res && typeof res === 'object' && !Array.isArray(res)) {
+          customResponse = res;
+        }
       }
       this.#sim.events.emit('object.created', { id: obj.id, type: obj.type, parentId: parent.id, edge });
-      return { status: 200, body: { id: obj.id } };
+      return { status: 200, body: customResponse ?? { id: obj.id } };
     }
 
     if (method === 'DELETE') {
