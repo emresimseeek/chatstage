@@ -4,7 +4,14 @@
 // - Generates renegotiation offers via createOffer() WITHOUT calling setLocalDescription,
 //   preserving ICE/DTLS credentials and signaling state for mute/unmute/camera toggles.
 // - Coordinates single-tab ownership of pending.request_id across open browser tabs.
-import { DTMF_DURATION_MS, DTMF_GAP_MS, isValidDtmfTone, pruneTabClaims, sdpHasVideoSection } from './messenger-call-helpers.js';
+import {
+  DTMF_DURATION_MS,
+  DTMF_GAP_MS,
+  deriveRemoteAnswerFromOffer,
+  isValidDtmfTone,
+  pruneTabClaims,
+  sdpHasVideoSection,
+} from './messenger-call-helpers.js';
 import { createSilentAudioStream, waitForIceComplete } from './webrtc.js';
 
 const CLAIM_STORAGE_KEY = 'chatstage.msgrCallClaims';
@@ -89,6 +96,8 @@ export class MessengerCallPeer {
     this.muted = false;
     this.videoEnabled = false;
     this.hasVideoLine = false;
+    this.lastRemoteOfferSdp = '';
+    this.videoNegotiated = false;
   }
 
   #ensurePeer() {
@@ -134,25 +143,35 @@ export class MessengerCallPeer {
     const pc = this.#ensurePeer();
     const offerHasVideo = sdpHasVideoSection(remoteOfferSdp);
     this.hasVideoLine = offerHasVideo;
+    this.lastRemoteOfferSdp = remoteOfferSdp;
 
     await pc.setRemoteDescription({ type: 'offer', sdp: remoteOfferSdp });
 
-    const silentTrack = this.#ensureSilentAudio();
+    const liveMicTrack = this.micStream?.getAudioTracks?.()?.[0] || null;
+    const desiredAudioTrack = liveMicTrack || this.#ensureSilentAudio();
     const audioTx = pc.getTransceivers().find((tx) => tx.receiver?.track?.kind === 'audio');
     if (audioTx) {
-      if (silentTrack) await audioTx.sender.replaceTrack(silentTrack);
+      if (desiredAudioTrack && audioTx.sender.track !== desiredAudioTrack) {
+        await audioTx.sender.replaceTrack(desiredAudioTrack);
+      }
       audioTx.direction = 'sendrecv';
       this.audioSender = audioTx.sender;
-    } else if (silentTrack) {
-      this.audioSender = pc.addTrack(silentTrack, this.silentBundle.stream);
+    } else if (desiredAudioTrack) {
+      this.audioSender = pc.addTrack(desiredAudioTrack, liveMicTrack ? this.micStream : this.silentBundle.stream);
     }
 
-    const videoTx = pc.getTransceivers().find((tx) => tx.receiver?.track?.kind === 'video');
+    const liveCamTrack = this.camStream?.getVideoTracks?.()?.[0] || null;
+    const videoTxs = pc.getTransceivers().filter((tx) => tx.receiver?.track?.kind === 'video');
+    const videoTx = videoTxs.find((tx) => tx.mid !== null) || videoTxs[0] || null;
     if (videoTx) {
+      if (liveCamTrack && videoTx.sender.track !== liveCamTrack) {
+        await videoTx.sender.replaceTrack(liveCamTrack).catch(() => {});
+      }
       videoTx.direction = 'sendrecv';
       this.videoSender = videoTx.sender;
       this.hasVideoLine = true;
-    } else if (reserveVideo && typeof pc.addTransceiver === 'function') {
+      this.videoNegotiated = offerHasVideo;
+    } else if (offerHasVideo && reserveVideo && typeof pc.addTransceiver === 'function') {
       const added = pc.addTransceiver('video', { direction: 'sendrecv' });
       this.videoSender = added.sender;
       this.hasVideoLine = true;
@@ -271,6 +290,22 @@ export class MessengerCallPeer {
     return offer?.sdp || '';
   }
 
+  // Applies a browser-generated renegotiation offer locally with a derived remote answer
+  // so newly added video transceivers start flowing even when the app never returns an answer.
+  async applyLocalOfferWithDerivedAnswer(localOfferSdp) {
+    if (!this.pc || !localOfferSdp || !this.lastRemoteOfferSdp) return false;
+    const derived = deriveRemoteAnswerFromOffer(localOfferSdp, this.lastRemoteOfferSdp);
+    if (!derived) return false;
+    try {
+      await this.pc.setLocalDescription({ type: 'offer', sdp: localOfferSdp });
+      await this.pc.setRemoteDescription({ type: 'answer', sdp: derived });
+      this.videoNegotiated = sdpHasVideoSection(localOfferSdp);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   sendDtmf(tone) {
     if (!isValidDtmfTone(tone)) return false;
     const dtmf = this.audioSender?.dtmf;
@@ -306,5 +341,7 @@ export class MessengerCallPeer {
     this.videoEnabled = false;
     this.usingSilentAudio = true;
     this.hasVideoLine = false;
+    this.lastRemoteOfferSdp = '';
+    this.videoNegotiated = false;
   }
 }

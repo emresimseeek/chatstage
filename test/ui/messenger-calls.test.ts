@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { uiSecurityHeaders } from '../../src/core/access.ts';
 import { en } from '../../ui/i18n/en.js';
 import { tr } from '../../ui/i18n/tr.js';
 import { messagePreview } from '../../ui/lib/format.js';
 import {
   callLineLabelKey,
   canClaimSdpRequest,
+  deriveRemoteAnswerFromOffer,
   isAudioCallButtonExpired,
   isCallPromptExpired,
   isValidDtmfTone,
@@ -85,5 +87,64 @@ describe('messenger call ui helpers', () => {
     assert.equal(messagePreview({ type: 'call', call: { video: false, missed: false, duration: 65 } }, tEn), 'Voice call (01:05)');
     assert.equal(messagePreview({ type: 'template', template: { template_type: 'calling_optin' } }, tTr), 'Arama izni isteği');
     assert.equal(messagePreview({ type: 'template', template: { template_type: 'call_prompt' } }, tEn), 'Call prompt');
+  });
+
+  it('allows microphone and camera for self in Permissions-Policy header', () => {
+    const policy = uiSecurityHeaders()['Permissions-Policy'] ?? '';
+    assert.match(policy, /\bmicrophone=\(self\)/);
+    assert.match(policy, /\bcamera=\(self\)/);
+  });
+
+  it('derives a bundled SDP answer from a renegotiation offer reusing remote transport', () => {
+    const remoteOffer = [
+      'v=0',
+      'o=- 12345 2 IN IP4 127.0.0.1',
+      's=-',
+      't=0 0',
+      'a=group:BUNDLE 0',
+      'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+      'c=IN IP4 127.0.0.1',
+      'a=ice-ufrag:remu',
+      'a=ice-pwd:remotepassword1234567890',
+      'a=fingerprint:sha-256 AA:BB:CC',
+      'a=candidate:1 1 udp 2122260224 127.0.0.1 50000 typ host',
+      'a=setup:actpass',
+      'a=mid:0',
+      'a=sendrecv',
+      'a=rtcp-mux',
+      'a=rtpmap:111 opus/48000/2',
+      '',
+    ].join('\r\n');
+    const localOffer = [
+      'v=0',
+      'o=- 99999 3 IN IP4 127.0.0.1',
+      's=-',
+      't=0 0',
+      'a=group:BUNDLE 0 1',
+      'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+      'a=mid:0',
+      'a=setup:actpass',
+      'a=sendrecv',
+      'a=rtcp-mux',
+      'a=rtpmap:111 opus/48000/2',
+      'm=video 9 UDP/TLS/RTP/SAVPF 96',
+      'a=mid:1',
+      'a=setup:actpass',
+      'a=sendonly',
+      'a=rtcp-mux',
+      'a=rtpmap:96 VP8/90000',
+      '',
+    ].join('\r\n');
+    const answer = deriveRemoteAnswerFromOffer(localOffer, remoteOffer);
+    assert.match(answer, /o=- 12345 3 IN IP4 127\.0\.0\.1/);
+    assert.match(answer, /a=group:BUNDLE 0 1/);
+    assert.match(answer, /a=ice-ufrag:remu/);
+    assert.match(answer, /a=ice-pwd:remotepassword1234567890/);
+    assert.match(answer, /a=fingerprint:sha-256 AA:BB:CC/);
+    assert.match(answer, /a=candidate:1 1 udp 2122260224 127\.0\.0\.1 50000 typ host/);
+    assert.match(answer, /m=video 9 UDP\/TLS\/RTP\/SAVPF 96/);
+    assert.match(answer, /a=mid:1\r\na=recvonly/);
+    assert.match(answer, /a=setup:passive/);
+    assert.match(answer, /a=rtpmap:96 VP8\/90000/);
   });
 });

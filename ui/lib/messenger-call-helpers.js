@@ -108,3 +108,99 @@ export function canClaimSdpRequest(claims, requestId, tabId, nowMs, ttlMs = 30_0
   const existing = active[requestId];
   return !existing || existing.tab === tabId;
 }
+
+function splitSdpSections(sdp) {
+  const lines = String(sdp || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(Boolean);
+  const session = [];
+  const media = [];
+  let current = null;
+  for (const line of lines) {
+    if (line.startsWith('m=')) {
+      current = [line];
+      media.push(current);
+    } else if (current) {
+      current.push(line);
+    } else {
+      session.push(line);
+    }
+  }
+  return { session, media };
+}
+
+function invertDirection(dir) {
+  if (dir === 'sendonly') return 'recvonly';
+  if (dir === 'recvonly') return 'sendonly';
+  if (dir === 'inactive') return 'inactive';
+  return 'sendrecv';
+}
+
+// Derives a valid RFC 3264 SDP answer for a browser-generated renegotiation offer
+// by reusing the remote peer's existing ICE/DTLS transport and candidates.
+export function deriveRemoteAnswerFromOffer(localOfferSdp, lastRemoteSdp) {
+  if (!localOfferSdp || !lastRemoteSdp) return '';
+  const offer = splitSdpSections(localOfferSdp);
+  const remote = splitSdpSections(lastRemoteSdp);
+  if (offer.media.length === 0 || remote.media.length === 0) return '';
+
+  const remoteAll = [...remote.session, ...remote.media[0]];
+  const pickFirst = (arr, prefix) => arr.find((l) => l.startsWith(prefix)) || '';
+  const iceUfrag = pickFirst(remoteAll, 'a=ice-ufrag:');
+  const icePwd = pickFirst(remoteAll, 'a=ice-pwd:');
+  const iceOptions = pickFirst(remoteAll, 'a=ice-options:');
+  const fingerprints = remoteAll.filter((l) => l.startsWith('a=fingerprint:'));
+  const candidates = remote.media[0].filter((l) => l.startsWith('a=candidate:'));
+  const remoteOrigin = pickFirst(remote.session, 'o=');
+  const originParts = remoteOrigin.split(/\s+/);
+  const sessId = originParts[1] || '1';
+  const prevVer = Number.parseInt(originParts[2] || '1', 10);
+  const nextVer = Number.isFinite(prevVer) ? prevVer + 1 : 2;
+  const remoteConn = pickFirst(remote.media[0], 'c=') || pickFirst(remote.session, 'c=') || 'c=IN IP4 0.0.0.0';
+
+  if (!iceUfrag || !icePwd || fingerprints.length === 0) return '';
+
+  const mids = offer.media.map((sec, i) => {
+    const mLine = pickFirst(sec, 'a=mid:');
+    return mLine ? mLine.slice(6).trim() : String(i);
+  });
+
+  const out = [
+    'v=0',
+    `o=- ${sessId} ${nextVer} IN IP4 127.0.0.1`,
+    's=-',
+    't=0 0',
+    `a=group:BUNDLE ${mids.join(' ')}`,
+    'a=msid-semantic: WMS',
+  ];
+  if (offer.session.includes('a=extmap-allow-mixed')) out.push('a=extmap-allow-mixed');
+
+  offer.media.forEach((sec, idx) => {
+    const mLine = sec[0];
+    const offerSetup = (pickFirst(sec, 'a=setup:').slice(8) || 'actpass').trim();
+    const answerSetup = offerSetup === 'passive' ? 'active' : 'passive';
+    const mid = mids[idx];
+    const rawDir = sec.find((l) => /^a=(sendrecv|sendonly|recvonly|inactive)$/.test(l)) || 'a=sendrecv';
+    const answerDir = `a=${invertDirection(rawDir.slice(2))}`;
+
+    out.push(mLine, remoteConn, iceUfrag, icePwd);
+    if (iceOptions) out.push(iceOptions);
+    for (const fp of fingerprints) out.push(fp);
+    if (idx === 0) {
+      for (const c of candidates) out.push(c);
+    }
+    out.push(`a=setup:${answerSetup}`, `a=mid:${mid}`, answerDir);
+    if (sec.includes('a=rtcp-mux')) out.push('a=rtcp-mux');
+    if (sec.includes('a=rtcp-rsize')) out.push('a=rtcp-rsize');
+    for (const l of sec) {
+      if (
+        l.startsWith('a=extmap:')
+        || l.startsWith('a=rtpmap:')
+        || l.startsWith('a=rtcp-fb:')
+        || l.startsWith('a=fmtp:')
+      ) {
+        out.push(l);
+      }
+    }
+  });
+
+  return `${out.join('\r\n')}\r\n`;
+}

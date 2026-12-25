@@ -59,3 +59,8 @@ export function canClaimSdpRequest(
   nowMs: number,
   ttlMs?: number,
 ): boolean;
+
+export function deriveRemoteAnswerFromOffer(
+  localOfferSdp: string,
+  lastRemoteSdp: string,
+): string;

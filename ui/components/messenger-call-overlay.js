@@ -178,6 +178,8 @@ export function createMessengerCallOverlay({ onCallEnded } = {}) {
         localVideoEl,
         !peer?.videoEnabled ? el('div', { class: 'mcall-local-off' }, t('mcall.cameraOffPreview')) : null,
       ));
+      if (remoteVideoEl.srcObject) remoteVideoEl.play?.().catch(() => {});
+      if (localVideoEl.srcObject) localVideoEl.play?.().catch(() => {});
     }
 
     const isRinging = !errorMsg && (call.state === 'ringing' || call.state === 'connecting');
@@ -231,7 +233,7 @@ export function createMessengerCallOverlay({ onCallEnded } = {}) {
         reserveVideo: Boolean(nextCall.video || pending.kind === 'connect'),
       });
       let renegSdp;
-      if (pending.kind === 'connect' || pending.kind === 'accept' || pending.kind === 'media_update') {
+      if (pending.kind === 'connect' || pending.kind === 'accept') {
         renegSdp = await p.buildRenegotiationOffer({ offerToReceiveVideo: Boolean(nextCall.video || p.videoEnabled) });
       }
       await api.answerMessengerCallSdp(nextCall.id, pending.request_id, sdp, renegSdp || undefined);
@@ -294,6 +296,9 @@ export function createMessengerCallOverlay({ onCallEnded } = {}) {
       }
       const reneg = await p.buildRenegotiationOffer({ offerToReceiveVideo: Boolean(call.video || p.videoEnabled) });
       call = await api.acceptMessengerCall(call.id, reneg || undefined, Boolean(call.video || p.videoEnabled));
+      if (reneg && p.videoEnabled && !p.videoNegotiated) {
+        await p.applyLocalOfferWithDerivedAnswer(reneg);
+      }
       stopRingTimer();
       render();
     } catch (err) {
@@ -327,6 +332,9 @@ export function createMessengerCallOverlay({ onCallEnded } = {}) {
       const reneg = await peer.buildRenegotiationOffer({ offerToReceiveVideo: Boolean(peer.hasVideoLine || peer.videoEnabled) });
       if (reneg) {
         call = await api.updateMessengerCallMedia(call.id, reneg, Boolean(peer.videoEnabled), Boolean(peer.muted));
+        if (peer.videoEnabled && !peer.videoNegotiated) {
+          await peer.applyLocalOfferWithDerivedAnswer(reneg);
+        }
       }
     } catch { /* keep local UI responsive */ }
   }
@@ -342,7 +350,7 @@ export function createMessengerCallOverlay({ onCallEnded } = {}) {
     const p = ensurePeer();
     const ok = await p.setCameraEnabled(!p.videoEnabled);
     if (!ok) noticeMsg = t('mcall.noCamera');
-    else noticeMsg = '';
+    else { noticeMsg = ''; showDialpad = false; }
     if (call) call = { ...call, video: Boolean(p.videoEnabled) };
     render();
     void sendMediaUpdate();
