@@ -337,6 +337,7 @@ function objToMessage(obj: GraphObject): MessengerMessageRecord {
   if (Array.isArray(f.attachments)) msg.attachments = f.attachments as MessengerMessageRecord['attachments'];
   if (f.media && typeof f.media === 'object') msg.media = f.media as MessengerMessageRecord['media'];
   if (f.location && typeof f.location === 'object') msg.location = f.location as MessengerMessageRecord['location'];
+  if (f.call && typeof f.call === 'object' && !Array.isArray(f.call)) msg.call = f.call as Record<string, unknown>;
   if (f.interactive && typeof f.interactive === 'object') msg.interactive = f.interactive as Record<string, unknown>;
   if (f.template && typeof f.template === 'object') msg.template = f.template as Record<string, unknown>;
   if (Array.isArray(f.quick_replies)) msg.quick_replies = f.quick_replies as Array<Record<string, unknown>>;
@@ -384,6 +385,7 @@ export function toContractMessage(msg: MessengerMessageRecord, ctx?: SimContext)
     });
   }
   if (msg.location !== undefined) out.location = msg.location;
+  if (msg.call !== undefined) out.call = msg.call;
   if (msg.interactive !== undefined) out.interactive = msg.interactive;
   if (msg.template !== undefined) out.template = msg.template;
   if (msg.quick_replies && msg.quick_replies.length > 0) out.quick_replies = msg.quick_replies;

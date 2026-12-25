@@ -138,6 +138,7 @@ export interface MessengerMessageRecord {
   attachments?: StoredAttachment[];
   media?: StoredMediaInfo;
   location?: { latitude: number; longitude: number; name?: string; address?: string };
+  call?: Record<string, unknown>;
   interactive?: Record<string, unknown>;
   template?: Record<string, unknown>;
   quick_replies?: Array<Record<string, unknown>>;

@@ -26,92 +26,23 @@ export function recordDeliveryStatus(call: StoredMessengerCall, deliveries: Webh
   }
 }
 
-function findOrCreateThreadId(ctx: SimContext, pageId: string, contactId: string): string {
-  const existing = ctx.store
-    .listObjects('UnifiedThread', 500)
-    .find((t) => t.fields.page_id === pageId && t.fields.contact_id === contactId && t.fields.platform === 'messenger');
-  if (existing) return existing.id;
-  const id = `t_${ctx.ids.nextId()}`;
-  const now = ctx.clock.nowMs();
-  ctx.store.putObject({
-    id,
-    type: 'UnifiedThread',
-    fields: {
-      id,
-      page_id: pageId,
-      contact_id: contactId,
-      platform: 'messenger',
-      updated_at: now,
-      last_customer_message_at: 0,
-      window_open_until: 0,
-      unread: 0,
-      delivery_watermark: 0,
-      read_watermark: 0,
-      owner_app_id: ctx.store.listApps()[0]?.id ?? '100000000020',
-      labels: [],
-    },
-    created: now,
-    updated: now,
-    deleted: false,
-  });
-  return id;
-}
-
 function appendCallMessageLine(ctx: SimContext, call: StoredMessengerCall): void {
   const missed = call.answered_at === null;
-  const threadId = findOrCreateThreadId(ctx, call.business, call.contact);
-  const msgId = `m_call_${ctx.ids.nextId()}`;
   const at = call.ended_at ?? ctx.clock.nowMs();
-  const callMeta = {
-    id: call.id,
-    direction: call.direction,
-    video: call.video,
-    duration: call.duration_s,
-    missed,
-    end_reason: call.end_reason,
-  };
-  ctx.store.putObject({
-    id: msgId,
-    type: 'UnifiedMessage',
-    fields: {
-      id: msgId,
-      thread_id: threadId,
-      page_id: call.business,
-      contact_id: call.contact,
-      platform: 'messenger',
-      direction: call.direction,
-      type: 'call',
-      at,
-      call: callMeta,
-      reactions: [],
-      edited: false,
-      edit_count: 0,
-      unsent: false,
-    },
-    created: at,
-    updated: at,
-    deleted: false,
-  });
-  const thread = ctx.store.getObject(threadId);
-  if (thread) {
-    ctx.store.putObject({
-      ...thread,
-      fields: { ...thread.fields, updated_at: Math.max(Number(thread.fields.updated_at ?? 0), at) },
-      updated: at,
-    });
-  }
-  ctx.events.emit('chat.message', {
-    id: msgId,
-    channel: 'messenger',
+  ctx.events.emit('messenger.call_line', {
+    id: `m_call_${ctx.ids.nextId()}`,
     business: call.business,
     contact: call.contact,
     direction: call.direction,
-    type: 'call',
     at,
-    call: callMeta,
-    reactions: [],
-    edited: false,
-    unsent: false,
+    call: {
+      id: call.id,
+      direction: call.direction,
+      video: call.video,
+      duration: call.duration_s,
+      missed,
+      end_reason: call.end_reason,
+    },
   });
 }
 

@@ -9,6 +9,8 @@
 }
 .bm-sidebar::-webkit-scrollbar { width: 0; height: 0; }
 .bm-sidebar.scrolling { scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.35) transparent; }
+.bm-sidebar.scrolling::-webkit-scrollbar { width: 4px; }
+.bm-sidebar.scrolling::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.35); border-radius: 999px; }
 .bm-nav-group { padding: 14px 10px 4px; font-size: 11px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.01em; }
 .bm-nav-group:first-child { padding-top: 4px; }
 .bm-nav-item {
@@ -22,6 +24,8 @@
 .bm-main { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; background: var(--bg-surface); scrollbar-width: none; }
 .bm-main::-webkit-scrollbar { width: 0; height: 0; }
 .bm-main.scrolling { scrollbar-width: thin; scrollbar-color: rgba(128, 128, 128, 0.35) transparent; }
+.bm-main.scrolling::-webkit-scrollbar { width: 4px; }
+.bm-main.scrolling::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.35); border-radius: 999px; }
 
 .bm-page { width: 100%; max-width: 1140px; padding: var(--sp-4) var(--sp-6) 44px; display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .bm-page-head {

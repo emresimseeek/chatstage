@@ -29,7 +29,15 @@ import {
 } from './routing-api.ts';
 import { handleSendMessage, handleUploadAttachment } from './send.ts';
 import { seedMessenger, upgradeMessengerSeedMedia } from './seed.ts';
-import { clampMessengerClockRewind } from './state.ts';
+import {
+  clampMessengerClockRewind,
+  getOrCreateContact,
+  getOrCreateThread,
+  saveMessage,
+  saveThread,
+  toContractMessage,
+} from './state.ts';
+import type { MessengerMessageRecord } from './types.ts';
 
 function isInstagramHost(host: string): boolean {
   const normalized = host.split(':')[0]?.toLowerCase() ?? '';
@@ -166,6 +174,39 @@ const messengerModule: SimModule = {
   control: messengerControlRoutes,
   init(ctx): void {
     upgradeMessengerSeedMedia(ctx);
+    ctx.events.subscribe((event) => {
+      if (event.type !== 'messenger.call_line') return;
+      const d = event.data;
+      const business = typeof d.business === 'string' ? d.business : '';
+      const contact = typeof d.contact === 'string' ? d.contact : '';
+      const call = d.call && typeof d.call === 'object' && !Array.isArray(d.call) ? (d.call as Record<string, unknown>) : null;
+      if (!business || !contact || !call) return;
+      const page = ctx.store.getObject(business);
+      if (!page || page.type !== 'Page') return;
+      getOrCreateContact(ctx, contact);
+      const thread = getOrCreateThread(ctx, business, contact, 'messenger');
+      const at = typeof d.at === 'number' ? d.at : ctx.clock.nowMs();
+      const id = typeof d.id === 'string' && d.id ? d.id : `m_call_${ctx.ids.nextId()}`;
+      const msg: MessengerMessageRecord = {
+        id,
+        thread_id: thread.id,
+        page_id: business,
+        contact_id: contact,
+        platform: 'messenger',
+        direction: d.direction === 'in' ? 'in' : 'out',
+        type: 'call',
+        at,
+        call,
+        reactions: [],
+        edited: false,
+        edit_count: 0,
+        unsent: false,
+      };
+      saveMessage(ctx, msg);
+      thread.updated_at = Math.max(thread.updated_at, at);
+      saveThread(ctx, thread);
+      ctx.events.emit('chat.message', toContractMessage(msg, ctx));
+    });
     ctx.clock.onRewind?.((nowMs) => clampMessengerClockRewind(ctx, nowMs));
   },
   seed: seedMessenger,

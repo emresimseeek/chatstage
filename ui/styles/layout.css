@@ -46,13 +46,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   background: rgba(128, 128, 128, 0.35);
   border-radius: 999px;
 }
-.table-scroll, .detail-pane, .faults-scroll, .code-block {
+.table-scroll, .detail-pane, .faults-scroll, .code-block, .limits-table-wrap, .bm-table-wrap, .nfm-body-pad, .modal-body, .list-pane, .wh-skipped-list, .wa-picker-list, .tpl-carousel-row {
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 128, 128, 0.28) transparent;
 }
-.code-block::-webkit-scrollbar { width: 5px; height: 5px; }
-.code-block::-webkit-scrollbar-track { background: transparent; }
-.code-block::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.28); border-radius: 999px; }
+.table-scroll::-webkit-scrollbar, .detail-pane::-webkit-scrollbar, .faults-scroll::-webkit-scrollbar, .code-block::-webkit-scrollbar, .limits-table-wrap::-webkit-scrollbar, .bm-table-wrap::-webkit-scrollbar, .nfm-body-pad::-webkit-scrollbar, .modal-body::-webkit-scrollbar, .list-pane::-webkit-scrollbar, .wh-skipped-list::-webkit-scrollbar, .wa-picker-list::-webkit-scrollbar, .tpl-carousel-row::-webkit-scrollbar { width: 5px; height: 5px; }
+.table-scroll::-webkit-scrollbar-track, .detail-pane::-webkit-scrollbar-track, .faults-scroll::-webkit-scrollbar-track, .code-block::-webkit-scrollbar-track, .limits-table-wrap::-webkit-scrollbar-track, .bm-table-wrap::-webkit-scrollbar-track, .nfm-body-pad::-webkit-scrollbar-track, .modal-body::-webkit-scrollbar-track, .list-pane::-webkit-scrollbar-track, .wh-skipped-list::-webkit-scrollbar-track, .wa-picker-list::-webkit-scrollbar-track, .tpl-carousel-row::-webkit-scrollbar-track { background: transparent; }
+.table-scroll::-webkit-scrollbar-thumb, .detail-pane::-webkit-scrollbar-thumb, .faults-scroll::-webkit-scrollbar-thumb, .code-block::-webkit-scrollbar-thumb, .limits-table-wrap::-webkit-scrollbar-thumb, .bm-table-wrap::-webkit-scrollbar-thumb, .nfm-body-pad::-webkit-scrollbar-thumb, .modal-body::-webkit-scrollbar-thumb, .list-pane::-webkit-scrollbar-thumb, .wh-skipped-list::-webkit-scrollbar-thumb, .wa-picker-list::-webkit-scrollbar-thumb, .tpl-carousel-row::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.28); border-radius: 999px; }
+.table-scroll::-webkit-scrollbar-corner, .detail-pane::-webkit-scrollbar-corner, .faults-scroll::-webkit-scrollbar-corner, .code-block::-webkit-scrollbar-corner, .limits-table-wrap::-webkit-scrollbar-corner, .bm-table-wrap::-webkit-scrollbar-corner, .nfm-body-pad::-webkit-scrollbar-corner, .modal-body::-webkit-scrollbar-corner, .list-pane::-webkit-scrollbar-corner, .wh-skipped-list::-webkit-scrollbar-corner, .wa-picker-list::-webkit-scrollbar-corner, .tpl-carousel-row::-webkit-scrollbar-corner { background: transparent; }
 
 .app-shell {
   display: grid;
