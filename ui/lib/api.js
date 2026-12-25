@@ -109,6 +109,10 @@ export const api = {
   replayWebhook: (id) => request('POST', '/_sim/webhooks/replay', { id }),
   getFaults: () => request('GET', '/_sim/faults'),
   saveFaults: (state) => request('POST', '/_sim/faults', state),
+  getLimits: () => request('GET', '/_sim/limits'),
+  saveLimits: (patch) => request('POST', '/_sim/limits', patch),
+  exhaustLimit: (ruleKey, bucketKey) => request('POST', '/_sim/limits/exhaust', bucketKey ? { ruleKey, bucketKey } : { ruleKey }),
+  resetLimits: (opts = {}) => request('POST', '/_sim/limits/reset', opts),
 
   // World & Ads / Leads / Conversions / Business controls
   world: () => request('GET', '/_sim/world'),

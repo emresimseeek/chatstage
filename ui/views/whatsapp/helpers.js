@@ -30,7 +30,7 @@ export const TIMEZONE_IDS = ['0', '1', '14', '24', '25', '47', '54', '63', '70',
 export const HEALTH_STATES = ['ok', 'unverified', 'locked', 'unregistered', 'payment_missing'];
 export const PHONE_STATUSES = ['CONNECTED', 'DISCONNECTED', 'RESTRICTED', 'BANNED', 'FLAGGED'];
 export const QUALITY_LEVELS = ['GREEN', 'YELLOW', 'RED', 'UNKNOWN'];
-export const LIMIT_TIERS = ['TIER_250', 'TIER_1K', 'TIER_10K', 'TIER_100K', 'TIER_UNLIMITED'];
+export const LIMIT_TIERS = ['TIER_250', 'TIER_2K', 'TIER_10K', 'TIER_100K', 'TIER_UNLIMITED'];
 
 const enc = encodeURIComponent;
 

@@ -65,3 +65,14 @@ The screen reads and writes ads through the Graph API itself with the seeded use
 ## Leads and conversions
 
 `POST /_sim/leads/{form}/submit` `{ answers }` (the lead webhook follows), `GET /_sim/conversions/events` (what the product sent, with each event's verdict).
+
+## Rate limits and webhook retries: `/_sim/limits`
+
+| Call | Does |
+|---|---|
+| `GET /_sim/limits` | `{ enabled, nowMs, rules: [...], counters: [...] }` — master switch, every limit rule (`key`, `group`, `label`, `labelTr`, `kind`, `enabled`, `published`, `limit`, `windowMs`, `code`, `subcode`, `httpStatus`, `docRef`), and active counters (`key`, `ruleKey`, `used`, `limit`, `pct`, `retryAfterMs`, `blocked`). |
+| `POST /_sim/limits` | `{ enabled?, rules?: { [key]: { enabled?, limit?, windowMs? } } }` — toggles enforcement globally or per rule, and adjusts limits/windows. Returns the updated snapshot. |
+| `POST /_sim/limits/exhaust` | `{ ruleKey, bucketKey? }` — fills a counter to its limit immediately (or turns on a switch-only rule such as `wa_marketing_per_user` / `wa_spam`) so the next matching request returns the documented error. |
+| `POST /_sim/limits/reset` | `{ bucketKey?, ruleKey?, all? }` — clears one bucket, all buckets of one rule (and turns off switch-only rules), or resets everything back to defaults (`all: true`). |
+
+Advancing the simulator clock (`POST /_sim/clock` `{ advanceMs | setNowMs }`) also dispatches any webhook retries whose `nextRetryAt <= nowMs`, returning `{ nowMs, iso, webhooksRetried }`.

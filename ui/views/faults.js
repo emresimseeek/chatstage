@@ -3,11 +3,13 @@ import { api } from '../lib/api.js';
 import { clear, el } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { showToast } from '../components/modals.js';
+import { createLimitsSection } from './limits-section.js';
 
 export function createFaultsView() {
   const root = el('div', { class: 'full-view' });
   const header = el('div', { class: 'pane-header' });
   const scroll = el('div', { class: 'faults-scroll' });
+  const limitsSection = createLimitsSection();
   root.append(header, scroll);
 
   let state = { rules: [], restrictedAccountIds: [] };
@@ -131,7 +133,7 @@ export function createFaultsView() {
       ),
     );
 
-    scroll.append(rulesCol, restrictedCol);
+    scroll.append(rulesCol, restrictedCol, limitsSection.el);
   }
 
   async function load() {
@@ -139,6 +141,7 @@ export function createFaultsView() {
       const next = await api.getFaults();
       state = { rules: Array.isArray(next?.rules) ? next.rules : [], restrictedAccountIds: Array.isArray(next?.restrictedAccountIds) ? next.restrictedAccountIds : [] };
       render();
+      await limitsSection.load();
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err), 'error');
     }
@@ -150,6 +153,6 @@ export function createFaultsView() {
     el: root,
     mount() { void load(); },
     handleEvent(ev) { if (ev.type === '_reconnected') void load(); },
-    refreshLabels: render,
+    refreshLabels() { render(); limitsSection.refreshLabels(); },
   };
 }

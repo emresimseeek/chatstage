@@ -82,3 +82,31 @@
 .wh-skipped-row { display: flex; align-items: center; gap: 10px; font-size: var(--t-12); min-width: 0; flex-wrap: wrap; }
 .wh-skipped-target { white-space: nowrap; color: var(--text-primary); }
 .wh-skipped-msg { flex: 1; min-width: 180px; color: var(--text-primary); }
+
+/* Limits panel embedded in Faults view */
+.limits-section {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-4);
+  display: flex; flex-direction: column; gap: var(--sp-4);
+}
+.limits-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-3); flex-wrap: wrap;
+}
+.limits-title { margin: 0; font-size: var(--t-15, 15px); font-weight: 600; color: var(--text-primary); }
+.limits-toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.limits-subblock { display: flex; flex-direction: column; gap: 8px; }
+.limits-group-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.limits-table-wrap { border: 1px solid var(--border); border-radius: var(--r-sm); overflow-x: auto; background: var(--bg-surface); }
+.limits-table td, .limits-table th { vertical-align: middle; }
+.limits-cell-title { font-weight: 500; color: var(--text-primary); }
+.limits-sub-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; font-size: 11px; }
+.limits-usage-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.limits-bar { height: 4px; width: 100%; min-width: 120px; border-radius: var(--r-full); background: var(--bg-subtle); overflow: hidden; }
+.limits-bar-fill { height: 100%; background: var(--accent); border-radius: var(--r-full); }
+.limits-bar-fill.warn { background: var(--warn); }
+.limits-bar-fill.danger { background: var(--danger); }
+.limits-actions-col { text-align: right !important; white-space: nowrap; }
+.limits-actions-cell { display: flex; justify-content: flex-end; align-items: center; gap: 6px; white-space: nowrap; }
+.limits-empty { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-subtle); }

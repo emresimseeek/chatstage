@@ -175,11 +175,16 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
       ),
     ));
 
+    const ml = liveState?.messaging_limit || null;
+    const mlText = ml
+      ? (ml.unlimited ? `${ml.used} / ∞ (${waLabel(ml.tier)})` : `${ml.used} / ${ml.limit}`)
+      : waLabel(f.whatsapp_business_manager_messaging_limit || f.messaging_limit_tier || 'TIER_250');
+    const mlTone = ml && !ml.unlimited && ml.pct >= 100 ? 'danger' : ml && !ml.unlimited && ml.pct >= 80 ? 'warn' : '';
     return el('div', { class: 'wa-stack-lg' },
       el('div', { class: 'wa-kv-grid' },
         kvRow(t('biz.phone.verify'), statusTag(f.code_verification_status || 'VERIFIED')),
         kvRow(t('biz.phone.nameStatus'), statusTag(f.name_status || 'APPROVED')),
-        kvRow(t('biz.phone.limit'), el('span', {}, waLabel(f.messaging_limit_tier || 'TIER_1K'))),
+        kvRow(t('biz.phone.limit'), el('span', { class: mlTone ? `pill ${mlTone} mono tabular` : 'mono tabular' }, mlText)),
         kvRow(t('biz.phone.quality'), statusTag(f.quality_rating || 'GREEN')),
       ),
       buildVerificationSection(f, phone, run),
@@ -197,7 +202,7 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
         el('div', { class: 'wa-grid-2' },
           el('label', { class: 'field-label' }, t('biz.phone.status'), instantSelect('status', PHONE_STATUSES, f.status || 'CONNECTED', waLabel)),
           el('label', { class: 'field-label' }, t('biz.phone.quality'), instantSelect('quality_rating', QUALITY_LEVELS, f.quality_rating || 'GREEN', waQualityLabel)),
-          el('label', { class: 'field-label' }, t('biz.phone.limit'), instantSelect('messaging_limit_tier', LIMIT_TIERS, f.messaging_limit_tier || 'TIER_1K', waLabel)),
+          el('label', { class: 'field-label' }, t('biz.phone.limit'), instantSelect('whatsapp_business_manager_messaging_limit', LIMIT_TIERS, f.whatsapp_business_manager_messaging_limit || f.messaging_limit_tier || 'TIER_250', waLabel)),
           el('label', { class: 'field-label' }, t('biz.phone.health'), instantSelect('health_state', HEALTH_STATES, f.health_state || 'ok', healthLabel)),
         ),
         el('label', { class: 'check-row' },

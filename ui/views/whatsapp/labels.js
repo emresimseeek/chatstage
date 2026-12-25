@@ -45,7 +45,7 @@ const LABELS = {
     ABUSIVE_CONTENT: 'Abusive content', PROMOTIONAL: 'Promotional content', SCAM: 'Scam or fraud',
     TAG_CONTENT_MISMATCH: 'Category mismatch',
     // Limit tiers
-    TIER_250: '250 / 24h', TIER_1K: '1,000 / 24h', TIER_10K: '10,000 / 24h',
+    TIER_250: '250 / 24h', TIER_1K: '1,000 / 24h', TIER_2K: '2,000 / 24h', TIER_10K: '10,000 / 24h',
     TIER_100K: '100,000 / 24h', TIER_UNLIMITED: 'Unlimited',
     // Verticals
     OTHER: 'Other', AUTO: 'Automotive', BEAUTY: 'Beauty & spa', APPAREL: 'Apparel',
@@ -87,7 +87,7 @@ const LABELS = {
     NONE: 'Yok', INVALID_FORMAT: 'Geçersiz format', INCORRECT_CATEGORY: 'Yanlış kategori',
     ABUSIVE_CONTENT: 'Uygunsuz içerik', PROMOTIONAL: 'Tanıtım içeriği', SCAM: 'Dolandırıcılık',
     TAG_CONTENT_MISMATCH: 'Kategori uyuşmazlığı',
-    TIER_250: '250 / 24s', TIER_1K: '1.000 / 24s', TIER_10K: '10.000 / 24s',
+    TIER_250: '250 / 24s', TIER_1K: '1.000 / 24s', TIER_2K: '2.000 / 24s', TIER_10K: '10.000 / 24s',
     TIER_100K: '100.000 / 24s', TIER_UNLIMITED: 'Sınırsız',
     OTHER: 'Diğer', AUTO: 'Otomotiv', BEAUTY: 'Güzellik ve spa', APPAREL: 'Giyim',
     EDU: 'Eğitim', ENTERTAIN: 'Eğlence', EVENT_PLAN: 'Etkinlik planlama', FINANCE: 'Finans',
