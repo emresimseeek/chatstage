@@ -62,6 +62,11 @@ export const api = {
   listContacts: (ch, cursor, limit = 100) => request('GET', `/_sim/${enc(ch)}/contacts${qs({ cursor, limit })}`),
   createContact: (ch, data) => request('POST', `/_sim/${enc(ch)}/contacts`, data),
   listChats: (ch, business, limit = 100) => request('GET', `/_sim/${enc(ch)}/chats/${enc(business)}${qs({ limit })}`),
+  listUnifiedChats: ({ channel, q, cursor, limit = 30 } = {}) =>
+    request('GET', `/_sim/chats${qs({ channel, q, cursor, limit })}`),
+  listActivity: ({ channel, business, contact, cursor, limit = 40 } = {}) =>
+    request('GET', `/_sim/activity${qs({ channel, business, contact, cursor, limit })}`),
+  getConnect: (account) => request('GET', `/_sim/connect${qs({ account })}`),
   listMessages: (ch, business, contact, cursor, limit = 30) =>
     request('GET', `/_sim/${enc(ch)}/chats/${enc(business)}/${enc(contact)}/messages${qs({ cursor, limit })}`),
   sendMessage: (ch, business, contact, payload) =>
@@ -151,6 +156,12 @@ export const api = {
   exchangeFlow: (idOrName, payload) => request('POST', `/_sim/whatsapp/flows/${enc(idOrName)}/exchange`, payload),
   recordClick: (business, contact, id, url) =>
     request('POST', `/_sim/whatsapp/chats/${enc(business)}/${enc(contact)}/messages/${enc(id)}/click`, url ? { url } : {}),
+
+  // Connect API
+  getConnect: (account) => request('GET', `/_sim/connect${qs({ account })}`),
+  connectChannel: (ch, payload) => request('POST', `/_sim/connect/${enc(ch)}`, payload),
+  checkConnect: (ch, callbackUrl) => request('POST', `/_sim/connect/${enc(ch)}/check`, { callback_url: callbackUrl }),
+  disconnectChannel: (ch, account) => request('DELETE', `/_sim/connect/${enc(ch)}${qs({ account })}`),
 
   // Webhooks & Faults
   listWebhooks: (limit = 200) => request('GET', `/_sim/webhooks${qs({ limit })}`),

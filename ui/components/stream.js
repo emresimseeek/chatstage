@@ -222,7 +222,7 @@ export function renderStatusBarContent(statusBar, timeText) {
 }
 
 export function renderPhoneHeaderContent({
-  phoneHeader, biz, channel, sub, canCall, onCall, messengerCallHeader, onMessengerCall,
+  phoneHeader, biz, channel, sub, canCall, onCall, messengerCallHeader, onMessengerCall, onBack, onOpenActivity,
 }) {
   clear(phoneHeader);
   const title = biz?.name || t(`ch.${channel}`);
@@ -252,8 +252,16 @@ export function renderPhoneHeaderContent({
       type: 'button', class: 'icon-btn', title: t('call.start'), 'aria-label': t('call.start'), onClick: onCall,
     }, icon.call(18)));
   }
+  if (onOpenActivity) {
+    actions.appendChild(el('button', {
+      type: 'button', class: 'icon-btn phone-mobile-only', title: t('act.title'), 'aria-label': t('act.title'), onClick: onOpenActivity,
+    }, icon.panel(18)));
+  }
   phoneHeader.append(
     el('div', { class: 'phone-header-id' },
+      onBack ? el('button', {
+        type: 'button', class: 'icon-btn phone-mobile-only phone-back-btn', title: t('nav.customers'), 'aria-label': t('nav.customers'), onClick: onBack,
+      }, icon.arrowLeft(17)) : null,
       renderAvatar(biz || { id: channel, name: title }, 'avatar-sm', false),
       el('div', { class: 'phone-header-text' },
         el('div', { class: 'phone-header-name' }, title),

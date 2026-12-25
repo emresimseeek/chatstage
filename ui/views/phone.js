@@ -1,114 +1,163 @@
-// Phone view orchestrator: chat list, hero phone body, stream, call overlay, inspector.
+// Phone view orchestrator: unified customers panel, hero phone on the ground, "In your application" panel.
 import { api } from '../lib/api.js';
 import { clear, el } from '../lib/dom.js';
 import { formatTime, windowStatus } from '../lib/format.js';
 import { classifyMime, fileToBase64 } from '../lib/media.js';
-import { applyStatusEvent, mergeChatsAndContacts, sortMessagesAsc, upsertMessage } from '../lib/store.js';
+import { applyStatusEvent, mergeUnifiedChats, sortMessagesAsc, sortUnifiedChats, unifiedChatKey, upsertMessage } from '../lib/store.js';
 import { messengerHeaderCallState } from '../lib/messenger-call-helpers.js';
 import { getLang, t } from '../i18n/index.js';
+import { createActivityPanel, findActivityIdForMessage, findMessageIdFromActivity } from '../components/activity.js';
 import { createCallOverlay } from '../components/calloverlay.js';
-import { createMessengerCallOverlay } from '../components/messenger-call-overlay.js';
 import { createChatList } from '../components/chatlist.js';
 import { createComposer } from '../components/composer.js';
 import { icon } from '../components/icons.js';
-import { createInspector } from '../components/inspector.js';
-import { openLocationModal, openNewCustomerModal, showToast } from '../components/modals.js';
+import { iconButton } from '../components/kit.js';
+import { createMessengerCallOverlay } from '../components/messenger-call-overlay.js';
+import { openLocationModal, showToast } from '../components/modals.js';
 import { buildAddressSheet, buildFlowSheet, buildMoreButtonsSheet } from '../components/nfm-sheets.js';
+import { formatWindowOpenLabel, openDeliverySheet, openNewCustomerDialog } from '../components/phone-dialogs.js';
 import { bindScrollVisibility, buildListSheet, renderMessageStream, renderPhoneHeaderContent, renderStatusBarContent, snapStreamToBottom, wireDropZone } from '../components/stream.js';
 
+const ACTIVITY_OPEN_KEY = 'chatstage.activityOpen';
+const CHANNELS = ['whatsapp', 'messenger', 'instagram'];
+
+function loadActivityOpen() {
+  try {
+    const raw = localStorage.getItem(ACTIVITY_OPEN_KEY);
+    if (raw === '0') return false;
+    if (raw === '1') return true;
+  } catch { /* ignore */ }
+  return true;
+}
+
 export function createPhoneView({ onRouteChange, getSimNowMs }) {
-  const root = el('div', { class: 'phone-layout inspector-collapsed' });
+  const root = el('div', { class: 'phone-layout', dataset: { step: 'list' } });
   const stage = el('section', { class: 'phone-stage' });
   const stageTools = el('div', { class: 'stage-tools' });
   const device = el('div', { class: 'phone-device' });
   const frame = el('div', { class: 'phone-frame', dataset: { channel: 'whatsapp' } });
   const statusBar = el('div', { class: 'phone-statusbar' });
   const phoneHeader = el('div', { class: 'phone-header' });
-  const setupBanner = el('div', { class: 'setup-fault-banner', hidden: true, role: 'status' });
   const stream = el('div', { class: 'msg-stream', role: 'log', 'aria-live': 'polite' });
   const dropOverlay = el('div', { class: 'drop-overlay', hidden: true });
   const homeBar = el('div', { class: 'phone-homebar' }, el('div', { class: 'phone-homebar-pill' }));
 
   const state = {
-    channel: 'whatsapp', businesses: [], businessId: '', contacts: [], chats: [], rows: [],
-    contactId: '', messages: [], nextCursor: null, loadingOlder: false, selectedMsgId: '',
-    inspectorOpen: false, settings: null, webhooks: [], callPermission: { state: 'none', until: null },
-    messengerCallState: null, businessTyping: false, unreadCount: 0, newestId: '', setupIssue: null,
+    channel: 'whatsapp',
+    businessId: '',
+    contactId: '',
+    channelFilter: '',
+    businessFilter: '',
+    sortMode: 'last',
+    searchQuery: '',
+    unifiedRows: [],
+    unifiedNext: null,
+    loadingChats: false,
+    businessesByChannel: { whatsapp: [], messenger: [], instagram: [] },
+    windowOpenUntil: null,
+    messages: [],
+    nextCursor: null,
+    loadingOlder: false,
+    selectedMsgId: '',
+    activityOpen: loadActivityOpen(),
+    activityItems: [],
+    activityNext: null,
+    callbackConnected: false,
+    callbackUrl: '',
+    setupMessage: '',
+    settings: null,
+    callPermission: { state: 'none', until: null },
+    messengerCallState: null,
+    businessTyping: false,
+    unreadCount: 0,
+    newestId: '',
   };
 
   let activeSheet = null;
   let activeReactPop = null;
+  let deliverySheet = null;
+  let mountedOnce = false;
 
-  const getBiz = () => state.businesses.find((b) => b.id === state.businessId) || null;
-  const getRow = () => state.rows.find((r) => r.contact.id === state.contactId) || null;
+  const getBiz = () => {
+    const list = state.businessesByChannel[state.channel] || [];
+    return list.find((b) => b.id === state.businessId) || null;
+  };
   const closeOverlays = () => {
     if (activeSheet) { activeSheet.remove(); activeSheet = null; }
     if (activeReactPop) { activeReactPop.remove(); activeReactPop = null; }
     composer.closePopover();
   };
+  const setStep = (step) => { root.dataset.step = step; };
 
-  const openCreateCustomer = () => openNewCustomerModal(async (data) => {
-    const created = await api.createContact(state.channel, data);
-    await loadChats();
-    if (created?.id) {
-      state.contactId = created.id;
-      onRouteChange({ view: 'phone', channel: state.channel, business: state.businessId, contact: created.id });
-      await loadMessages(true);
-    }
+  function syncActivityClass() {
+    root.classList.toggle('activity-closed', !state.activityOpen);
+    renderStageTools();
+  }
+
+  function setActivityOpen(open, { mobileStep = false } = {}) {
+    state.activityOpen = Boolean(open);
+    try { localStorage.setItem(ACTIVITY_OPEN_KEY, state.activityOpen ? '1' : '0'); } catch { /* ignore */ }
+    syncActivityClass();
+    if (mobileStep && state.activityOpen) setStep('activity');
+    if (state.activityOpen) { renderActivity(); void loadActivity(true); void refreshConnectionStatus(); }
+  }
+
+  const openCreateCustomer = () => openNewCustomerDialog({
+    defaultChannel: state.channelFilter || state.channel || 'whatsapp',
+    onCreate: async (ch, data) => {
+      const created = await api.createContact(ch, data);
+      await loadBusinesses();
+      const bizId = (state.businessesByChannel[ch] || [])[0]?.id || '';
+      await loadUnifiedChats(true);
+      if (created?.id && bizId) {
+        selectConversation(ch, bizId, created.id);
+      }
+    },
   });
 
   const chatList = createChatList({
-    onChannelChange: (ch) => {
-      if (ch === state.channel) return;
-      Object.assign(state, { channel: ch, businessId: '', contactId: '', messages: [], selectedMsgId: '', businessTyping: false });
-      onRouteChange({ view: 'phone', channel: ch, business: '', contact: '' });
-      void loadChannel();
-    },
-    onBusinessChange: (id) => {
-      Object.assign(state, { businessId: id, contactId: '', messages: [] });
-      onRouteChange({ view: 'phone', channel: state.channel, business: id, contact: '' });
-      void loadChats();
-    },
-    onSelectContact: (cid) => {
-      Object.assign(state, { contactId: cid, selectedMsgId: '', businessTyping: false });
-      onRouteChange({ view: 'phone', channel: state.channel, business: state.businessId, contact: cid });
-      void loadMessages(true);
-    },
+    onChannelFilter: (ch) => { state.channelFilter = ch; void loadUnifiedChats(true); },
+    onBusinessFilter: (bizId) => { state.businessFilter = bizId; renderChatList(); },
+    onSortChange: (mode) => { state.sortMode = mode; renderChatList(); },
+    onSearchChange: (q) => { state.searchQuery = q; void loadUnifiedChats(true); },
+    onSelectChat: (row) => selectConversation(row.channel, row.business.id, row.contact.id),
     onNewCustomer: openCreateCustomer,
+    onLoadMore: () => { if (state.unifiedNext && !state.loadingChats) void loadUnifiedChats(false); },
+  });
+
+  const activityPanel = createActivityPanel({
+    onClose: () => { setActivityOpen(false); if (root.dataset.step === 'activity') setStep('chat'); },
+    onOpenSettings: () => void openSettingsSheet(),
+    onSelectActivity: (item) => {
+      const mid = findMessageIdFromActivity(item);
+      if (!mid) return;
+      state.selectedMsgId = mid;
+      renderStream(false);
+      const target = stream.querySelector(`[data-msg-id="${CSS.escape(mid)}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.add('highlight');
+        setTimeout(() => target.classList.remove('highlight'), 1100);
+      }
+    },
+    onReplay: async (deliveryId) => {
+      await api.replayWebhook(deliveryId);
+      await loadActivity(true);
+    },
+    onLoadMore: () => { if (state.activityNext) void loadActivity(false); },
   });
 
   const callOverlay = createCallOverlay();
   const messengerCallOverlay = createMessengerCallOverlay({
-    onCallEnded: () => { void refreshMessengerCallState(); void loadChats(); },
+    onCallEnded: () => { void refreshMessengerCallState(); void loadUnifiedChats(true); },
   });
+
   const startActiveChannelCall = (video = false) => {
     const biz = getBiz();
     if (!biz || !state.contactId) return;
     if (state.channel === 'messenger') void messengerCallOverlay.startOutgoing(biz, state.contactId, Boolean(video));
     else if (state.channel === 'whatsapp') void callOverlay.startOutgoing(biz, state.contactId);
   };
-  const inspector = createInspector({
-    onClose: () => toggleInspector(false),
-    onSaveSettings: async (next) => { state.settings = await api.saveSettings(state.channel, next); renderInspector(); },
-    onManualStatus: async (msg, status, errCode) => {
-      try {
-        await api.setMessageStatus(state.channel, msg.id, status, errCode);
-        state.messages = applyStatusEvent(state.messages, { channel: state.channel, id: msg.id, status, error: status === 'failed' ? { code: errCode || 131026, title: t('chat.failed') } : undefined });
-        renderStream(false); renderInspector();
-      } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
-    },
-    onSetCallPerm: async (permState, until) => { state.callPermission = await api.setCallPermission(state.businessId, state.contactId, permState, until); renderInspector(); },
-    onSetMessengerCallPerm: async (permState, until) => {
-      await api.setMessengerCallPermission(state.businessId, state.contactId, permState, until);
-      await refreshMessengerCallState();
-      renderInspector();
-    },
-    onSaveMessengerCallFeature: async (enabled) => {
-      await api.saveMessengerCallSettings(state.businessId, { feature_enabled: Boolean(enabled) });
-      await refreshMessengerCallState();
-      renderInspector();
-    },
-  });
 
   const composer = createComposer({
     channel: state.channel,
@@ -131,77 +180,64 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     onTyping: (on) => { if (state.businessId && state.contactId) api.sendTyping(state.channel, state.businessId, state.contactId, on).catch(() => {}); },
   });
 
-  function toggleInspector(open) {
-    state.inspectorOpen = open !== undefined ? open : !state.inspectorOpen;
-    root.classList.toggle('inspector-collapsed', !state.inspectorOpen);
-    renderStageTools();
-    if (state.inspectorOpen) { renderInspector(); void loadInspectorData(); }
+  function getDeliverySheetProps() {
+    return {
+      channel: state.channel,
+      contactId: state.contactId,
+      selectedMessage: state.messages.find((m) => m.id === state.selectedMsgId) || null,
+      settings: state.settings,
+      windowOpenUntil: state.windowOpenUntil,
+      callPermission: state.callPermission,
+      messengerCallState: state.messengerCallState,
+      nowMs: getSimNowMs(),
+      onSaveSettings: async (next) => { state.settings = await api.saveSettings(state.channel, next); deliverySheet?.update(getDeliverySheetProps()); },
+      onManualStatus: async (msg, status, errCode) => {
+        try {
+          await api.setMessageStatus(state.channel, msg.id, status, errCode);
+          state.messages = applyStatusEvent(state.messages, { channel: state.channel, id: msg.id, status, error: status === 'failed' ? { code: errCode || 131026, title: t('chat.failed') } : undefined });
+          renderStream(false);
+          deliverySheet?.update(getDeliverySheetProps());
+        } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+      },
+      onSetCallPerm: async (permState, until) => { state.callPermission = await api.setCallPermission(state.businessId, state.contactId, permState, until); deliverySheet?.update(getDeliverySheetProps()); },
+      onSetMessengerCallPerm: async (permState, until) => { await api.setMessengerCallPermission(state.businessId, state.contactId, permState, until); await refreshMessengerCallState(); deliverySheet?.update(getDeliverySheetProps()); },
+      onSaveMessengerCallFeature: async (enabled) => { await api.saveMessengerCallSettings(state.businessId, { feature_enabled: Boolean(enabled) }); await refreshMessengerCallState(); deliverySheet?.update(getDeliverySheetProps()); },
+    };
   }
 
-  function renderSetupBanner() {
-    clear(setupBanner);
-    const issue = state.setupIssue;
-    if (!issue) { setupBanner.hidden = true; return; }
-    setupBanner.hidden = false;
-    setupBanner.append(
-      icon.alert(13),
-      el('span', { class: 'setup-fault-text' }, issue.message),
-      issue.fixRoute ? el('a', { class: 'setup-fault-link', href: issue.fixRoute }, t('wh.fixLink')) : null,
-    );
+  async function openSettingsSheet() {
+    await loadSettingsAndPerm();
+    deliverySheet = openDeliverySheet(getDeliverySheetProps());
   }
 
-  async function refreshSetupIssue() {
-    const biz = getBiz();
-    if (!biz) { state.setupIssue = null; renderSetupBanner(); return; }
-    const objType = state.channel === 'whatsapp' ? 'whatsapp_business_account' : state.channel === 'messenger' ? 'page' : 'instagram';
-    const objId = state.channel === 'whatsapp' ? (biz.waba_id || biz.id) : biz.id;
+  async function loadSettingsAndPerm() {
     try {
-      const res = await api.diagnoseWebhook(objType, objId, 'messages');
-      state.setupIssue = res?.issue || null;
-    } catch {
-      state.setupIssue = null;
-    }
-    renderSetupBanner();
-  }
-
-  async function sendCustomerPayload(payload) {
-    if (!state.businessId || !state.contactId) return;
-    try {
-      const created = await api.sendMessage(state.channel, state.businessId, state.contactId, payload);
-      if (created?.id) { state.newestId = created.id; state.messages = upsertMessage(state.messages, created); }
-      renderStream(true); void loadChats();
-    } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+      const jobs = [api.getSettings(state.channel)];
+      if (state.channel === 'whatsapp' && state.businessId && state.contactId) jobs.push(api.getCallPermission(state.businessId, state.contactId));
+      else if (state.channel === 'messenger' && state.businessId && state.contactId) jobs.push(api.getMessengerCallState(state.businessId, state.contactId));
+      const [settings, perm] = await Promise.all(jobs);
+      state.settings = settings;
+      if (perm) {
+        if (state.channel === 'messenger') state.messengerCallState = perm;
+        else state.callPermission = perm;
+      }
+    } catch { /* quiet refresh */ }
   }
 
   function renderStageTools() {
     clear(stageTools);
-    stageTools.appendChild(el('button', {
-      type: 'button', class: `icon-btn${state.inspectorOpen ? ' active' : ''}`,
-      title: t('insp.toggle'), 'aria-label': t('insp.toggle'), onClick: () => toggleInspector(),
-    }, icon.panel(18)));
+    if (!state.activityOpen) {
+      stageTools.appendChild(iconButton({ icon: icon.panel(17), label: t('act.open'), onClick: () => setActivityOpen(true) }));
+    }
   }
 
   const renderStatusBar = () => renderStatusBarContent(statusBar, formatTime(getSimNowMs(), getLang()));
 
-  async function refreshMessengerCallState() {
-    if (state.channel !== 'messenger' || !state.businessId || !state.contactId) {
-      state.messengerCallState = null; renderPhoneHeader(); return;
-    }
-    try {
-      state.messengerCallState = await api.getMessengerCallState(state.businessId, state.contactId);
-    } catch {
-      state.messengerCallState = null;
-    }
-    renderPhoneHeader();
-    if (state.inspectorOpen) renderInspector();
-  }
-
   function renderPhoneHeader() {
     const biz = getBiz();
-    const row = getRow();
-    const winState = windowStatus(row?.windowOpenUntil, getSimNowMs());
+    const winState = windowStatus(state.windowOpenUntil, getSimNowMs());
     const sub = state.businessTyping ? t('chat.typing')
-      : winState === 'open' ? t('insp.windowOpen', { time: formatTime(row.windowOpenUntil, getLang()) })
+      : winState === 'open' ? formatWindowOpenLabel(formatTime(state.windowOpenUntil, getLang()), getLang())
         : (biz?.handle || t(`ch.${state.channel}`));
     renderPhoneHeaderContent({
       phoneHeader, biz, channel: state.channel, sub,
@@ -211,15 +247,62 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
         ? messengerHeaderCallState(state.messengerCallState, Boolean(state.businessId && state.contactId))
         : null,
       onMessengerCall: (video) => startActiveChannelCall(video),
+      onBack: () => setStep('list'),
+      onOpenActivity: () => setActivityOpen(true, { mobileStep: true }),
     });
+  }
+
+  async function refreshConnectionStatus() {
+    const biz = getBiz();
+    try {
+      const conn = await api.getConnect();
+      const chInfo = conn?.channels?.[state.channel] || null;
+      const connected = Boolean(chInfo?.connected);
+      state.callbackConnected = connected;
+      state.callbackUrl = chInfo?.callback_url || conn?.callback_url || '';
+      if (!connected && biz) {
+        const objType = state.channel === 'whatsapp' ? 'whatsapp_business_account' : state.channel === 'messenger' ? 'page' : 'instagram';
+        const objId = state.channel === 'whatsapp' ? (biz.waba_id || biz.id) : biz.id;
+        const diag = await api.diagnoseWebhook(objType, objId, 'messages').catch(() => null);
+        state.setupMessage = diag?.issue?.message || t('act.notConnected');
+      } else {
+        state.setupMessage = '';
+      }
+    } catch {
+      state.callbackConnected = false;
+      state.callbackUrl = '';
+      state.setupMessage = t('act.notConnected');
+    }
+    renderActivity();
+  }
+
+  async function sendCustomerPayload(payload) {
+    if (!state.businessId || !state.contactId) return;
+    try {
+      const created = await api.sendMessage(state.channel, state.businessId, state.contactId, payload);
+      if (created?.id) { state.newestId = created.id; state.messages = upsertMessage(state.messages, created); }
+      renderStream(true);
+      void loadUnifiedChats(true);
+      void loadActivity(true);
+    } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+  }
+
+  async function refreshMessengerCallState() {
+    if (state.channel !== 'messenger' || !state.businessId || !state.contactId) {
+      state.messengerCallState = null; renderPhoneHeader(); return;
+    }
+    try { state.messengerCallState = await api.getMessengerCallState(state.businessId, state.contactId); } catch { state.messengerCallState = null; }
+    renderPhoneHeader();
   }
 
   async function handleUnsend(msg) {
     try {
       const upd = await api.unsendMessage(state.channel, state.businessId, state.contactId, msg.id);
-      state.messages = upsertMessage(state.messages, upd || { ...msg, unsent: true, text: '' }); renderStream(false);
+      state.messages = upsertMessage(state.messages, upd || { ...msg, unsent: true, text: '' });
+      renderStream(false);
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
   }
+
   async function handleReact(msg, emoji) {
     const nextEmoji = (msg.reactions || []).some((r) => r.by === 'customer' && r.emoji === emoji) ? '' : emoji;
     try {
@@ -229,10 +312,17 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       renderStream(false);
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
   }
+
   function renderStream(scrollBottom) {
     renderMessageStream({
       stream, state, business: getBiz(), nowMs: getSimNowMs(),
-      onSelect: (msg) => { state.selectedMsgId = msg.id; renderStream(false); if (!state.inspectorOpen) toggleInspector(true); else renderInspector(); },
+      onSelect: (msg) => {
+        state.selectedMsgId = msg.id;
+        renderStream(false);
+        const matchId = findActivityIdForMessage(state.activityItems, msg.id);
+        if (!state.activityOpen) setActivityOpen(true);
+        if (matchId) activityPanel.expandItem(matchId);
+      },
       onReply: (msg) => composer.setReply(msg), onEdit: (msg) => composer.setEdit(msg),
       onUnsend: handleUnsend, onReact: handleReact,
       onTemplateButton: (msg, btn, label) => void sendCustomerPayload({ type: 'button', reply_to: msg.id, button: { payload: btn.payload || btn.id || label, text: label } }),
@@ -240,11 +330,8 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       onQuickReply: (msg, qr) => void sendCustomerPayload({ type: 'text', text: qr.title, quick_reply_payload: qr.payload, reply_to: msg.id }),
       onPostback: async (_msg, pb) => {
         if (!state.businessId || !state.contactId) return;
-        try {
-          await api.sendPostback(state.channel, state.businessId, state.contactId, pb.title, pb.payload);
-          showToast(pb.title, 'info');
-          void loadChats();
-        } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+        try { await api.sendPostback(state.channel, state.businessId, state.contactId, pb.title, pb.payload); showToast(pb.title, 'info'); void loadUnifiedChats(true); }
+        catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
       },
       onOpenList: (msg, action) => {
         closeOverlays();
@@ -252,17 +339,14 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
         frame.appendChild(activeSheet);
       },
       onUrlClick: (msg, url) => {
-        if (state.channel === 'whatsapp' && state.businessId && state.contactId) {
-          void api.recordClick(state.businessId, state.contactId, msg.id, url).catch(() => {});
-        }
+        if (state.channel === 'whatsapp' && state.businessId && state.contactId) void api.recordClick(state.businessId, state.contactId, msg.id, url).catch(() => {});
         showToast(url ? `${t('chat.clickCounted')}: ${url}` : t('chat.clickCounted'), 'info');
       },
       onOpenFlow: (msg, params) => {
         closeOverlays();
-        const flowRef = params?.flow_id || params?.flow_name || '';
         activeSheet = buildFlowSheet({
           title: params?.flow_cta || params?.text || t('chat.openFlow'),
-          flowRef,
+          flowRef: params?.flow_id || params?.flow_name || '',
           flowToken: params?.flow_token || 'unused',
           initialScreen: params?.flow_action_payload?.screen || params?.navigate_screen || '',
           initialData: params?.flow_action_payload?.data || params?.flow_action_data || {},
@@ -274,10 +358,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
       },
       onAddressRequest: (msg, action) => {
         closeOverlays();
-        activeSheet = buildAddressSheet({
-          action, onClose: closeOverlays,
-          onSubmit: (nfmReply) => void sendCustomerPayload({ type: 'interactive', reply_to: msg.id, interactive: { type: 'nfm_reply', nfm_reply: nfmReply } }),
-        });
+        activeSheet = buildAddressSheet({ action, onClose: closeOverlays, onSubmit: (nfmReply) => void sendCustomerPayload({ type: 'interactive', reply_to: msg.id, interactive: { type: 'nfm_reply', nfm_reply: nfmReply } }) });
         frame.appendChild(activeSheet);
       },
       onLocationRequest: (msg) => openLocationModal((loc) => void sendCustomerPayload({ type: 'location', location: loc, reply_to: msg.id })),
@@ -288,14 +369,12 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
             const until = (choice === 'temporary' || choice === 'permanent') ? getSimNowMs() + 7 * 86_400_000 : null;
             await api.setMessengerCallPermission(state.businessId, state.contactId, choice === 'decline' ? 'declined' : choice, until, msg.id);
             await refreshMessengerCallState();
-            showToast(t(choice === 'decline' || choice === 'declined' ? 'chat.callPermDeclined' : 'chat.callPermGranted'), choice === 'decline' || choice === 'declined' ? 'info' : 'ok');
           } else {
             const permState = choice === 'decline' ? 'none' : choice;
             const until = choice === 'temporary' ? Math.floor(getSimNowMs() / 1000) + 7 * 86400 : null;
             state.callPermission = await api.setCallPermission(state.businessId, state.contactId, permState, until, msg.id);
-            showToast(t(choice === 'decline' ? 'chat.callPermDeclined' : 'chat.callPermGranted'), choice === 'decline' ? 'info' : 'ok');
           }
-          if (state.inspectorOpen) renderInspector();
+          showToast(t(choice === 'decline' || choice === 'declined' ? 'chat.callPermDeclined' : 'chat.callPermGranted'), choice === 'decline' || choice === 'declined' ? 'info' : 'ok');
         } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
       },
       onCallBusiness: (video = false) => startActiveChannelCall(video),
@@ -305,92 +384,130 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
           title: t('chat.seeAllOptions'), buttons, onClose: closeOverlays,
           onPick: (b, label) => {
             const bType = String(b.type || '').toUpperCase();
-            if (bType === 'URL' && b.url) {
-              if (state.channel === 'whatsapp') void api.recordClick(state.businessId, state.contactId, msg.id, b.url).catch(() => {});
-              showToast(`${t('chat.clickCounted')}: ${b.url}`, 'info');
-            } else if (bType === 'PHONE_NUMBER' && b.phone_number) {
-              showToast(t('chat.phoneInfo', { phone: b.phone_number }), 'info');
-            } else if (bType === 'COPY_CODE') {
-              const code = b.coupon_code || b.example || '';
-              if (code && navigator.clipboard?.writeText) void navigator.clipboard.writeText(String(code)).catch(() => {});
-              showToast(t('chat.copiedCode', { code: code || label }), 'info');
-            } else if (bType === 'VOICE_CALL') {
-              const biz = getBiz(); if (biz && state.contactId) void callOverlay.startOutgoing(biz, state.contactId);
-            } else {
-              void sendCustomerPayload({ type: 'button', reply_to: msg.id, button: { payload: b.payload || b.id || label, text: label } });
-            }
+            if (bType === 'URL' && b.url) { if (state.channel === 'whatsapp') void api.recordClick(state.businessId, state.contactId, msg.id, b.url).catch(() => {}); showToast(`${t('chat.clickCounted')}: ${b.url}`, 'info'); }
+            else if (bType === 'PHONE_NUMBER' && b.phone_number) showToast(t('chat.phoneInfo', { phone: b.phone_number }), 'info');
+            else if (bType === 'COPY_CODE') { const code = b.coupon_code || b.example || ''; if (code && navigator.clipboard?.writeText) void navigator.clipboard.writeText(String(code)).catch(() => {}); showToast(t('chat.copiedCode', { code: code || label }), 'info'); }
+            else if (bType === 'VOICE_CALL') startActiveChannelCall(false);
+            else void sendCustomerPayload({ type: 'button', reply_to: msg.id, button: { payload: b.payload || b.id || label, text: label } });
           },
         });
         frame.appendChild(activeSheet);
       },
-      onInfo: (msg) => showToast(msg, 'info'), onNewCustomer: openCreateCustomer,
+      onInfo: (msg) => showToast(msg, 'info'),
+      onNewCustomer: openCreateCustomer,
       setActiveReactPop: (n) => { activeReactPop = n; }, getActiveReactPop: () => activeReactPop,
     });
     state.newestId = '';
     if (scrollBottom) snapStreamToBottom(stream);
   }
 
-  const renderInspector = () => inspector.update({
-    channel: state.channel, contactId: state.contactId,
-    selectedMessage: state.messages.find((m) => m.id === state.selectedMsgId) || null,
-    settings: state.settings, webhooks: state.webhooks,
-    windowOpenUntil: getRow()?.windowOpenUntil || null, callPermission: state.callPermission,
-    messengerCallState: state.messengerCallState, nowMs: getSimNowMs(),
-  });
-
-  const renderChatList = () => chatList.update({
-    channel: state.channel, businesses: state.businesses, businessId: state.businessId,
-    rows: state.rows, contactId: state.contactId, nowMs: getSimNowMs(),
-  });
-
-  async function loadChannel() {
-    frame.dataset.channel = state.channel;
-    composer.setChannel(state.channel);
-    try {
-      const [bizRes, contactsRes] = await Promise.all([api.listBusinesses(state.channel), api.listContacts(state.channel)]);
-      state.businesses = bizRes?.data || [];
-      state.contacts = contactsRes?.data || [];
-      if (!state.businessId || !state.businesses.some((b) => b.id === state.businessId)) state.businessId = state.businesses[0]?.id || '';
-      await loadChats();
-    } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+  function renderChatList() {
+    let visible = state.unifiedRows;
+    if (state.channelFilter && state.businessFilter) {
+      visible = visible.filter((r) => r.channel === state.channelFilter && r.business?.id === state.businessFilter);
+    }
+    chatList.update({
+      rows: sortUnifiedChats(visible, state.sortMode),
+      hasMore: Boolean(state.unifiedNext),
+      loading: state.loadingChats,
+      channelFilter: state.channelFilter,
+      businessFilter: state.businessFilter,
+      sortMode: state.sortMode,
+      businessesByChannel: state.businessesByChannel,
+      activeChannel: state.channel,
+      activeBusinessId: state.businessId,
+      activeContactId: state.contactId,
+      nowMs: getSimNowMs(),
+    });
   }
 
-  async function loadChats() {
-    if (!state.businessId) { state.rows = []; renderChatList(); renderPhoneHeader(); renderStream(false); return; }
-    try {
-      state.chats = (await api.listChats(state.channel, state.businessId))?.data || [];
-      state.rows = mergeChatsAndContacts(state.chats, state.contacts);
-      if (!state.contactId && state.rows.length > 0) state.contactId = state.rows[0].contact.id;
-      const openRow = getRow();
-      const hadOpenUnread = Boolean(openRow && openRow.unread > 0);
-      if (openRow) openRow.unread = 0;
-      renderChatList(); renderPhoneHeader(); void refreshSetupIssue();
-      if (state.contactId) await loadMessages(true, hadOpenUnread); else renderStream(false);
-    } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
+  function renderActivity() {
+    activityPanel.update({
+      hasChat: Boolean(state.businessId && state.contactId),
+      items: state.activityItems,
+      hasMore: Boolean(state.activityNext),
+      callbackConnected: state.callbackConnected,
+      callbackUrl: state.callbackUrl,
+      setupMessage: state.setupMessage,
+    });
   }
 
-  function markVisibleRead(hadUnread) {
-    const lastOut = [...state.messages].reverse().find((m) => m.direction === 'out');
-    const hasUnreadOut = state.messages.some((m) => m.direction === 'out' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed');
-    if (hadUnread || hasUnreadOut) {
-      api.markRead(state.channel, state.businessId, state.contactId, lastOut?.id || '').catch(() => {});
+  async function loadBusinesses() {
+    const results = await Promise.all(CHANNELS.map((ch) => api.listBusinesses(ch).then((r) => [ch, r?.data || []]).catch(() => [ch, []])));
+    for (const [ch, list] of results) state.businessesByChannel[ch] = list;
+  }
+
+  async function loadUnifiedChats(reset = true) {
+    if (state.loadingChats && !reset) return;
+    state.loadingChats = true;
+    try {
+      const res = await api.listUnifiedChats({
+        channel: state.channelFilter || undefined,
+        q: state.searchQuery || undefined,
+        cursor: reset ? undefined : (state.unifiedNext || undefined),
+        limit: 30,
+      });
+      const incoming = res?.data || [];
+      state.unifiedRows = reset ? incoming : mergeUnifiedChats(state.unifiedRows, incoming);
+      state.unifiedNext = res?.next || null;
+      if (!state.contactId && state.unifiedRows.length > 0 && reset) {
+        const first = state.unifiedRows[0];
+        state.channel = first.channel;
+        state.businessId = first.business.id;
+        state.contactId = first.contact.id;
+        frame.dataset.channel = state.channel;
+        composer.setChannel(state.channel);
+        onRouteChange({ view: 'phone', channel: state.channel, business: state.businessId, contact: state.contactId });
+        void loadMessages(true);
+        void loadActivity(true);
+        void refreshConnectionStatus();
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      state.loadingChats = false;
+      renderChatList();
     }
   }
 
-  async function loadMessages(scrollBottom, forceHadUnread = false) {
+  function selectConversation(ch, bizId, contactId) {
+    const row = state.unifiedRows.find((r) => r.channel === ch && r.business?.id === bizId && r.contact?.id === contactId);
+    if (row) row.unread = 0;
+    Object.assign(state, { channel: ch, businessId: bizId, contactId, selectedMsgId: '', businessTyping: false, messages: [], activityItems: [], activityNext: null, windowOpenUntil: null });
+    frame.dataset.channel = ch;
+    composer.setChannel(ch);
+    activityPanel.expandItem('');
+    onRouteChange({ view: 'phone', channel: ch, business: bizId, contact: contactId });
+    setStep('chat');
+    renderChatList(); renderPhoneHeader(); renderActivity();
+    void loadMessages(true);
+    void refreshConnectionStatus();
+    if (state.activityOpen) void loadActivity(true);
+  }
+
+  async function refreshWindowFromChats() {
+    if (!state.businessId || !state.contactId) return;
+    try {
+      const res = await api.listChats(state.channel, state.businessId, 100);
+      const hit = (res?.data || []).find((c) => c.contact === state.contactId);
+      state.windowOpenUntil = hit?.window_open_until || null;
+      renderPhoneHeader();
+    } catch { /* ignore */ }
+  }
+
+  async function loadMessages(scrollBottom) {
     if (!state.businessId || !state.contactId) { renderStream(false); return; }
     try {
       const res = await api.listMessages(state.channel, state.businessId, state.contactId, undefined, 30);
       state.messages = sortMessagesAsc(res?.data || []);
       state.nextCursor = res?.next || null;
-      const row = getRow();
-      const hadUnread = forceHadUnread || Boolean(row && row.unread > 0);
-      if (row) row.unread = 0;
-      state.unreadCount = 0;
-      renderChatList(); renderPhoneHeader(); renderStream(scrollBottom);
-      markVisibleRead(hadUnread);
+      renderPhoneHeader();
+      renderStream(scrollBottom);
+      const lastOut = [...state.messages].reverse().find((m) => m.direction === 'out');
+      const hasUnreadOut = state.messages.some((m) => m.direction === 'out' && m.status !== 'read' && m.status !== 'played' && m.status !== 'failed');
+      if (hasUnreadOut) api.markRead(state.channel, state.businessId, state.contactId, lastOut?.id || '').catch(() => {});
+      void refreshWindowFromChats();
       if (state.channel === 'messenger') void refreshMessengerCallState();
-      if (state.inspectorOpen) await loadInspectorData();
     } catch (err) { showToast(err instanceof Error ? err.message : String(err), 'error'); }
   }
 
@@ -409,18 +526,31 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     }
   }
 
-  async function loadInspectorData() {
+  async function loadActivity(reset = true) {
+    if (!state.businessId || !state.contactId) { state.activityItems = []; state.activityNext = null; renderActivity(); return; }
     try {
-      const jobs = [api.getSettings(state.channel), api.listWebhooks(100)];
-      if (state.channel === 'whatsapp' && state.businessId && state.contactId) jobs.push(api.getCallPermission(state.businessId, state.contactId));
-      else if (state.channel === 'messenger' && state.businessId && state.contactId) jobs.push(api.getMessengerCallState(state.businessId, state.contactId));
-      const [settings, whRes, perm] = await Promise.all(jobs);
-      state.settings = settings; state.webhooks = whRes?.data || [];
-      if (perm) {
-        if (state.channel === 'messenger') state.messengerCallState = perm;
-        else state.callPermission = perm;
+      const res = await api.listActivity({
+        channel: state.channel,
+        business: state.businessId,
+        contact: state.contactId,
+        cursor: reset ? undefined : (state.activityNext || undefined),
+        limit: 40,
+      });
+      const incoming = res?.data || [];
+      if (reset) {
+        state.activityItems = incoming;
+      } else {
+        const seen = new Set(state.activityItems.map((x) => x.id));
+        state.activityItems = [...state.activityItems, ...incoming.filter((x) => !seen.has(x.id))];
       }
-      renderInspector();
+      state.activityNext = res?.next || null;
+      if (reset && !activityPanel.getExpandedId() && state.activityItems.length > 0 && state.selectedMsgId) {
+        const match = findActivityIdForMessage(state.activityItems, state.selectedMsgId);
+        if (match) activityPanel.expandItem(match);
+      } else if (reset && !activityPanel.getExpandedId() && state.activityItems.length > 0) {
+        activityPanel.expandItem(state.activityItems[0].id);
+      }
+      renderActivity();
     } catch { /* quiet refresh */ }
   }
 
@@ -428,49 +558,96 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   stream.addEventListener('scroll', () => { if (stream.scrollTop < 48 && state.nextCursor && !state.loadingOlder) void loadOlderMessages(); });
   wireDropZone(frame, dropOverlay, (f) => composer.attachFile(f));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && root.isConnected) void refreshSetupIssue();
+    if (document.visibilityState === 'visible' && root.isConnected) void refreshConnectionStatus();
   });
 
   dropOverlay.textContent = t('chat.dropHere');
-  frame.append(statusBar, phoneHeader, setupBanner, stream, composer.el, homeBar, callOverlay.el, messengerCallOverlay.el, dropOverlay);
+  frame.append(statusBar, phoneHeader, stream, composer.el, homeBar, callOverlay.el, messengerCallOverlay.el, dropOverlay);
   device.appendChild(frame);
   stage.append(stageTools, device);
-  root.append(chatList.el, stage, inspector.el);
-  renderStageTools(); renderStatusBar();
+  root.append(chatList.el, stage, activityPanel.el);
+  syncActivityClass();
+  renderStatusBar();
 
   return {
     el: root,
-    mount(route) { Object.assign(state, { channel: route.channel || 'whatsapp', businessId: route.business || '', contactId: route.contact || '' }); frame.dataset.channel = state.channel; renderStatusBar(); void loadChannel(); },
+    mount(route) {
+      if (route.channel) state.channel = route.channel;
+      if (route.business) state.businessId = route.business;
+      if (route.contact) state.contactId = route.contact;
+      frame.dataset.channel = state.channel;
+      composer.setChannel(state.channel);
+      renderStatusBar();
+      if (state.contactId) setStep('chat');
+      const first = !mountedOnce;
+      mountedOnce = true;
+      void (async () => {
+        if (first || !(state.businessesByChannel[state.channel] || []).length) await loadBusinesses();
+        await loadUnifiedChats(true);
+        if (state.businessId && state.contactId) {
+          await loadMessages(true);
+          void refreshConnectionStatus();
+          if (state.activityOpen) void loadActivity(true);
+        }
+      })();
+    },
     handleEvent(ev) {
-      if (ev.type === '_reconnected') { void loadChannel(); return; }
+      if (ev.type === '_reconnected') {
+        void loadUnifiedChats(true);
+        if (state.businessId && state.contactId) { void loadMessages(false); void loadActivity(true); void refreshConnectionStatus(); }
+        return;
+      }
       const d = ev.data || {};
-      if (ev.type === 'chat.message' && d.channel === state.channel && d.business === state.businessId) {
-        if (d.contact === state.contactId) { state.newestId = d.id; state.messages = upsertMessage(state.messages, d); renderStream(true); }
-        void loadChats();
-      } else if (ev.type === 'chat.status' && d.channel === state.channel) { state.messages = applyStatusEvent(state.messages, d); renderStream(false); if (state.inspectorOpen) renderInspector(); }
-      else if (ev.type === 'chat.typing' && d.channel === state.channel && d.business === state.businessId && d.contact === state.contactId && d.by === 'business') { state.businessTyping = Boolean(d.on); renderPhoneHeader(); renderStream(false); }
-      else if (ev.type === 'call.changed') callOverlay.handleCallEvent(d, getBiz());
-      else if (ev.type === 'messenger_call.changed') void messengerCallOverlay.handleCallEvent(d, getBiz());
-      else if (ev.type === 'webhook.skipped') {
-        const biz = getBiz();
-        const objId = state.channel === 'whatsapp' ? (biz?.waba_id || biz?.id) : biz?.id;
-        if (!d.objectId || d.objectId === objId) { state.setupIssue = d; renderSetupBanner(); }
-      } else if (
-        ev.type === 'subscribed_apps.updated'
-        || ev.type === 'subscribed_apps.deleted'
-        || ev.type === 'subscription.updated'
-        || ev.type === 'subscription.deleted'
-      ) {
-        void refreshSetupIssue();
-      } else if (ev.type.startsWith('webhook.')) {
-        if (ev.type === 'webhook.delivered') void refreshSetupIssue();
-        if (state.inspectorOpen) void loadInspectorData();
+      if (ev.type === 'chat.message') {
+        if (d.channel === state.channel && d.business === state.businessId && d.contact === state.contactId) {
+          state.newestId = d.id;
+          state.messages = upsertMessage(state.messages, d);
+          renderStream(true);
+        }
+        const key = unifiedChatKey({ channel: d.channel, business: { id: d.business }, contact: { id: d.contact } });
+        const hit = state.unifiedRows.find((r) => unifiedChatKey(r) === key);
+        if (hit) {
+          hit.last = { type: d.type || 'text', text: d.text || '', at: d.at || Date.now(), from: d.direction === 'out' ? 'business' : 'customer' };
+          if (d.channel !== state.channel || d.business !== state.businessId || d.contact !== state.contactId) hit.unread = (Number(hit.unread) || 0) + 1;
+          renderChatList();
+        } else {
+          void loadUnifiedChats(true);
+        }
+      } else if (ev.type === 'chat.status' && d.channel === state.channel) {
+        state.messages = applyStatusEvent(state.messages, d);
+        renderStream(false);
+        deliverySheet?.update(getDeliverySheetProps());
+      } else if (ev.type === 'chat.typing' && d.channel === state.channel && d.business === state.businessId && d.contact === state.contactId && d.by === 'business') {
+        state.businessTyping = Boolean(d.on); renderPhoneHeader(); renderStream(false);
+      } else if (ev.type === 'call.changed') {
+        callOverlay.handleCallEvent(d, getBiz());
+      } else if (ev.type === 'messenger_call.changed') {
+        void messengerCallOverlay.handleCallEvent(d, getBiz());
+      } else if (ev.type === 'activity.changed') {
+        if (state.activityOpen && (!d.channel || (d.channel === state.channel && d.business === state.businessId && (!d.contact || d.contact === state.contactId)))) {
+          void loadActivity(true);
+        }
+      } else if (ev.type === 'webhook.skipped' || ev.type === 'subscribed_apps.updated' || ev.type === 'subscribed_apps.deleted' || ev.type === 'subscription.updated' || ev.type === 'subscription.deleted') {
+        void refreshConnectionStatus();
+      } else if (ev.type === 'webhook.delivered') {
+        void refreshConnectionStatus();
       }
     },
     refreshClock: renderStatusBar,
-    refreshLabels() { dropOverlay.textContent = t('chat.dropHere'); composer.refreshLabels(); renderStageTools(); renderChatList(); renderPhoneHeader(); renderStream(false); if (state.inspectorOpen) renderInspector(); },
-    closeOverlays, focusSearch: () => chatList.focusSearch(),
-    openInspector: () => toggleInspector(true),
-    selectMessage: (id) => { state.selectedMsgId = id || state.messages[state.messages.length - 1]?.id || ''; renderStream(false); if (!state.inspectorOpen) toggleInspector(true); else renderInspector(); },
+    refreshLabels() {
+      dropOverlay.textContent = t('chat.dropHere');
+      composer.refreshLabels();
+      renderStageTools(); renderChatList(); renderPhoneHeader(); renderStream(false); renderActivity();
+    },
+    closeOverlays,
+    focusSearch: () => chatList.focusSearch(),
+    openInspector: () => setActivityOpen(true, { mobileStep: true }),
+    selectMessage: (id) => {
+      state.selectedMsgId = id || state.messages[state.messages.length - 1]?.id || '';
+      renderStream(false);
+      setActivityOpen(true);
+      const match = findActivityIdForMessage(state.activityItems, state.selectedMsgId);
+      if (match) activityPanel.expandItem(match);
+    },
   };
 }

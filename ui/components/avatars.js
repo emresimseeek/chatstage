@@ -1,5 +1,7 @@
 // Own illustrated geometric portraits (SVG) for invented customers + clean fallback.
 import { avatarColor, el, initials, safeUrl } from '../lib/dom.js';
+import { icon } from './icons.js';
+import { withTooltip } from './kit.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -93,4 +95,35 @@ export function renderAvatar(entity, sizeClass = '', usePortrait = true) {
   }
   return el('div', { class: cls, style: { background: avatarColor(entity?.id || entity?.name) } },
     initials(entity?.name || entity?.handle || '?'));
+}
+
+const CHANNEL_MARK_COLOR = {
+  whatsapp: 'var(--ch-wa)',
+  messenger: 'var(--ch-ms)',
+  instagram: 'var(--ch-ig)',
+};
+
+function channelMarkIcon(channel) {
+  if (channel === 'messenger') return icon.chMessenger(10);
+  if (channel === 'instagram') return icon.chInstagram(10);
+  return icon.chWhatsapp(10);
+}
+
+/** Circular customer portrait with the channel's small round mark and tooltip. */
+export function renderCustomerAvatar(entity, channel = 'whatsapp', { size = 36, channelTitle = '' } = {}) {
+  const url = safeUrl(entity?.picture);
+  const face = el('div', { class: 'fc', style: { width: `${size}px`, height: `${size}px` } },
+    url
+      ? el('img', { src: url, alt: entity?.name || '' })
+      : buildPortraitSvg(entity?.id || entity?.name || 'p'),
+  );
+  const bg = CHANNEL_MARK_COLOR[channel] || CHANNEL_MARK_COLOR.whatsapp;
+  const mark = el('i', {
+    class: 'fc-mark',
+    style: { background: bg },
+    'aria-label': channelTitle || channel,
+  }, channelMarkIcon(channel));
+  if (channelTitle) withTooltip(mark, channelTitle);
+  face.appendChild(mark);
+  return face;
 }

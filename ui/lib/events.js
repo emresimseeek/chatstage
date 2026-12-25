@@ -12,6 +12,8 @@ const KNOWN_EVENTS = [
   'webhook.failed',
   'webhook.pending',
   'webhook.dropped',
+  'webhook.skipped',
+  'activity.changed',
   'object.created',
   'object.updated',
   'object.deleted',

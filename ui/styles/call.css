@@ -1,4 +1,4 @@
-/* Composer, popovers, interactive sheet, foldable inspector, and dark call screen. */
+/* Composer, popovers, interactive sheet, and dark call screen. */
 .composer-wrap { background: var(--ch-composer-bg); display: flex; flex-direction: column; flex-shrink: 0; position: relative; border-top: 1px solid rgba(128, 128, 128, 0.14); }
 .composer-strip { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 6px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); font-size: var(--t-12); }
 .composer-strip-text { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
@@ -30,16 +30,6 @@
 .sheet-sec { font-size: 11px; font-weight: 600; color: var(--text-muted); padding: 6px 10px 4px; }
 .sheet-row { width: 100%; border: 0; background: transparent; padding: 9px 10px; border-radius: var(--r-sm); text-align: left; display: flex; flex-direction: column; gap: 1px; }
 .sheet-row:hover { background: var(--bg-hover); }
-
-/* Right quiet inspector (closed at start) */
-.inspector-pane { display: flex; flex-direction: column; background: var(--bg-surface); border-left: 1px solid var(--border); min-width: 0; min-height: 0; overflow: hidden; }
-.inspector-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 6px var(--sp-3); border-bottom: 1px solid var(--border); background: var(--bg-subtle); flex-shrink: 0; }
-.inspector-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
-.insp-section { display: flex; flex-direction: column; gap: var(--sp-2); }
-.insp-heading { font-size: var(--t-12); font-weight: 600; color: var(--text-secondary); }
-.kv-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--t-13); }
-.status-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
-.code-block { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--code-bg); color: var(--code-text); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.45; overflow: auto; max-height: 240px; white-space: pre; }
 
 /* Full-height dark call screen inside phone */
 .call-overlay {

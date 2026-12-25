@@ -79,6 +79,45 @@ export function mergeChatsAndContacts(chats, contacts) {
   return rows;
 }
 
+export function unifiedChatKey(row) {
+  return `${row?.channel || ''}:${row?.business?.id || ''}:${row?.contact?.id || ''}`;
+}
+
+export function mergeUnifiedChats(existing, incoming) {
+  const byKey = new Map();
+  for (const r of existing || []) {
+    if (r && r.contact?.id) byKey.set(unifiedChatKey(r), r);
+  }
+  for (const r of incoming || []) {
+    if (r && r.contact?.id) byKey.set(unifiedChatKey(r), r);
+  }
+  return [...byKey.values()];
+}
+
+export function sortUnifiedChats(rows, sortMode = 'last') {
+  const list = (rows || []).slice();
+  list.sort((a, b) => {
+    if (sortMode === 'name') {
+      const n = String(a.contact?.name || a.contact?.handle || '').localeCompare(
+        String(b.contact?.name || b.contact?.handle || ''),
+        undefined,
+        { sensitivity: 'base' },
+      );
+      if (n !== 0) return n;
+    } else if (sortMode === 'unread') {
+      const au = Number(a.unread) > 0 ? 1 : 0;
+      const bu = Number(b.unread) > 0 ? 1 : 0;
+      if (bu !== au) return bu - au;
+      if ((Number(b.unread) || 0) !== (Number(a.unread) || 0)) return (Number(b.unread) || 0) - (Number(a.unread) || 0);
+    }
+    const at = Number(a.last?.at) || 0;
+    const bt = Number(b.last?.at) || 0;
+    if (bt !== at) return bt - at;
+    return String(a.contact?.name || '').localeCompare(String(b.contact?.name || ''), undefined, { sensitivity: 'base' });
+  });
+  return list;
+}
+
 const GROUP_WINDOW_MS = 60_000;
 
 export function annotateMessageGroups(messages) {
