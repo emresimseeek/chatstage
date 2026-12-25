@@ -6,10 +6,11 @@ import { icon } from './icons.js';
 
 const NAV_ITEMS = [
   { view: 'phone', labelKey: 'nav.phone', iconFn: icon.phone },
-  { view: 'webhooks', labelKey: 'nav.webhooks', iconFn: icon.webhooks },
-  { view: 'faults', labelKey: 'nav.faults', iconFn: icon.faults },
+  { view: 'whatsapp', labelKey: 'nav.whatsapp', iconFn: icon.chat },
   { view: 'business', labelKey: 'nav.business', iconFn: icon.business },
   { view: 'ads', labelKey: 'nav.ads', iconFn: icon.ads },
+  { view: 'webhooks', labelKey: 'nav.webhooks', iconFn: icon.webhooks },
+  { view: 'faults', labelKey: 'nav.faults', iconFn: icon.faults },
 ];
 
 export function createNavRail({ onThemeToggle, getTheme, onServerSettings }) {

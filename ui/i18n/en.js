@@ -1,8 +1,10 @@
 // English UI strings (exact key parity with tr.js).
 import { enViews } from './en-views.js';
+import { enWa } from './en-wa.js';
 
 export const en = {
   ...enViews,
+  ...enWa,
   'app.name': 'meta-sim',
   'nav.phone': 'Phone',
   'nav.webhooks': 'Webhooks',

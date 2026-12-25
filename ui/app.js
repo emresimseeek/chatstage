@@ -12,6 +12,7 @@ import { createBusinessView } from './views/business.js';
 import { createFaultsView } from './views/faults.js';
 import { createPhoneView } from './views/phone.js';
 import { createWebhooksView } from './views/webhooks.js';
+import { createWhatsappView } from './views/whatsapp.js';
 
 const THEME_KEY = 'meta-sim.theme';
 
@@ -93,6 +94,7 @@ function mountApp(appEl, mode, onLogout) {
       getSimNowMs,
       onRouteChange: (next) => navigate(next, true),
     }),
+    whatsapp: createWhatsappView(),
     webhooks: createWebhooksView(),
     faults: createFaultsView(),
     business: createBusinessView(),
@@ -100,6 +102,8 @@ function mountApp(appEl, mode, onLogout) {
   };
 
   let activeViewKey = '';
+  let lastSubKey = '';
+  let lastHash = location.hash || '#/phone?channel=whatsapp';
 
   function renderBanner(status) {
     clear(connBanner);
@@ -116,12 +120,28 @@ function mountApp(appEl, mode, onLogout) {
 
   function applyRoute() {
     const route = parseRoute(location.hash);
+    const subKey = `${route.view}:${(route.parts || []).join('/')}:${route.waba || ''}`;
+    if (activeViewKey && (activeViewKey !== route.view || (route.view === 'whatsapp' && lastSubKey !== subKey))) {
+      const curView = views[activeViewKey];
+      if (curView?.canLeave && !curView.canLeave(() => {
+        lastHash = location.hash;
+        applyRoute();
+      })) {
+        history.replaceState(null, '', lastHash);
+        return;
+      }
+    }
+    lastHash = location.hash || lastHash;
     nav.update({ view: route.view });
     if (activeViewKey !== route.view) {
       activeViewKey = route.view;
+      lastSubKey = subKey;
       clear(viewHost);
       viewHost.appendChild(views[route.view].el);
       views[route.view].mount(route);
+    } else if (route.view === 'whatsapp' && lastSubKey !== subKey) {
+      lastSubKey = subKey;
+      views.whatsapp.mount(route);
     }
   }
 

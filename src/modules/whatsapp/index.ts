@@ -12,6 +12,7 @@ import {
   handleWabaAnalyticsEdge,
 } from './analytics.ts';
 import { buildWhatsappControlRoutes } from './control.ts';
+import { buildWhatsappManageControlRoutes } from './manage-control.ts';
 import { seedWhatsapp } from './seed.ts';
 import {
   buildMediaInfoPayload,
@@ -207,7 +208,7 @@ const whatsappModule: SimModule = {
       },
     },
   },
-  control: buildWhatsappControlRoutes(),
+  control: [...buildWhatsappControlRoutes(), ...buildWhatsappManageControlRoutes()],
   seed: seedWhatsapp,
 };
 

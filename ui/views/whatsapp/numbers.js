@@ -1,0 +1,226 @@
+// WhatsApp Manager Numbers page: list, add number, verification/PIN/display name review, states, webhook & sub-tabs.
+import { api } from '../../lib/api.js';
+import { clear, el } from '../../lib/dom.js';
+import { graph } from '../../lib/graph.js';
+import { t } from '../../i18n/index.js';
+import { copyableId, foldableJson, graphErrorBox, statusPill } from '../../components/controls.js';
+import { showToast } from '../../components/modals.js';
+import {
+  buildSelect,
+  HEALTH_STATES,
+  healthLabel,
+  kvRow,
+  LIMIT_TIERS,
+  PHONE_STATUSES,
+  QUALITY_LEVELS,
+  waCtrl,
+} from './helpers.js';
+import { renderAutomationTab, renderBlockedTab, renderCallingTab, renderProfileTab, renderQrTab } from './numbers-tabs.js';
+
+const NUM_TABS = ['overview', 'profile', 'calling', 'automation', 'qr', 'blocked', 'webhook'];
+
+export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect, onReload }) {
+  const root = el('div', { class: 'wa-split' });
+  const listPane = el('div', { class: 'wa-list-pane' });
+  const listScroll = el('div', { class: 'wa-list-scroll' });
+  const detailPane = el('div', { class: 'wa-detail-pane' });
+  listPane.append(
+    el('div', { class: 'wa-list-head' },
+      el('strong', { style: { flex: 1 } }, t('wa.tab.numbers')),
+      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => { adding = true; drawDetail(); } }, t('wa.num.add')),
+    ),
+    listScroll,
+  );
+  root.append(listPane, detailPane);
+
+  let adding = false;
+  let activeTab = 'overview';
+  let curId = selectedId || phones[0]?.id || '';
+  let liveState = null;
+
+  const drawList = () => {
+    clear(listScroll);
+    if (phones.length === 0) {
+      listScroll.appendChild(el('div', { class: 'empty-state' }, t('wa.num.empty')));
+      return;
+    }
+    for (const p of phones) {
+      const f = p.fields || {};
+      listScroll.appendChild(el('button', {
+        type: 'button',
+        class: `wa-list-item${!adding && p.id === curId ? ' active' : ''}`,
+        onClick: () => { adding = false; curId = p.id; onSelect(p.id); drawList(); void loadAndDraw(); },
+      },
+        el('div', { class: 'wa-list-text' },
+          el('span', { class: 'wa-list-name' }, f.display_phone_number || p.id),
+          el('span', { class: 'wa-list-sub' }, f.verified_name || p.id),
+        ),
+        statusPill(f.status || 'CONNECTED', undefined, { hideWhenOk: true }),
+      ));
+    }
+  };
+
+  const drawAddForm = () => {
+    const numIn = el('input', { type: 'text', class: 'input mono', placeholder: '+1 555 019 9988' });
+    const nameIn = el('input', { type: 'text', class: 'input', placeholder: 'Example Support' });
+    const ccIn = el('input', { type: 'text', class: 'input mono', value: 'US', maxlength: 2 });
+    const errHost = el('div', {});
+    detailPane.appendChild(el('div', { class: 'wa-detail-inner' },
+      el('div', { class: 'wa-page-head' }, el('h3', { class: 'wa-page-title' }, t('wa.num.newTitle'))),
+      errHost,
+      el('div', { class: 'wa-grid-3' },
+        el('label', { class: 'field-label' }, t('wa.num.phone'), numIn),
+        el('label', { class: 'field-label' }, t('wa.num.verifiedName'), nameIn),
+        el('label', { class: 'field-label' }, t('wa.num.country'), ccIn),
+      ),
+      el('div', { class: 'wa-inline' },
+        el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: async () => {
+          clear(errHost);
+          try {
+            const created = await waCtrl.createPhone(wabaId, { display_phone_number: numIn.value.trim(), verified_name: nameIn.value.trim(), country_code: ccIn.value.trim() || 'US' });
+            adding = false; curId = created.id;
+            showToast(t('wa.saved'), 'ok');
+            await onReload(created.id);
+          } catch (err) { errHost.appendChild(graphErrorBox(err)); }
+        } }, t('chat.create')),
+        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { adding = false; drawDetail(); } }, t('chat.cancel')),
+      ),
+    ));
+  };
+
+  const drawOverview = (phone, errHost) => {
+    const f = { ...(phone.fields || {}), ...(liveState || {}) };
+    const codeIn = el('input', { type: 'text', class: 'input mono', placeholder: '123456', style: { width: '120px' } });
+    const pinIn = el('input', { type: 'text', class: 'input mono', placeholder: '123456', maxlength: 6, style: { width: '120px' } });
+    const dispIn = el('input', { type: 'text', class: 'input', value: f.new_display_name || f.verified_name || '' });
+    const statusSel = buildSelect(PHONE_STATUSES, f.status || 'CONNECTED');
+    const qualSel = buildSelect(QUALITY_LEVELS, f.quality_rating || 'GREEN');
+    const limitSel = buildSelect(LIMIT_TIERS, f.messaging_limit_tier || 'TIER_1K');
+    const healthSel = buildSelect(HEALTH_STATES, f.health_state || 'ok', null, healthLabel);
+    const allowChk = el('input', { type: 'checkbox', checked: Boolean(f.allowed_recipients_enabled) });
+    const allowIn = el('textarea', { class: 'textarea mono', rows: 2, value: (f.allowed_recipients || []).join('\n') });
+
+    const run = async (fn) => {
+      clear(errHost);
+      try { await fn(); showToast(t('wa.saved'), 'ok'); await onReload(phone.id); }
+      catch (err) { errHost.appendChild(graphErrorBox(err)); }
+    };
+
+    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '18px' } },
+      el('div', { class: 'wa-kv-grid' },
+        kvRow('ID', copyableId(phone.id)),
+        kvRow(t('biz.phone.verify'), statusPill(f.code_verification_status || 'VERIFIED')),
+        kvRow(t('biz.phone.nameStatus'), statusPill(f.name_status || 'APPROVED')),
+        kvRow(t('biz.phone.limit'), el('span', { class: 'mono' }, f.messaging_limit_tier || 'TIER_1K')),
+        f.verification_code ? kvRow(t('wa.num.simCode'), el('strong', { class: 'mono' }, f.verification_code)) : null,
+      ),
+      el('div', { class: 'wa-section' },
+        el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.num.verify'))),
+        el('div', { class: 'wa-inline' },
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'SMS', language: 'en_US' })) }, t('wa.num.reqSms')),
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'VOICE', language: 'en_US' })) }, t('wa.num.reqVoice')),
+          codeIn,
+          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/verify_code`, { code: codeIn.value.trim() })) }, t('wa.num.verifyCode')),
+        ),
+        el('div', { class: 'wa-inline' },
+          pinIn,
+          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/register`, { messaging_product: 'whatsapp', pin: pinIn.value.trim() })) }, t('wa.num.register')),
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}`, { pin: pinIn.value.trim() })) }, t('wa.num.setPin')),
+          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/deregister`, {})) }, t('wa.num.deregister')),
+        ),
+      ),
+      el('div', { class: 'wa-section' },
+        el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.num.displayName'))),
+        el('div', { class: 'wa-inline' },
+          dispIn,
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'submit', new_display_name: dispIn.value.trim() })) }, t('wa.num.submitName')),
+          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'approve' })) }, t('wa.tpl.approve')),
+          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'reject' })) }, t('wa.tpl.reject')),
+        ),
+      ),
+      el('div', { class: 'wa-section' },
+        el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.num.stateTitle'))),
+        el('div', { class: 'wa-grid-2' },
+          el('label', { class: 'field-label' }, t('biz.phone.status'), statusSel),
+          el('label', { class: 'field-label' }, t('biz.phone.quality'), qualSel),
+          el('label', { class: 'field-label' }, t('biz.phone.limit'), limitSel),
+          el('label', { class: 'field-label' }, t('biz.phone.health'), healthSel),
+        ),
+        el('label', { class: 'check-row' }, allowChk, el('span', {}, t('wa.num.allowedEnabled'))),
+        el('label', { class: 'field-label' }, t('wa.num.allowedList'), allowIn),
+        el('div', {}, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => api.setPhoneState(phone.id, {
+          status: statusSel.value, quality_rating: qualSel.value, messaging_limit_tier: limitSel.value, health_state: healthSel.value,
+          allowed_recipients_enabled: allowChk.checked,
+          allowed_recipients: allowIn.value.split('\n').map((s) => s.trim()).filter(Boolean),
+        })) }, t('biz.phone.saveState'))),
+      ),
+      foldableJson(t('wa.rawJson'), f, false),
+    );
+  };
+
+  const drawWebhookTab = (phone, errHost) => {
+    const cur = liveState?.webhook_configuration || phone.fields?.webhook_configuration || {};
+    const uriIn = el('input', { type: 'url', class: 'input mono', value: cur.phone_number || '', placeholder: 'https://your-app.example/webhook' });
+    const tokIn = el('input', { type: 'text', class: 'input mono', value: phone.fields?.webhook_verify_token || '', placeholder: 'verify-token' });
+    const run = async (override) => {
+      clear(errHost);
+      try {
+        await waCtrl.setPhoneWebhook(phone.id, { override_callback_uri: override, verify_token: tokIn.value.trim() });
+        showToast(t('wa.saved'), 'ok');
+        await onReload(phone.id);
+      } catch (err) { errHost.appendChild(graphErrorBox(err)); }
+    };
+    return el('div', { class: 'wa-section' },
+      kvRow('App callback', el('span', { class: 'mono', style: { fontSize: '12px' } }, cur.application || '—')),
+      el('label', { class: 'field-label' }, t('wa.num.whOverride'), uriIn),
+      el('label', { class: 'field-label' }, t('wa.num.whToken'), tokIn),
+      el('div', { class: 'wa-inline' },
+        el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(uriIn.value.trim()) }, t('chat.save')),
+        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { uriIn.value = ''; void run(''); } }, t('wa.num.whClear')),
+      ),
+    );
+  };
+
+  const drawDetail = () => {
+    clear(detailPane);
+    if (adding) { drawAddForm(); return; }
+    const phone = phones.find((p) => p.id === curId) || phones[0];
+    if (!phone) { detailPane.appendChild(el('div', { class: 'empty-state' }, t('wa.num.empty'))); return; }
+    const errHost = el('div', {});
+    const tabs = el('div', { class: 'wa-subtabs' }, NUM_TABS.map((k) => el('button', {
+      type: 'button', class: `wa-subtab${activeTab === k ? ' active' : ''}`,
+      onClick: () => { activeTab = k; drawDetail(); },
+    }, t(`wa.num.tab.${k}`))));
+
+    let body = null;
+    if (activeTab === 'overview') body = drawOverview(phone, errHost);
+    else if (activeTab === 'profile') body = renderProfileTab({ phone, appId, errHost });
+    else if (activeTab === 'calling') body = renderCallingTab({ phone, onReload: () => onReload(phone.id) });
+    else if (activeTab === 'automation') body = renderAutomationTab({ phone });
+    else if (activeTab === 'qr') body = renderQrTab({ phone });
+    else if (activeTab === 'blocked') body = renderBlockedTab({ phone });
+    else if (activeTab === 'webhook') body = drawWebhookTab(phone, errHost);
+
+    detailPane.appendChild(el('div', { class: 'wa-detail-inner' },
+      el('div', { class: 'wa-page-head' },
+        el('div', { class: 'wa-page-title-wrap' },
+          el('h3', { class: 'wa-page-title' }, phone.fields?.verified_name || phone.fields?.display_phone_number || phone.id),
+          copyableId(phone.id),
+        ),
+        statusPill(phone.fields?.status || 'CONNECTED'),
+      ),
+      tabs,
+      errHost,
+      body,
+    ));
+  };
+
+  const loadAndDraw = async () => {
+    if (curId) { liveState = await waCtrl.getPhoneState(curId).catch(() => null); }
+    drawDetail();
+  };
+
+  drawList();
+  void loadAndDraw();
+  return root;
+}

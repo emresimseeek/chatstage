@@ -6,6 +6,10 @@ export const icon = {
     { tag: 'rect', x: 6, y: 2.5, width: 12, height: 19, rx: 2.5 },
     { d: 'M10.5 18.5h3' },
   ], size),
+  chat: (size = 18) => svgIcon([
+    { d: 'M20 11.5a7.5 7.5 0 0 1-11.2 6.5L4 19.5l1.5-4.6A7.5 7.5 0 1 1 20 11.5z' },
+    { d: 'M8.5 11.5h7M8.5 8.5h4.5' },
+  ], size),
   webhooks: (size = 18) => svgIcon([
     { d: 'M4 12h4l2.5-6 3 12 2.5-6H20' },
   ], size),
