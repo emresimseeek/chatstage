@@ -10,6 +10,7 @@ export interface GraphErrorOptions {
   code: number;
   type: string;
   message: string;
+  omitCode?: boolean;
   subcode?: number;
   errorData?: Record<string, unknown>;
   userTitle?: string;
@@ -22,6 +23,7 @@ export class GraphError extends Error {
   readonly status: number;
   readonly code: number;
   readonly errorType: string;
+  readonly omitCode: boolean;
   readonly subcode?: number;
   readonly errorData?: Record<string, unknown>;
   readonly userTitle?: string;
@@ -35,6 +37,7 @@ export class GraphError extends Error {
     this.status = options.status;
     this.code = options.code;
     this.errorType = options.type;
+    this.omitCode = options.omitCode ?? false;
     this.subcode = options.subcode;
     this.errorData = options.errorData;
     this.userTitle = options.userTitle;
@@ -48,9 +51,11 @@ export function toErrorBody(err: GraphError, traceId: string): { error: Record<s
   const payload: Record<string, unknown> = {
     message: err.message,
     type: err.errorType,
-    code: err.code,
     fbtrace_id: err.fbtraceId ?? traceId,
   };
+  if (!err.omitCode) {
+    payload.code = err.code;
+  }
   if (err.subcode !== undefined) {
     payload.error_subcode = err.subcode;
   }
@@ -82,6 +87,14 @@ const LOCALIZED_ERRORS: Record<string, { en: string; tr: string }> = {
     en: "Can't Load URL: The domain of this URL isn't included in the app's domains. To be able to load this URL, add all domains and subdomains of your app to the App Domains field in your app settings.",
     tr: 'URL Yüklenemedi: Bu bağlantının domaini uygulamanın domainlerinde yer almıyor. Bu bağlantıyı yükleyebilmek için, uygulama ayarlarından uygulamanın tüm domainlerini ve alt domainlerini Uygulama Domainleri alanına ekle.',
   },
+  no_metric_specified_title: {
+    en: 'No Metric Specified',
+    tr: 'Ölçüm Belirtilmedi',
+  },
+  no_metric_specified_msg: {
+    en: 'No metric was specified to be fetched. Please specify one or more metrics to be fetched and try again.',
+    tr: 'Çekilecek bir ölçüm belirtilmedi. Lütfen çekilecek bir veya daha fazla ölçüm belirtin ve tekrar deneyin.',
+  },
 };
 
 export function resolveLocale(req?: IncomingRequest): ErrorLocale {
@@ -101,6 +114,8 @@ export function localizedErrorText(key: string, locale: ErrorLocale): string | u
 
 export function shouldSendWwwAuthenticate(err: GraphError): boolean {
   if (err.code >= 130000) return false;
+  if (err.code === 190 && err.message === 'Authentication Error') return false;
+  if (err.code === 100 && err.message === 'name is required') return false;
   if (err.message.startsWith('Your request has violated JSON schema')) return false;
   if (err.message.startsWith('The parameter to is required')) return false;
   if (err.message.startsWith('Unexpected key ')) return false;
@@ -324,5 +339,43 @@ export function internalError(message = 'An unknown error has occurred.'): Graph
     type: 'OAuthException',
     message,
     isTransient: true,
+  });
+}
+
+export function appTokenMeError(): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 2500,
+    type: 'OAuthException',
+    message: 'An active access token must be used to query information about the current user.',
+  });
+}
+
+export function authError(): GraphError {
+  return new GraphError({
+    status: 401,
+    code: 190,
+    type: 'OAuthException',
+    message: 'Authentication Error',
+  });
+}
+
+export function adAccountPermissionError(): GraphError {
+  return new GraphError({
+    status: 403,
+    code: 200,
+    type: 'OAuthException',
+    message:
+      '(#200) Ad account owner has NOT grant ads_management or ads_read permission, refer to https://developers.facebook.com/docs/marketing-api/get-started/authorization/#permissions-and-features for details.',
+  });
+}
+
+export function batchException(): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 0,
+    omitCode: true,
+    type: 'GraphBatchException',
+    message: 'An error has occurred. No further information is available.',
   });
 }

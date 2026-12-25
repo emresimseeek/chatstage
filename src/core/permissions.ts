@@ -3,6 +3,7 @@
 // docs: pages-api/error-codes.md
 // docs: ads-commerce/marketing-api/error-reference.md
 import {
+  authError,
   missingPermission,
   pageFeedPermissionError,
   pageReadPermissionError,
@@ -101,6 +102,13 @@ export function assertNodeEdgePermission(
     }
     if (edge === 'leadgen_forms' && (upperMethod === 'GET' || upperMethod === 'POST') && !hasScope(token, 'pages_manage_ads')) {
       throw missingPermission('pages_manage_ads');
+    }
+    return;
+  }
+
+  if (obj.type === 'WhatsAppBusinessAccount' || obj.type === 'WhatsAppBusinessPhoneNumber') {
+    if (token.type === 'app') {
+      throw authError();
     }
     return;
   }

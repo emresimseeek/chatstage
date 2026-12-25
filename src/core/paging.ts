@@ -42,9 +42,13 @@ export function parseLimit(raw: unknown, fallback = DEFAULT_PAGE_LIMIT): number 
     return fallback;
   }
   const parsed = typeof raw === 'number' ? raw : Number.parseInt(String(raw), 10);
-  if (!Number.isInteger(parsed) || parsed < 0) {
-    // Real Graph API treats non-numeric/negative limit values leniently (returns empty page, no 400).
+  if (!Number.isInteger(parsed)) {
+    // Observed on real API: non-numeric limit values return an empty page (no 400).
     return 0;
+  }
+  if (parsed < 0) {
+    // Observed on real API: negative limit values fall back to the default page size.
+    return fallback;
   }
   return Math.min(parsed, MAX_PAGE_LIMIT);
 }

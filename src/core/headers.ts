@@ -25,8 +25,9 @@ export function applyErrorHeaders(headers: Record<string, string>, err: GraphErr
   if (shouldSendWwwAuthenticate(err)) {
     headers['www-authenticate'] = buildWwwAuthenticate(err);
   }
-  // Observed on real API: bad-token parse error and invalid appsecret_proof omit facebook-api-version.
+  // Observed on real API: bad-token parse error, invalid appsecret_proof and GraphBatchException omit facebook-api-version.
   if (
+    err.errorType === 'GraphBatchException' ||
     (err.code === 190 && err.subcode === undefined && err.message.includes('Cannot parse access token')) ||
     (err.code === 100 && err.errorType === 'GraphMethodException' && err.message.includes('appsecret_proof'))
   ) {

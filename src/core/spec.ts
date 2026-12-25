@@ -61,6 +61,7 @@ export class SpecRegistry {
   readonly minVersion = 'v20.0';
   readonly #latestParsed: ParsedVersion;
   readonly #minParsed: ParsedVersion = { major: 20, minor: 0 };
+  #allEdges: Set<string> | null = null;
 
   constructor(specDir = resolve(import.meta.dirname, '..', '..', 'spec')) {
     this.meta = JSON.parse(readFileSync(join(specDir, 'meta.json'), 'utf8')) as SpecMeta;
@@ -135,6 +136,21 @@ export class SpecRegistry {
 
   getEnum(enumName: string): readonly string[] | undefined {
     return Object.hasOwn(this.enums, enumName) ? this.enums[enumName] : undefined;
+  }
+
+  /** Returns true when an edge name is declared on any object type in the specification. */
+  hasEdgeAnywhere(edge: string): boolean {
+    if (!this.#allEdges) {
+      this.#allEdges = new Set<string>();
+      for (const obj of Object.values(this.objects)) {
+        for (const api of obj.apis) {
+          if (api.endpoint) {
+            this.#allEdges.add(api.endpoint);
+          }
+        }
+      }
+    }
+    return this.#allEdges.has(edge);
   }
 
   listAllEdges(): Array<{ objectType: string; method: string; endpoint: string; returnType?: string }> {

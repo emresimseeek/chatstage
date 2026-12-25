@@ -3,6 +3,7 @@ import { assertScopes, resolveAuth } from './auth.ts';
 import { handleBatchRequest, handleIdsLookup } from './batch.ts';
 import {
   GraphError,
+  internalError,
   toErrorBody,
   unknownField,
   unknownObject,
@@ -151,8 +152,10 @@ export class GraphRouter {
         }
         return this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders);
       }
-      const message = err instanceof Error ? err.message : 'Unexpected simulator error';
-      const fallback = new GraphError({ status: 500, code: 1, type: 'OAuthException', message });
+      const cause = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+      console.error(`[meta-sim] unhandled error on ${req.method} ${req.path} (${traceId}): ${cause}`);
+      const fallback = internalError();
+      applyErrorHeaders(responseHeaders, fallback);
       return this.#finalize({ status: 500, body: toErrorBody(fallback, traceId) }, responseHeaders);
     }
   }
@@ -272,6 +275,9 @@ export class GraphRouter {
     assertNodeEdgePermission(ctx, parent, edge, method);
     const edgeSpec = this.#sim.spec.getEdge(parent.type, edge, method);
     if (!edgeSpec) {
+      if (method === 'GET' && this.#sim.spec.hasEdgeAnywhere(edge)) {
+        throw unknownField(edge, parent.type);
+      }
       const hasAnyEdge = this.#sim.spec.getObject(parent.type)?.apis.some((a) => a.endpoint === edge) ?? false;
       if (!hasAnyEdge) {
         throw unknownPath(`/${edge}`);
@@ -346,7 +352,12 @@ export class GraphRouter {
     throw unsupportedRequest(method, `${nodeId}/${edge}`);
   }
 
-  serializeObject(ctx: RequestContext, obj: GraphObject, selections: readonly FieldSelection[]): Record<string, unknown> {
+  serializeObject(
+    ctx: RequestContext,
+    obj: GraphObject,
+    selections: readonly FieldSelection[],
+    isNested = false,
+  ): Record<string, unknown> {
     if (selections.length === 0) {
       const nodeHooks = this.#getHooks(obj.type);
       const defaultHook = nodeHooks.find((h) => h.defaultFields && h.defaultFields.length > 0);
@@ -367,6 +378,8 @@ export class GraphRouter {
     const out: Record<string, unknown> = {};
     const nodeHooks = this.#getHooks(obj.type);
     const objSpec = this.#sim.spec.getObject(obj.type);
+    // Observed on real API: a single top-level unknown field errors, while nested or multi-field lists ignore unknowns.
+    const ignoreUnknown = isNested || selections.length > 1;
 
     for (const sel of selections) {
       const computed = this.#readComputedField(nodeHooks, ctx, obj, sel.name);
@@ -386,12 +399,14 @@ export class GraphRouter {
         continue;
       }
       if (objSpec) {
+        if (ignoreUnknown) continue;
         throw unknownField(sel.name, obj.type);
       }
       if (Object.hasOwn(obj.fields, sel.name)) {
         out[sel.name] = obj.fields[sel.name];
         continue;
       }
+      if (ignoreUnknown) continue;
       throw unknownField(sel.name, obj.type);
     }
 
@@ -418,6 +433,18 @@ export class GraphRouter {
     return { found: false, value: undefined };
   }
 
+  #expandObjectRef(ctx: RequestContext, rec: Record<string, unknown>, subfields: readonly FieldSelection[]): unknown {
+    if (typeof rec.id === 'string') {
+      const linked = this.#sim.store.getObject(rec.id);
+      if (linked) return this.serializeObject(ctx, linked, subfields, true);
+    }
+    const out: Record<string, unknown> = {};
+    for (const sub of subfields) {
+      if (Object.hasOwn(rec, sub.name)) out[sub.name] = rec[sub.name];
+    }
+    return out;
+  }
+
   #readSpecField(ctx: RequestContext, obj: GraphObject, sel: FieldSelection, fieldType: string): unknown {
     const raw = obj.fields[sel.name];
     if (sel.subfields && sel.subfields.length > 0) {
@@ -425,41 +452,22 @@ export class GraphRouter {
       if (typeof raw === 'string') {
         const linked = this.#sim.store.getObject(raw);
         if (linked && (inner === linked.type || this.#sim.spec.getObject(linked.type))) {
-          return this.serializeObject(ctx, linked, sel.subfields);
+          return this.serializeObject(ctx, linked, sel.subfields, true);
         }
       }
       if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-        const rec = raw as Record<string, unknown>;
-        if (typeof rec.id === 'string') {
-          const linked = this.#sim.store.getObject(rec.id);
-          if (linked) {
-            return this.serializeObject(ctx, linked, sel.subfields);
-          }
-        }
-        return this.#pickInlineSubfields(rec, sel.subfields);
+        return this.#expandObjectRef(ctx, raw as Record<string, unknown>, sel.subfields);
       }
     }
-    if (raw !== undefined) {
-      return raw;
-    }
+    if (raw !== undefined) return raw;
     if (sel.name === 'created_time') return new Date(obj.created).toISOString().replace(/\.\d{3}Z$/, '+0000');
     if (sel.name === 'updated_time') return new Date(obj.updated).toISOString().replace(/\.\d{3}Z$/, '+0000');
     return undefined;
   }
 
-  #pickInlineSubfields(rec: Record<string, unknown>, subfields: readonly FieldSelection[]): Record<string, unknown> {
-    const out: Record<string, unknown> = {};
-    for (const sub of subfields) {
-      if (Object.hasOwn(rec, sub.name)) {
-        out[sub.name] = rec[sub.name];
-      }
-    }
-    return out;
-  }
-
   #expandEdge(ctx: RequestContext, obj: GraphObject, sel: FieldSelection): unknown {
     const items = this.#sim.store.listConnected(obj.id, sel.name);
-    const serialized = items.map((child) => this.serializeObject(ctx, child, sel.subfields ?? []));
+    const serialized = items.map((child) => this.serializeObject(ctx, child, sel.subfields ?? [], true));
     const limit = getNumericModifier(sel, 'limit');
     const afterMod = sel.modifiers.find((m) => m.name === 'after')?.args[0];
     const beforeMod = sel.modifiers.find((m) => m.name === 'before')?.args[0];
@@ -471,18 +479,9 @@ export class GraphRouter {
   }
 
   #expandValue(ctx: RequestContext, value: unknown, sel: FieldSelection): unknown {
-    if (!sel.subfields || sel.subfields.length === 0) {
-      return value;
-    }
+    if (!sel.subfields || sel.subfields.length === 0) return value;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const rec = value as Record<string, unknown>;
-      if (typeof rec.id === 'string') {
-        const linked = this.#sim.store.getObject(rec.id);
-        if (linked) {
-          return this.serializeObject(ctx, linked, sel.subfields);
-        }
-      }
-      return this.#pickInlineSubfields(rec, sel.subfields);
+      return this.#expandObjectRef(ctx, value as Record<string, unknown>, sel.subfields);
     }
     return value;
   }

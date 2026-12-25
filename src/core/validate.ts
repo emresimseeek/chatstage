@@ -46,11 +46,42 @@ function coerceJsonIfString(value: unknown): unknown {
   return value;
 }
 
+export interface ValidateParamsOptions {
+  /** Skip checking required parameters (e.g. when a handler enforces custom state checks first). */
+  skipRequired?: boolean;
+  /** Only validate the listed parameters. */
+  onlyParams?: readonly string[];
+  /** Skip validating the listed parameters. */
+  skipParams?: readonly string[];
+  /** Do not throw for missing required parameters in this list. */
+  ignoreMissing?: readonly string[];
+}
+
+function coerceListValue(value: unknown, inner: string, spec: SpecRegistry): unknown {
+  const parsed = coerceJsonIfString(value);
+  if (Array.isArray(parsed)) {
+    return parsed;
+  }
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (trimmed.length === 0) {
+      return [];
+    }
+    if (spec.getEnum(inner) || inner === 'string') {
+      return trimmed.split(',').map((item) => item.trim()).filter(Boolean);
+    }
+    return [parsed];
+  }
+  return parsed;
+}
+
 function validateScalar(paramName: string, value: unknown, typeName: string, spec: SpecRegistry): unknown {
   const enumValues = spec.getEnum(typeName);
   if (enumValues) {
     const str = String(value);
-    if (!enumValues.includes(str)) {
+    const lower = str.toLowerCase();
+    // Observed on real API: enum matching is case-insensitive while errors report spec casing.
+    if (!enumValues.some((entry) => entry.toLowerCase() === lower)) {
       throw invalidEnum(paramName, value, enumValues);
     }
     return str;
@@ -101,13 +132,26 @@ function validateScalar(paramName: string, value: unknown, typeName: string, spe
   }
 }
 
-export function validateParams(api: SpecApi, rawParams: Params, spec: SpecRegistry): Params {
+export function validateParams(
+  api: SpecApi,
+  rawParams: Params,
+  spec: SpecRegistry,
+  options?: ValidateParamsOptions,
+): Params {
   const paramMap = new Map(api.params.map((p) => [p.name, p]));
+  const onlySet = options?.onlyParams ? new Set(options.onlyParams) : null;
+  const skipSet = options?.skipParams ? new Set(options.skipParams) : null;
+  const ignoreMissingSet = options?.ignoreMissing ? new Set(options.ignoreMissing) : null;
   const normalized: Params = {};
 
-  for (const param of api.params) {
-    if (param.required && (rawParams[param.name] === undefined || rawParams[param.name] === null || rawParams[param.name] === '')) {
-      throw missingParameter(param.name);
+  if (!options?.skipRequired) {
+    for (const param of api.params) {
+      if (onlySet && !onlySet.has(param.name)) continue;
+      if (skipSet && skipSet.has(param.name)) continue;
+      if (ignoreMissingSet && ignoreMissingSet.has(param.name)) continue;
+      if (param.required && (rawParams[param.name] === undefined || rawParams[param.name] === null || rawParams[param.name] === '')) {
+        throw missingParameter(param.name);
+      }
     }
   }
 
@@ -115,6 +159,8 @@ export function validateParams(api: SpecApi, rawParams: Params, spec: SpecRegist
     if (UNIVERSAL_PARAMS.has(key)) {
       continue;
     }
+    if (onlySet && !onlySet.has(key)) continue;
+    if (skipSet && skipSet.has(key)) continue;
     const def = paramMap.get(key);
     if (!def) {
       // Observed on real API (GET and POST): unknown top-level parameters are ignored.
@@ -125,7 +171,7 @@ export function validateParams(api: SpecApi, rawParams: Params, spec: SpecRegist
     }
     const { isList, inner } = unwrapListType(def.type);
     if (isList) {
-      const parsed = coerceJsonIfString(value);
+      const parsed = coerceListValue(value, inner, spec);
       if (!Array.isArray(parsed)) {
         throw invalidParameter(`Parameter ${key} must be a JSON array`, key);
       }
@@ -136,6 +182,22 @@ export function validateParams(api: SpecApi, rawParams: Params, spec: SpecRegist
   }
 
   return normalized;
+}
+
+/** Validates request params against the compiled spec API for a node (`endpoint === ''`) or edge. */
+export function validateEndpointParams(
+  spec: SpecRegistry,
+  typeName: string,
+  endpoint: string,
+  method: string,
+  rawParams: Params,
+  options?: ValidateParamsOptions,
+): Params | null {
+  const api = endpoint === '' ? spec.getNodeApi(typeName, method) : spec.getEdge(typeName, endpoint, method);
+  if (!api) {
+    return null;
+  }
+  return validateParams(api, rawParams, spec, options);
 }
 
 export function isValidateOnly(params: Params): boolean {

@@ -1,5 +1,5 @@
 // Graph API batch requests, multi-object `ids=` lookup and `method=` override support.
-import { GraphError, idsDeprecatedError, invalidParameter, toErrorBody } from './errors.ts';
+import { batchException, GraphError, idsDeprecatedError, invalidParameter, toErrorBody } from './errors.ts';
 import type { IncomingRequest, OutgoingResponse, Params, RequestContext } from './types.ts';
 
 interface BatchItemInput {
@@ -123,13 +123,13 @@ export async function handleBatchRequest(ctx: RequestContext): Promise<OutgoingR
     try {
       items = JSON.parse(rawBatch) as unknown;
     } catch {
-      throw invalidParameter('batch parameter must be valid JSON', 'batch');
+      throw batchException();
     }
   } else {
     items = rawBatch;
   }
   if (!Array.isArray(items)) {
-    throw invalidParameter('batch parameter must be a JSON array', 'batch');
+    throw batchException();
   }
   if (items.length > ctx.config.maxBatchSize) {
     throw invalidParameter(`Batch requests are limited to ${ctx.config.maxBatchSize} items`, 'batch');
@@ -141,7 +141,13 @@ export async function handleBatchRequest(ctx: RequestContext): Promise<OutgoingR
 
   for (const entry of items) {
     if (entry === null || typeof entry !== 'object') {
-      throw invalidParameter('Each batch item must be an object', 'batch');
+      const err = invalidParameter('Each batch item must be an object', 'batch');
+      outputs.push({
+        code: err.status,
+        headers: includeHeaders ? [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }] : [],
+        body: JSON.stringify(toErrorBody(err, ctx.traceId)),
+      });
+      continue;
     }
     const spec = entry as BatchItemInput;
     if (spec.depends_on && !namedResults.has(spec.depends_on)) {
