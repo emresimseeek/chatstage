@@ -16,7 +16,7 @@ Not affiliated with, endorsed by, or connected to Meta; product and API names be
 ## Features
 
 - **Messaging channels** — WhatsApp Cloud API, Messenger, and Instagram messaging with templates, media, interactive messages, statuses, and 24-hour windows.
-- **Voice calls** — WhatsApp Business Calling WebRTC signalling directly between your application and the built-in browser phone.
+- **Voice & video calls** — WhatsApp Business Calling and Messenger voice/video calling WebRTC signalling directly between your application and the built-in browser phone.
 - **Built-in screen** — Customer phone view, WhatsApp templates and flows, business settings, ads manager, webhook log, and rate-limit controls.
 - **OAuth & Business** — Login dialog, Embedded Signup v4, token exchange, `debug_token`, permissions, and portfolio verification states.
 - **Ads & growth** — Campaigns, ad sets, ads, deterministic insights, audiences, Conversions API, lead forms, and product catalogs.
