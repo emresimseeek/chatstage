@@ -12,7 +12,7 @@ import {
   unknownField,
   unknownObject,
 } from '../../core/errors.ts';
-import { parseFields } from '../../core/fields.ts';
+import { buildNestedEdgeRequest, parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { assertPageReadPermission } from '../../core/permissions.ts';
 import { nodeType } from '../../core/route-match.ts';
@@ -118,7 +118,7 @@ function serializeMeFields(ctx: RequestContext, obj: { id: string; type: string;
   return out;
 }
 
-function handleMe(ctx: RequestContext): { status: number; body: Record<string, unknown> } {
+async function handleMe(ctx: RequestContext): Promise<{ status: number; body: Record<string, unknown> }> {
   if (ctx.token?.type === 'app') {
     throw appTokenMeError();
   }
@@ -129,7 +129,39 @@ function handleMe(ctx: RequestContext): { status: number; body: Record<string, u
   if (obj.type === 'Page') {
     assertPageReadPermission(ctx, obj);
   }
-  return { status: 200, body: serializeMeFields(ctx, obj) };
+  const rawFields = ctx.req.query.get('fields') ?? asString(ctx.req.params.fields);
+  const selections = parseFields(rawFields);
+  const hasEdge = selections.some((sel) => !Object.hasOwn(obj.fields, sel.name) && ctx.spec.getEdge(obj.type, sel.name, 'GET'));
+  if (!hasEdge) {
+    return { status: 200, body: serializeMeFields(ctx, obj) };
+  }
+  const out: Record<string, unknown> = { id: obj.id };
+  const ignoreUnknown = selections.length > 1;
+  for (const sel of selections) {
+    const val = obj.fields[sel.name];
+    if (sel.subfields && sel.subfields.length > 0 && typeof val === 'string') {
+      const linked = ctx.store.getObject(val);
+      if (linked) {
+        const nested: Record<string, unknown> = { id: linked.id };
+        for (const sub of sel.subfields) {
+          if (Object.hasOwn(linked.fields, sub.name)) nested[sub.name] = linked.fields[sub.name];
+        }
+        out[sel.name] = nested;
+        continue;
+      }
+    }
+    if (val !== undefined && val !== null && val !== '') {
+      out[sel.name] = val;
+    } else if (sel.name === 'id') {
+      out.id = obj.id;
+    } else if (ctx.dispatchGraph && ctx.spec.getEdge(obj.type, sel.name, 'GET')) {
+      const res = await ctx.dispatchGraph(buildNestedEdgeRequest(ctx, obj, sel));
+      if (res.status === 200) out[sel.name] = res.body;
+    } else if (!ignoreUnknown) {
+      throw unknownField(sel.name, obj.type);
+    }
+  }
+  return { status: 200, body: out };
 }
 
 function handleMeAccounts(ctx: RequestContext): { status: number; body: unknown } {
