@@ -1,85 +1,52 @@
-# chatstage
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg" />
+    <img src="docs/images/logo-light.svg" alt="chatstage" width="220" />
+  </picture>
+</p>
 
-A local simulator of the Meta business platform for development and end-to-end tests: Graph API, WhatsApp Cloud API with voice calls,
-Messenger, Instagram, Pages, Business Manager, OAuth, Marketing API, audiences, conversions, leads, and catalogs. It never contacts Meta.
+A local stand-in for the Meta business platform for development and end-to-end tests.
 
-## Start
+Not affiliated with, endorsed by, or connected to Meta; product and API names belong to their respective owners.
 
-```bash
+![chatstage phone view](docs/images/phone.png)
+
+`chatstage` runs Graph API, WhatsApp Cloud API, WebRTC voice calling, Messenger, Instagram, Pages, Business Manager, OAuth, and Marketing API locally with zero runtime dependencies. It validates requests against the compiled API specification (`spec/`) and never contacts Meta.
+
+## Features
+
+- **Messaging channels** — WhatsApp Cloud API, Messenger, and Instagram messaging with templates, media, interactive messages, statuses, and 24-hour windows.
+- **Voice calls** — WhatsApp Business Calling WebRTC signalling directly between your application and the built-in browser phone.
+- **Built-in screen** — Customer phone view, WhatsApp templates and flows, business settings, ads manager, webhook log, and rate-limit controls.
+- **OAuth & Business** — Login dialog, Embedded Signup v4, token exchange, `debug_token`, permissions, and portfolio verification states.
+- **Ads & growth** — Campaigns, ad sets, ads, deterministic insights, audiences, Conversions API, lead forms, and product catalogs.
+- **Faults & limits** — Controlled clock, error injection, latency, dropped webhooks, retry schedules, and documented rate limits.
+
+## Quickstart
+
+Requires Node.js 26 (see `.nvmrc`). No package install is needed to run the server.
+
+```sh
+git clone https://github.com/emresimseeek/chatstage.git
+cd chatstage
 npm start
 ```
 
-Or with Docker Compose:
+Open `http://127.0.0.1:4700/` for the screen. Point your application at `http://127.0.0.1:4700` (HTTP) or `https://127.0.0.1:4743` (HTTPS with `NODE_EXTRA_CA_CERTS=data/ca.pem`).
 
-```bash
-docker compose up
-```
+## Documentation
 
-Requires Node.js 26 (see `.nvmrc`) with no runtime dependencies. Development tools install with `pnpm install`.
+- [Install](docs/install.md) — Node.js, Docker Compose, and Kubernetes (Helm)
+- [Configuration](docs/configuration.md) — every `CHATSTAGE_*` setting and default
+- [Connecting an application](docs/connecting.md) — addresses, tokens, webhooks, and TLS
+- [Control API](docs/control-api.md) — `/_sim/*` endpoints, screen contract, and events
+- [Limits and faults](docs/limits-and-faults.md) — rate limits, retries, health states, and fault injection
+- [Coverage](docs/coverage.md) — generated list of simulated and stored specification edges
+- [Known differences](docs/differences.md) — specification differences and limitations
+- [Architecture](ARCHITECTURE.md) — engine layout, modules, and checks
+- [Conformance](docs/conformance.md) — SDK and documented-example check results
+- [Call peer example](examples/call-peer/README.md) — dependency-free WebRTC calling peer
 
-## Addresses
+## Contributing
 
-- Screen (UI): `http://127.0.0.1:4700/`
-- Graph API over HTTP: `http://127.0.0.1:4700`
-- Graph API over HTTPS: `https://127.0.0.1:4743`
-- Generated local CA certificate: `data/ca.pem` (override with `CHATSTAGE_CA_OUT`)
-- Control API (loopback only unless `CHATSTAGE_CONTROL_FROM` permits more): `http://127.0.0.1:4700/_sim/*`
-
-Environment variables: `CHATSTAGE_HOST`, `CHATSTAGE_HTTP_PORT`, `CHATSTAGE_HTTPS_PORT`, `CHATSTAGE_PUBLIC_URL`, `CHATSTAGE_TLS_NAMES`,
-`CHATSTAGE_CA_OUT`, `CHATSTAGE_TRUST`, `CHATSTAGE_DATA`, `CHATSTAGE_CONTROL_FROM`.
-Meta host headers (`graph.facebook.com`, `graph.instagram.com`, `graph-video.facebook.com`, `lookaside.fbsbx.com`) are recognised.
-
-## Connect a product
-
-1. Point your product's Graph base URL to `http://127.0.0.1:4700` or `https://127.0.0.1:4743`.
-2. For HTTPS, trust `data/ca.pem` (for example, `NODE_EXTRA_CA_CERTS=data/ca.pem`).
-3. Read seeded IDs and visibly invented tokens from `GET http://127.0.0.1:4700/_sim/world`.
-4. Register webhooks via `POST /{app_id}/subscriptions` (runs the `hub.challenge` handshake and signs deliveries with `X-Hub-Signature-256`) and subscribe each asset via `POST /{page_id|ig_id|waba_id}/subscribed_apps`.
-
-## Screen
-
-Open `http://127.0.0.1:4700/` for the built-in browser screen: customer phone view across WhatsApp, Messenger and Instagram,
-WebRTC voice call controls, ads manager, webhook delivery log, and fault injection toggles.
-
-## Control API
-
-Core endpoints under `/_sim`:
-
-- `GET /_sim/health`, `POST /_sim/reset`, `GET /_sim/world`, `GET /_sim/coverage`
-- `GET /_sim/events` (`?stream=1` or `Accept: text/event-stream` for SSE)
-- `GET /_sim/webhooks`, `POST /_sim/webhooks/replay`, `POST /_sim/webhooks/dispatch`
-- `GET|POST /_sim/faults`, `GET|POST /_sim/clock`, `GET|POST /_sim/objects`, `GET /_sim/media/:id`
-
-Module control routes live under `/_sim/<module>/*` (see `docs/contracts.md`).
-
-## Faults
-
-Inject errors, latency, dropped webhooks, and restricted accounts at runtime via `POST /_sim/faults`:
-
-- `rules`: array of `{ id, enabled, pathPrefix?, objectId?, errorCode?, errorSubcode?, httpStatus?, message?, delayMs?, dropWebhook?, remaining? }`
-- `restrictedAccountIds`: array of object IDs returning HTTP 403 (`code: 1404163`)
-
-For WhatsApp, account and phone-number health states default to `ok` (everything allowed, no `errors[]` in `health_status`). You can switch them independently per account or number (values: `ok`, `unverified`, `locked`, `unregistered`, `payment_missing`):
-
-- `GET|POST /_sim/whatsapp/accounts/:wabaId/state` (`health_state`, `business_verification_status`, `account_review_status`, `ownership_type`)
-- `GET|POST /_sim/whatsapp/phones/:phoneId/state` (`health_state`, `status`, `quality_rating`, `code_verification_status`, `name_status`, `messaging_limit_tier`)
-- `GET /_sim/whatsapp/businesses` exposes `waba_id`, `health_state`, `account_health_state`, and computed `health_status` for the phone screen.
-
-When restricted, sending returns `131031` (`locked`), `133010` (`unregistered`), or `141006` (`payment_missing`), and `health_status.entities[].errors` reports the matching entry.
-
-## Limits of what it proves
-
-chatstage validates requests against Meta's compiled specification (`spec/`, version recorded in `docs/coverage.md`) and documented behaviour.
-It does not prove undocumented server quirks, live review outcomes, real carrier/payment delivery, or Meta rate-limit behaviour under production load.
-Edges without module behaviour are listed as `stored` in `docs/coverage.md`.
-
-## Scripts
-
-- `npm start`: run the simulator
-- `npm run check`: run `tsc --noEmit` and structural checks (file/function size, module isolation, SQL scope, route collisions)
-- `npm test`: run unit tests (`node --test`)
-- `npm run build-spec`: compile `spec/*.json` from local reference specs
-- `npm run coverage`: regenerate `docs/coverage.md`
-- `npm run conformance`: run SDK conformance checks
-
-This project is not affiliated with or endorsed by Meta.
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md). Third-party specification notices are in [NOTICE](NOTICE).
