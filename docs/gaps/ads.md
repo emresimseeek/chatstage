@@ -1,0 +1,12 @@
+# Gaps (ads)
+
+- **Invented metrics.** All Ads Insights metrics (`impressions`, `reach`, `clicks`, `inline_link_clicks`, `spend`, `actions`, `action_values`, `cost_per_action_type`, `purchase_roas`), reach estimates, delivery estimates, and Ad Library entries are invented deterministically from a fixed local seed (`/_sim/ads/settings` field `seed`) and are clearly disclosed in `metricsNotice`. They do not reflect real Meta auctions or audience sizes.
+- **Currency minimum daily budgets.** `reference/docs/ads-commerce/marketing-api/currencies.md` publishes currency offsets (`1` or `100`), not an exact minimum daily budget table for every currency. Non-USD minimum daily budgets in `src/modules/ads/constants.ts` are approximate minor-unit values derived from the USD $1.00 baseline.
+- **Objective / optimization_goal / billing_event matrix.** No single exhaustive machine-readable matrix was found in `reference/spec/`. The compatibility table in `src/modules/ads/constants.ts` covers the documented ODAX (`OUTCOME_*`) and legacy objectives.
+- **Ad Library (`/ads_archive`).** No local Markdown page was found under `reference/docs/` for `ads_archive`; the handler provides a minimal documented response shape for local testing.
+- **Async insights reports (`AdReportRun`).** Reports complete synchronously on `POST /{id}/insights` with `async_status: "Job Completed"` and `async_percent_completion: 100`. Delayed multi-stage polling is not yet modeled.
+- **Engine route fallthrough & `validate_only` on updates.** Requested in `tmp/engine-requests.md`:
+  - Shared edge routes (`/:id/insights`, `/:id/users`, `/:id/adlabels`, `/:id/ads`) currently have no engine fallthrough predicate, so `ads` handles only ads node types and returns `unsupportedRequest` for others.
+  - `execution_options=["validate_only"]` is implemented on creation routes (`campaigns`, `adsets`, `ads`, `adcreatives`). Update calls (`POST /{object_id}`) still pass through the generic engine in `src/core/router.ts`, which always persists on `POST`.
+- **Ad rules execution.** `POST /{rule_id}/execute` records a manual history entry and returns `{ "success": true }`; full evaluation-spec expression execution against live insights thresholds is not implemented.
+- **Ad creatives / video uploads.** Uploaded images and videos store raw bytes in `SimStore` media storage and return fixed placeholder dimensions (`1200x628`) and video length (`15s`). External `file_url` downloading is intentionally disabled (no outbound network calls).
