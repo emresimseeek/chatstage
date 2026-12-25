@@ -6,7 +6,7 @@ import { installActivityWebhookObserver, recordGraphCall } from '../control/acti
 import { createControlHandler, type SecretsView } from '../control/index.ts';
 import { tryServeUiFile } from '../control/static.ts';
 import { renderDialogGatePage } from '../modules/oauth/gate.ts';
-import { createSipService, registerSipService, type SipService } from '../modules/calling/sip/index.ts';
+import { startSipSubsystem } from '../modules/calling/sip/bootstrap.ts';
 import { resolveSeedMode, SEED_IDS, SEED_SECRETS, seedWorld } from '../../seed/index.ts';
 import {
   AccessController,
@@ -453,18 +453,13 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     },
   });
   let caPem: string | null = null;
+  const upgradeHandlers = [...(opts.upgradeHandlers ?? [])];
   const handleRequest = makeRequestHandler(config, simContext, store, spec, router, access, controlHandler, () => shuttingDown, () => caPem);
-  const { httpServer, httpsServer, httpPort, httpsPort } = await createHttpListeners(config, opts, handleRequest, (pem) => { caPem = pem; });
-  let sipService: SipService | null = null;
-  let sipPort = 0;
-  if (config.sipPort !== undefined) {
-    const sipNames = [...new Set([...config.tlsNames, 'wa.meta.vc'])];
-    const sipTls = createLocalTls(sipNames, config.caOutPath, Date.now(), config.dataDir);
-    if (!caPem) caPem = sipTls.caPem;
-    sipService = createSipService(simContext, { tls: { certPem: sipTls.certPem, keyPem: sipTls.keyPem } });
-    registerSipService(simContext, sipService);
-    sipPort = await sipService.start();
-  }
+  const sip = config.sipPort !== undefined ? await startSipSubsystem(config, simContext, access, upgradeHandlers) : null;
+  if (sip) caPem = sip.caPem;
+  const { httpServer, httpsServer, httpPort, httpsPort } = await createHttpListeners(config, { ...opts, upgradeHandlers }, handleRequest, (pem) => { caPem = pem; });
+  const sipService = sip?.sipService ?? null;
+  const sipPort = sip?.sipPort ?? 0;
   applyListeningPorts(config, httpPort, httpsPort);
 
   const pruneTimer = config.mode === 'server'

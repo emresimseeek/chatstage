@@ -77,6 +77,25 @@ describe('SDES SDP and DTMF', () => {
     assert.throws(() => parseSdesSdp('v=0\r\ns=-\r\nt=0 0\r\nm=audio 3480 RTP/SAVP 111\r\nc=IN IP4 127.0.0.1\r\na=rtpmap:111 opus/48000/2\r\n'), SipMediaError);
   });
 
+  it('skips unsupported fallback a=crypto suites when a supported suite is offered', () => {
+    const sdp = [
+      'v=0',
+      'o=- 1 1 IN IP4 127.0.0.1',
+      's=-',
+      'c=IN IP4 127.0.0.1',
+      't=0 0',
+      'm=audio 16012 RTP/SAVP 107 102',
+      'a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:uHm2BY8be9a/zwqomE4D3H0F8VWUg19UMdvwZaiY',
+      'a=crypto:2 AES_256_CM_HMAC_SHA1_80 inline:QLV3ZY9txRyCXoxXzUE0cgydPa9kgKJ5n9aLcOVthyGjfrP+DVabks2hxWSxXQ==',
+      'a=rtpmap:107 opus/48000/2',
+      'a=rtpmap:102 telephone-event/8000',
+      'a=sendrecv',
+    ].join('\r\n') + '\r\n';
+    const parsed = parseSdesSdp(sdp);
+    assert.equal(parsed.crypto.length, 1);
+    assert.equal(parsed.crypto[0]?.suite, 'AES_CM_128_HMAC_SHA1_80');
+  });
+
   it('encodes, decodes, and deduplicates RFC 4733 DTMF digits', () => {
     const decoder = new DtmfDecoder();
     for (const digit of ['5', '*', '#', 'A']) {

@@ -134,6 +134,8 @@ export interface StoredCall {
   direction: CallDirection;
   state: CallState;
   signaling?: 'GRAPH_API' | 'SIP';
+  key_exchange?: 'DTLS' | 'SDES';
+  media_ws?: string;
   sdp_offer: string;
   sdp_answer: string | null;
   pre_accept_sdp: string | null;
@@ -161,6 +163,8 @@ export interface PublicCall {
   direction: CallDirection;
   state: CallState;
   signaling?: 'GRAPH_API' | 'SIP';
+  key_exchange?: 'DTLS' | 'SDES';
+  media_ws?: string;
   sdp_offer: string;
   sdp_answer: string | null;
   started_at: number;
@@ -194,6 +198,9 @@ export function toPublicCall(call: StoredCall): PublicCall {
     contact: call.contact,
     direction: call.direction,
     state: call.state,
+    ...(call.signaling ? { signaling: call.signaling } : {}),
+    ...(call.key_exchange ? { key_exchange: call.key_exchange } : {}),
+    ...(call.media_ws ? { media_ws: call.media_ws } : {}),
     sdp_offer: call.sdp_offer,
     sdp_answer: call.sdp_answer,
     started_at: call.started_at,

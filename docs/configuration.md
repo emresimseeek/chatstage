@@ -55,6 +55,106 @@ All runtime settings are read from `CHATSTAGE_*` environment variables (`src/cor
 
 Outbound SIP-over-TLS connections reuse `CHATSTAGE_TRUST` for additional trusted CA files and `CHATSTAGE_OUTBOUND_HOSTS` for allowlisting private/loopback SIP hosts in `server` mode.
 
+## Voice calls over SIP
+
+SIP calling is disabled by default so the simulator opens no extra TCP/UDP ports unless requested.
+
+### Enabling on the simulator
+
+Set `CHATSTAGE_SIP_PORT` (for example `5061`) to start the SIP-over-TLS server and WebSocket media bridge. For `SDES` media, also set `CHATSTAGE_SIP_MEDIA_PORTS` (small UDP range such as `40000-40020`) and `CHATSTAGE_SIP_MEDIA_ADDRESS` (the IP or hostname reachable from your SIP server). If your SIP server uses a self-signed or private CA certificate, add that CA file path to `CHATSTAGE_TRUST`.
+
+### Number settings
+
+Configure the business phone number via `POST /<PHONE_NUMBER_ID>/settings`:
+
+```json
+{
+  "calling": {
+    "status": "ENABLED",
+    "srtp_key_exchange_protocol": "SDES",
+    "sip": {
+      "status": "ENABLED",
+      "webhook_delivery": "ENABLED",
+      "servers": [
+        {
+          "hostname": "sip.example.com",
+          "port": 5061,
+          "request_uri_user_params": { "tgrp": "wacall" }
+        }
+      ]
+    }
+  }
+}
+```
+
+Retrieve the generated SIP password with `GET /<PHONE_NUMBER_ID>/settings?include_sip_credentials=true`. While `sip.status` is `ENABLED`, Graph API `POST /<PHONE_NUMBER_ID>/calls` requests are rejected with error `131055`. To rotate the password, disable SIP with `servers: []` and then re-enable with your server.
+
+### Ports
+
+- **TCP `CHATSTAGE_SIP_PORT`** (default unset; Meta uses `5061`): inbound business-initiated SIP over TLS.
+- **UDP `CHATSTAGE_SIP_MEDIA_PORTS`**: muxed SRTP/SRTCP audio ports for `SDES` calls (one port allocated per active call and released on teardown).
+- **HTTP/HTTPS port**: `WS /_sim/calling/sip/media/<callId>` carries Opus frames between the browser and the server for `SDES` calls (same-origin and auth-checked).
+
+### Asterisk example (`pjsip.conf`)
+
+```ini
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+cert_file=/etc/asterisk/certs/server.pem
+priv_key_file=/etc/asterisk/certs/server.key
+ca_list_file=/etc/asterisk/certs/sim-ca.pem
+method=tlsv1_2
+verify_server=yes
+
+[sim-auth]
+type=auth
+auth_type=userpass
+username=15550100070
+password=<sip_user_password>
+
+[from-sim]
+type=endpoint
+transport=transport-tls
+context=from-sim
+disallow=all
+allow=opus
+media_encryption=sdes
+dtmf_mode=rfc4733
+auth=sim-auth
+rtp_symmetric=yes
+direct_media=no
+
+[to-sim-aor]
+type=aor
+contact=sip:wa.meta.vc:5061;transport=tls
+
+[to-sim]
+type=endpoint
+transport=transport-tls
+context=to-sim
+disallow=all
+allow=opus
+media_encryption=sdes
+dtmf_mode=rfc4733
+outbound_auth=sim-auth
+aors=to-sim-aor
+outbound_proxy=sip:sim.example.com:5061\;transport=tls\;lr
+from_user=15550100070
+from_domain=sip.example.com
+rtp_symmetric=yes
+direct_media=no
+```
+
+### Limits and caveats
+
+- One SIP server is routed per phone number (`servers[0]`).
+- `REGISTER` returns `403 Forbidden`; re-`INVITE` returns `500 Internal Server Error`.
+- `SDES` audio in the browser requires a secure context (HTTPS or `localhost`) plus WebCodecs `AudioEncoder`/`AudioDecoder` (Opus) and `AudioWorklet`. Browsers without them show a notice while SIP signaling continues.
+- Without a browser, `POST /_sim/calling/calls/<id>/answer` accepts `source: "silence"` or `"tone"` for automated trials.
+- Inbound mTLS client certificate checks are not enforced by the simulator server.
+
 ## Retention (`server` mode)
 
 Background pruning runs every 60 seconds using real wall-clock timestamps (`stored_at`), unaffected by changes to the simulated clock.

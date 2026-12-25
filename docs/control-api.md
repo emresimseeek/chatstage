@@ -96,14 +96,15 @@ Stream events (`GET /_sim/events?stream=1`): `chat.message`, `chat.status`, `cha
 
 | Call under `/_sim/calling` | Does |
 | --- | --- |
-| `POST /calls` | Customer calls: `{ business, contact, sdp }` |
-| `POST /calls/{id}/answer` | Customer answers a business call: `{ sdp }` |
+| `POST /calls` | Customer calls: `{ business, contact, sdp? }` (`sdp` optional for SIP SDES numbers) |
+| `POST /calls/{id}/answer` | Customer answers a business call: `{ sdp?, source?: "silence" \| "tone" }` (`sdp` optional for SIP SDES calls) |
 | `POST /calls/{id}/decline`, `POST /calls/{id}/hangup` | Customer declines or ends |
 | `GET /calls`, `GET /calls/{id}` | List or inspect calls |
 | `GET /permissions/{business}/{contact}`, `POST` | Read or set call permission (`{ state: "none" \| "temporary" \| "permanent", until }`) |
 | `POST /permissions/{business}/{contact}/request` | Apply call permission request limits (`1/24h`, `2/7d` prod; `25/24h`, `100/7d` sandbox) |
+| `WS /_sim/calling/sip/media/{id}` | Same-origin authenticated WebSocket carrying Opus binary frames and `{ type: "dtmf", digit }` JSON for active SIP SDES calls |
 
-Call shape: `{ id, business, contact, direction: "in" | "out", state, sdp_offer, sdp_answer, started_at, answered_at, ended_at, end_reason, duration_s }`. `state` is `ringing`, `connecting`, `active`, or `ended`. Emits `call.changed`.
+Call shape: `{ id, business, contact, direction: "in" | "out", state, signaling?, key_exchange?, media_ws?, sdp_offer, sdp_answer, started_at, answered_at, ended_at, end_reason, duration_s }`. `state` is `ringing`, `connecting`, `active`, or `ended`. Emits `call.changed`.
 
 ## Messenger Calls: `messenger-calls`
 

@@ -261,10 +261,18 @@ export function createCallOverlay() {
   }
 
   async function answer() {
-    if (!call?.id || !call.sdp_offer) return;
+    if (!call?.id) return;
     errorMsg = '';
     actionLink = null;
     try {
+      if (isSdesCall(call)) {
+        call = await api.answerCall(call.id, '');
+        stopRingTimer();
+        void ensureSipAudio(call);
+        render();
+        return;
+      }
+      if (!call.sdp_offer) return;
       peer = new CallPeer(audioEl);
       const sdp = await peer.createAnswerSdp(call.sdp_offer);
       silentNotice = Boolean(peer.usingSilentAudio);
@@ -320,7 +328,9 @@ export function createCallOverlay() {
     }
     if (call && (!call.id || call.id === nextCall.id)) {
       call = nextCall;
-      if (nextCall.sdp_answer && peer) {
+      if (isSdesCall(nextCall)) {
+        if (peer) { peer.close(); peer = null; }
+      } else if (nextCall.sdp_answer && peer) {
         void peer.applyRemoteAnswer(nextCall.sdp_answer);
       }
       if (nextCall.state === 'ended') {

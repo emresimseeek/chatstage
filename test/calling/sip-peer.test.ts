@@ -145,6 +145,7 @@ describe('SIP-over-TLS peer end-to-end', () => {
   let peerNonces: DigestNonceStore;
   let peerMode: { challenge: 401 | 407; outcome: 'accept' | 'decline' | 'timeout' | 'biz_hangup' };
   let peerReceived: SipMessage[];
+  let peerWaiters: Array<() => void>;
   let peerSendLast: ((msg: SipMessage) => void) | null;
   let deliveredWebhooks: Array<Record<string, unknown>>;
   let businessDigits: string;
@@ -157,6 +158,7 @@ describe('SIP-over-TLS peer end-to-end', () => {
     peerNonces = new DigestNonceStore();
     peerMode = { challenge: 407, outcome: 'accept' };
     peerReceived = [];
+    peerWaiters = [];
     peerSendLast = null;
     deliveredWebhooks = [];
 
@@ -165,6 +167,8 @@ describe('SIP-over-TLS peer end-to-end', () => {
       peerSendLast = send;
       const parse = createSipStreamParser(65536, (msg) => {
         peerReceived.push(msg);
+        const w = peerWaiters.splice(0);
+        for (const fn of w) fn();
         if (msg.kind !== 'request') return;
         const callId = getHeader(msg, 'Call-ID') ?? '';
         const via = getHeader(msg, 'Via') ?? '';
@@ -436,18 +440,25 @@ describe('SIP-over-TLS peer end-to-end', () => {
   it('handles user-initiated INVITE with 407/401 digest, hangup from each side, decline, and timeout', async () => {
     const phone = getPhoneObject(sim.context, SEED_IDS.phoneId)!;
     const waitFor = async (pred: () => boolean): Promise<void> => {
-      for (let i = 0; i < 50; i += 1) {
-        if (pred()) return;
-        await new Promise((r) => setImmediate(r));
+      const deadline = Date.now() + 2000;
+      while (!pred()) {
+        if (Date.now() > deadline) {
+          throw new Error(`waitFor timeout; seen=${peerReceived.map((m) => m.method ?? m.status).join(',')}`);
+        }
+        await new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 200);
+          t.unref?.();
+          peerWaiters.push(() => { clearTimeout(t); resolve(); });
+        });
       }
-      throw new Error('Timed out waiting for SIP peer condition');
     };
 
     // 407 challenge, accept, customer hangup sends BYE with x-wa-meta-call-duration
     peerReceived.length = 0;
     peerMode = { challenge: 407, outcome: 'accept' };
     const call1 = await sip.initiateUserCall({ phone, contactKey: CUSTOMER_WA_ID });
-    await waitFor(() => peerReceived.some((m) => m.method === 'ACK' && getHeader(m, 'Call-ID') === call1.id));
+    assert.equal(call1.state, 'ringing', `expected ringing, got ${call1.state} (${call1.end_reason})`);
+    await waitFor(() => peerReceived.filter((m) => m.method === 'ACK' && getHeader(m, 'Call-ID') === call1.id).length >= 2);
     const firstInv = peerReceived.find((m) => m.method === 'INVITE')!;
     assert.ok(firstInv.uri?.includes('tgrp=wacall'));
     assert.ok(firstInv.uri?.includes('transport=tls'));
@@ -463,6 +474,7 @@ describe('SIP-over-TLS peer end-to-end', () => {
     peerMode = { challenge: 401, outcome: 'decline' };
     const call2 = await sip.initiateUserCall({ phone, contactKey: CUSTOMER_WA_ID });
     await waitFor(() => peerReceived.some((m) => m.method === 'INVITE' && getHeader(m, 'Authorization') !== undefined));
+    await waitFor(() => peerReceived.filter((m) => m.method === 'ACK' && getHeader(m, 'Call-ID') === call2.id).length >= 2);
     assert.equal(call2.signaling, 'SIP');
 
     // Timeout sends CANCEL

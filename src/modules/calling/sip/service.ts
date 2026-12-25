@@ -25,6 +25,7 @@ import {
 } from './headers.ts';
 import { handleInboundSipRequest } from './inbound.ts';
 import { SipMediaError, type SipMediaFactory } from './media/types.ts';
+import { SdesMediaSession, type MediaAudioSource } from './media/session.ts';
 import {
   createSipStreamParser,
   getHeader,
@@ -53,7 +54,7 @@ export interface SipService {
     deeplinkPayload?: string;
     ctaPayload?: string;
   }): Promise<StoredCall>;
-  answerCall(call: StoredCall, browserSdp?: string): Promise<void>;
+  answerCall(call: StoredCall, browserSdp?: string, source?: MediaAudioSource): Promise<void>;
   declineCall(call: StoredCall): Promise<void>;
   hangupCall(call: StoredCall): Promise<void>;
   handleTimeout(call: StoredCall): Promise<void>;
@@ -194,9 +195,11 @@ function attachOutboundHandlers(
   inviteUri: string,
   offerSdp: string,
   extraUserHeaders: SipHeader[],
+  isClosed: () => boolean,
 ): void {
   const conn = dialog.clientConn!;
   conn.onMessage((msg) => {
+    if (isClosed()) return;
     if (msg.kind === 'response') {
       void handleOutboundResponse(ctx, dialogs, dialog, phone, serverCfg, inviteUri, offerSdp, extraUserHeaders, msg);
     } else if (msg.kind === 'request' && msg.method === 'BYE') {
@@ -222,6 +225,7 @@ function attachOutboundHandlers(
     }
   });
   conn.onClose(() => {
+    if (isClosed()) return;
     if (dialog.state !== 'terminated' && dialog.state !== 'confirmed') {
       dialogs.delete(dialog.callId);
       dialog.media?.stop();
@@ -236,6 +240,7 @@ async function runInitiateUserCall(
   dialogs: SipDialogStore,
   opts: SipServiceOptions,
   input: { phone: GraphObject; contactKey: string; browserSdp?: string; deeplinkPayload?: string; ctaPayload?: string },
+  isClosed: () => boolean,
 ): Promise<StoredCall> {
   const settings = getCallingSettings(input.phone);
   const serverCfg = settings.sip.servers[0];
@@ -243,14 +248,16 @@ async function runInitiateUserCall(
   const maxMessageBytes = ctx.config.sipMaxMessageBytes ?? 64 * 1024;
   const port = serverCfg.port ?? DEFAULT_SIP_PORT;
   const wacid = `wacid.${ctx.ids.nextOpaque('call')}`;
+  const keyExchange = extractSdpKeyExchange(ctx, input.phone.id);
   const media = opts.mediaFactory
     ? opts.mediaFactory.create({
         callId: wacid,
-        keyExchange: extractSdpKeyExchange(ctx, input.phone.id),
+        keyExchange,
         role: 'caller',
         ...(input.browserSdp ? { browserSdp: input.browserSdp } : {}),
       })
     : null;
+  if (media instanceof SdesMediaSession) await media.bind();
   const offerSdp = media ? media.localSdp('offer') : (input.browserSdp ?? '');
   const inviteUri = buildOutboundRequestUri(phoneDigits(input.phone), serverCfg.hostname, port, serverCfg.request_uri_user_params);
   const call: StoredCall = {
@@ -260,6 +267,8 @@ async function runInitiateUserCall(
     direction: 'in',
     state: 'ringing',
     signaling: 'SIP',
+    key_exchange: keyExchange,
+    ...(keyExchange === 'SDES' && media ? { media_ws: `/_sim/calling/sip/media/${encodeURIComponent(wacid)}` } : {}),
     sdp_offer: offerSdp,
     sdp_answer: null,
     pre_accept_sdp: null,
@@ -327,7 +336,7 @@ async function runInitiateUserCall(
   ];
   if (input.ctaPayload) extraUserHeaders.push({ name: 'x-wa-meta-cta-payload', value: input.ctaPayload });
   if (input.deeplinkPayload) extraUserHeaders.push({ name: 'x-wa-meta-deeplink-payload', value: input.deeplinkPayload });
-  attachOutboundHandlers(ctx, dialogs, dialog, input.phone, serverCfg, inviteUri, offerSdp, extraUserHeaders);
+  attachOutboundHandlers(ctx, dialogs, dialog, input.phone, serverCfg, inviteUri, offerSdp, extraUserHeaders, isClosed);
   connected.conn.send(buildOutboundInvite({ inviteUri, dialog, extraHeaders: extraUserHeaders, offerSdp }));
   return call;
 }
@@ -339,10 +348,20 @@ function teardownDialog(dialogs: SipDialogStore, dialog: SipDialog): void {
   dialogs.delete(dialog.callId);
 }
 
-async function runAnswerCall(ctx: SimContext, dialogs: SipDialogStore, call: StoredCall, browserSdp?: string): Promise<void> {
+async function runAnswerCall(
+  ctx: SimContext,
+  dialogs: SipDialogStore,
+  call: StoredCall,
+  browserSdp?: string,
+  source?: MediaAudioSource,
+): Promise<void> {
   const dialog = dialogs.getByWacid(call.id);
   if (!dialog?.pendingInvite || !dialog.serverSend) return;
-  const answerSdp = dialog.media ? dialog.media.localSdp('answer') : (browserSdp ?? call.sdp_answer ?? '');
+  const isSdes = dialog.media instanceof SdesMediaSession;
+  if (isSdes) await (dialog.media as SdesMediaSession).bind();
+  const answerSdp = isSdes
+    ? dialog.media!.localSdp('answer')
+    : (browserSdp || call.sdp_answer || (dialog.media ? dialog.media.localSdp('answer') : ''));
   const extra: SipHeader[] = [
     { name: 'Contact', value: `<sip:+${dialog.contactKey}@${SIP_DOMAIN};transport=tls;ob>;isfocus` },
     { name: 'x-wa-meta-wacid', value: dialog.wacid },
@@ -352,6 +371,9 @@ async function runAnswerCall(ctx: SimContext, dialogs: SipDialogStore, call: Sto
   dialog.answeredAt = call.answered_at ?? ctx.clock.nowMs();
   dialog.serverSend(buildPendingInviteResponse(dialog, 200, 'OK', extra, 'application/sdp', answerSdp));
   dialog.media?.start();
+  if (isSdes && source) {
+    (dialog.media as SdesMediaSession).startSource(source);
+  }
 }
 
 async function runDeclineCall(dialogs: SipDialogStore, call: StoredCall): Promise<void> {
@@ -408,6 +430,8 @@ export function createSipService(ctx: SimContext, opts: SipServiceOptions = {}):
   const sockets = new Set<TLSSocket>();
   let server: TlsServer | null = null;
   let listeningPort = 0;
+  let closed = false;
+  const isClosed = (): boolean => closed;
 
   function handleServerSocket(socket: TLSSocket): void {
     if (sockets.size >= maxConnections) { socket.destroy(); return; }
@@ -439,6 +463,7 @@ export function createSipService(ctx: SimContext, opts: SipServiceOptions = {}):
       return listeningPort;
     },
     async close(): Promise<void> {
+      closed = true;
       dialogs.closeAll();
       for (const s of sockets) s.destroy();
       sockets.clear();
@@ -447,8 +472,8 @@ export function createSipService(ctx: SimContext, opts: SipServiceOptions = {}):
       server = null;
       await new Promise<void>((resolve) => closing.close(() => resolve()));
     },
-    initiateUserCall: (input) => runInitiateUserCall(ctx, dialogs, opts, input),
-    answerCall: (call, browserSdp) => runAnswerCall(ctx, dialogs, call, browserSdp),
+    initiateUserCall: (input) => runInitiateUserCall(ctx, dialogs, opts, input, isClosed),
+    answerCall: (call, browserSdp, source) => runAnswerCall(ctx, dialogs, call, browserSdp, source),
     declineCall: (call) => runDeclineCall(dialogs, call),
     hangupCall: (call) => runHangupCall(ctx, dialogs, call),
     handleTimeout: (call) => runTimeoutCall(ctx, dialogs, call),

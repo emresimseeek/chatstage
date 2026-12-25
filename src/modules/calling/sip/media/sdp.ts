@@ -96,6 +96,7 @@ export function parseSdesSdp(sdp: string): ParsedSdesSdp {
   let mediaTransport = '';
   let inAudio = false;
   const crypto: SdesCryptoParam[] = [];
+  let lastCryptoError: SipMediaError | null = null;
   let opusPt: number | null = null;
   let dtmfPt: number | null = null;
   const fmtps = new Map<number, string>();
@@ -123,7 +124,12 @@ export function parseSdesSdp(sdp: string): ParsedSdesSdp {
     }
     if (!inAudio) continue;
     if (line.startsWith('a=crypto:')) {
-      crypto.push(parseCryptoLine(line));
+      try {
+        crypto.push(parseCryptoLine(line));
+      } catch (err) {
+        if (err instanceof SipMediaError) lastCryptoError = err;
+        else throw err;
+      }
     } else if (line.startsWith('a=rtpmap:')) {
       const rm = RTPMAP_RE.exec(line);
       if (rm) {
@@ -158,7 +164,7 @@ export function parseSdesSdp(sdp: string): ParsedSdesSdp {
     throw new SipMediaError('SDP is missing a connection (c=) address.');
   }
   if (crypto.length === 0) {
-    throw new SipMediaError('SDES SDP is missing an a=crypto line.');
+    throw lastCryptoError ?? new SipMediaError('SDES SDP is missing an a=crypto line.');
   }
   if (opusPt === null) {
     throw new SipMediaError('SDP audio section must include opus/48000/2.');

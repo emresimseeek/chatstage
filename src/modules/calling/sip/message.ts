@@ -235,11 +235,10 @@ export function parseNameAddr(rawInput: string): ParsedNameAddr | null {
     const params = tail.startsWith(';') ? parseSemicolonParams(tail.slice(1)) : {};
     return { ...(displayName ? { displayName } : {}), uri, params };
   }
-  const semi = raw.indexOf(';');
-  const uri = parseSipUri(semi === -1 ? raw : raw.slice(0, semi));
+  // RFC 3261 §20: without angle brackets, ';' belongs to the URI (e.g. user params or transport=tls).
+  const uri = parseSipUri(raw);
   if (!uri) return null;
-  const params = semi === -1 ? {} : parseSemicolonParams(raw.slice(semi + 1));
-  return { uri, params };
+  return { uri, params: {} };
 }
 
 export function parseSipHeaders(headerBlock: string): SipMessage | null {

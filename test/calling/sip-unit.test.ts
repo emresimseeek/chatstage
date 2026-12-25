@@ -96,6 +96,11 @@ describe('SIP message parser and serializer', () => {
     assert.equal(uri?.userParams.tgrp, 'wacall');
     assert.equal(uri?.params.transport, 'tls');
     assert.equal(parseNameAddr(getHeader(msg, 'From')!)?.params.tag, 'abc');
+    // Bare URI with user params must not truncate at ';' before '@'.
+    const bare = parseNameAddr('sip:+15550100070;tgrp=wacall@localhost:5069;transport=tls');
+    assert.equal(bare?.uri.host, 'localhost');
+    assert.equal(bare?.uri.port, 5069);
+    assert.equal(bare?.uri.userParams.tgrp, 'wacall');
     const redacted = redactSipForLog(msg);
     assert.ok(redacted.includes('Proxy-Authorization: [redacted]'));
     assert.ok(!redacted.includes('secret'));

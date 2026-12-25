@@ -369,7 +369,12 @@ export async function createInboundUserCall(
   return call;
 }
 
-export async function customerAnswerCall(ctx: SimContext, callId: string, sdp: string): Promise<StoredCall> {
+export async function customerAnswerCall(
+  ctx: SimContext,
+  callId: string,
+  sdp: string,
+  source?: 'silence' | 'tone',
+): Promise<StoredCall> {
   await tickCallTimeouts(ctx);
   const call = getCall(ctx, callId);
   if (!call) throw callingError(404, 100, `Call '${callId}' not found`);
@@ -380,12 +385,12 @@ export async function customerAnswerCall(ctx: SimContext, callId: string, sdp: s
 
   if (call.signaling === 'SIP') {
     call.state = 'active';
-    call.sdp_answer = sdp;
+    call.sdp_answer = sdp || null;
     call.answered_at = ctx.clock.nowMs();
     saveCall(ctx, call);
     recordConnectedCall(ctx, phone, call.contact, true);
     emitCallChanged(ctx, call);
-    await getSipService(ctx)?.answerCall(call, sdp);
+    await getSipService(ctx)?.answerCall(call, sdp || undefined, source);
     return call;
   }
 

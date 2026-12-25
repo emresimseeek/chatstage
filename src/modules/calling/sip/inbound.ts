@@ -23,6 +23,7 @@ import {
   randomTag,
 } from './headers.ts';
 import { SipMediaError, type SipMediaFactory, type SipMediaSession } from './media/types.ts';
+import { SdesMediaSession } from './media/session.ts';
 import { getCseq, getHeader, getHeaders, parseNameAddr, parseSipUri, type SipMessage } from './message.ts';
 
 export interface InboundContext {
@@ -90,24 +91,26 @@ function verifyBusinessPermissions(
   return null;
 }
 
-function setupInboundMedia(
+async function setupInboundMedia(
   ic: InboundContext,
   phoneId: string,
   wacid: string,
   offerSdp: string,
-): { media: SipMediaSession | null; error?: string } {
-  if (!ic.mediaFactory) return { media: null };
+): Promise<{ media: SipMediaSession | null; keyExchange: 'DTLS' | 'SDES'; error?: string }> {
+  const keyExchange = extractSdpKeyExchange(ic.ctx, phoneId);
+  if (!ic.mediaFactory) return { media: null, keyExchange };
   try {
     const media = ic.mediaFactory.create({
       callId: wacid,
-      keyExchange: extractSdpKeyExchange(ic.ctx, phoneId),
+      keyExchange,
       role: 'callee',
     });
+    if (media instanceof SdesMediaSession) await media.bind();
     media.acceptRemote(offerSdp);
-    return { media };
+    return { media, keyExchange };
   } catch (err) {
-    if (err instanceof SipMediaError) return { media: null, error: err.message };
-    return { media: null, error: err instanceof Error ? err.message : 'SDP Validation Error' };
+    if (err instanceof SipMediaError) return { media: null, keyExchange, error: err.message };
+    return { media: null, keyExchange, error: err instanceof Error ? err.message : 'SDP Validation Error' };
   }
 }
 
@@ -216,7 +219,7 @@ async function handleInitialInvite(
   const { callId, cseqSeq, phone, serverPort, fromAddr, contactKey, messagingAccountId } = valid;
   const settings = getCallingSettings(phone);
   const wacid = `wacid.${ic.ctx.ids.nextOpaque('call')}`;
-  const mediaRes = setupInboundMedia(ic, phone.id, wacid, req.body);
+  const mediaRes = await setupInboundMedia(ic, phone.id, wacid, req.body);
   if (mediaRes.error) {
     rejectWithWarning(send, req, 488, mediaRes.error);
     return;
@@ -265,6 +268,8 @@ async function handleInitialInvite(
     direction: 'out',
     state: 'ringing',
     signaling: 'SIP',
+    key_exchange: mediaRes.keyExchange,
+    ...(mediaRes.keyExchange === 'SDES' && mediaRes.media ? { media_ws: `/_sim/calling/sip/media/${encodeURIComponent(wacid)}` } : {}),
     sdp_offer: req.body,
     sdp_answer: null,
     pre_accept_sdp: null,

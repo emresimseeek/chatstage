@@ -45,7 +45,11 @@ async function handleCreateCall(ctx: RequestContext): Promise<OutgoingResponse> 
     const business = isNonEmptyString(ctx.req.params.business) ? ctx.req.params.business.trim() : '';
     const contact = isNonEmptyString(ctx.req.params.contact) ? ctx.req.params.contact.trim() : '';
     const sdp = isNonEmptyString(ctx.req.params.sdp) ? ctx.req.params.sdp : '';
-    if (!business || !contact || !sdp) {
+    const phone = business ? getPhoneObject(ctx, business) : null;
+    const isSipSdes = phone !== null
+      && getCallingSettings(phone).sip.status === 'ENABLED'
+      && getCallingSettings(phone).srtp_key_exchange_protocol === 'SDES';
+    if (!business || !contact || (!sdp && !isSipSdes)) {
       return controlError(400, 'invalid_parameter', 'business, contact, and sdp are required');
     }
     const call = await createInboundUserCall(ctx, {
@@ -63,9 +67,14 @@ async function handleCreateCall(ctx: RequestContext): Promise<OutgoingResponse> 
 
 async function handleAnswerCall(ctx: RequestContext, params: Record<string, string>): Promise<OutgoingResponse> {
   try {
+    const callId = params.id ?? '';
+    const existing = getCall(ctx, callId);
     const sdp = isNonEmptyString(ctx.req.params.sdp) ? ctx.req.params.sdp : '';
-    if (!sdp) return controlError(400, 'invalid_parameter', 'sdp is required');
-    const call = await customerAnswerCall(ctx, params.id ?? '', sdp);
+    const isSipSdes = existing?.signaling === 'SIP' && existing.key_exchange === 'SDES';
+    if (!sdp && !isSipSdes) return controlError(400, 'invalid_parameter', 'sdp is required');
+    const sourceRaw = typeof ctx.req.params.source === 'string' ? ctx.req.params.source : '';
+    const source = sourceRaw === 'silence' || sourceRaw === 'tone' ? sourceRaw : undefined;
+    const call = await customerAnswerCall(ctx, callId, sdp, source);
     return { status: 200, body: toPublicCall(call) };
   } catch (err) {
     return toControlResponse(err);
