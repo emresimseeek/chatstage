@@ -1,10 +1,12 @@
 // Turkish UI strings (keeps standard developer terms in English; exact key parity with en.js).
+import { trMessengerCall } from './tr-messenger-call.js';
 import { trViews } from './tr-views.js';
 import { trWa } from './tr-wa.js';
 
 export const tr = {
   ...trViews,
   ...trWa,
+  ...trMessengerCall,
   'app.name': 'chatstage',
   'nav.phone': 'Telefon',
   'nav.webhooks': 'Webhooks',

@@ -23,7 +23,7 @@ export function waitForIceComplete(pc, timeoutMs = 4000) {
   });
 }
 
-function createSilentAudioStream() {
+export function createSilentAudioStream() {
   const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (typeof AudioCtx !== 'function') return null;
   const ctx = new AudioCtx();

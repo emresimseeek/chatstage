@@ -2,20 +2,29 @@
 import { el, safeUrl } from '../lib/dom.js';
 import { t } from '../i18n/index.js';
 import { icon } from './icons.js';
+import {
+  getAudioCallButtonState,
+  isMessengerAudioCallButton,
+  renderCallingOptinTemplate,
+  renderCallPromptTemplate,
+} from './messenger-call-bubbles.js';
 import { openLightbox } from './modals.js';
 
 function buttonIcon(type) {
   const lower = String(type || '').toLowerCase();
   if (lower === 'web_url' || lower === 'url') return icon.link(13);
-  if (lower === 'phone_number' || lower === 'voice_call') return icon.call(13);
+  if (lower === 'phone_number' || lower === 'voice_call' || lower === 'audio_call') return icon.call(13);
   if (lower === 'postback') return icon.reply(13);
   return null;
 }
 
-export function handleChannelButtonTap(msg, b, handlers) {
+export function handleChannelButtonTap(msg, b, handlers, nowMs = Date.now()) {
   const bType = String(b?.type || '').toLowerCase();
   const label = b?.title || b?.text || b?.type || 'Button';
-  if ((bType === 'web_url' || bType === 'url') && b?.url) {
+  if (bType === 'audio_call') {
+    if (getAudioCallButtonState(msg, b, nowMs).expired) return;
+    handlers.onCallBusiness?.(false);
+  } else if ((bType === 'web_url' || bType === 'url') && b?.url) {
     handlers.onUrlClick?.(msg, b.url);
   } else if (bType === 'phone_number' && (b?.payload || b?.phone_number)) {
     handlers.onInfo?.(t('chat.phoneInfo', { phone: b.payload || b.phone_number }));
@@ -26,21 +35,32 @@ export function handleChannelButtonTap(msg, b, handlers) {
   }
 }
 
-function renderButtons(msg, buttons, handlers) {
+function renderButtons(msg, buttons, handlers, nowMs = Date.now()) {
   if (!Array.isArray(buttons) || buttons.length === 0) return null;
   const wrap = el('div', { class: 'tpl-buttons' });
   for (const b of buttons) {
+    if (isMessengerAudioCallButton(b)) {
+      const info = getAudioCallButtonState(msg, b, nowMs);
+      wrap.appendChild(el('button', {
+        type: 'button',
+        class: 'tpl-btn',
+        disabled: info.expired,
+        title: info.title,
+        onClick: (ev) => { ev.stopPropagation(); handleChannelButtonTap(msg, b, handlers, nowMs); },
+      }, buttonIcon(b?.type), info.label));
+      continue;
+    }
     const label = b?.title || b?.text || b?.type || 'Button';
     wrap.appendChild(el('button', {
       type: 'button',
       class: 'tpl-btn',
-      onClick: (ev) => { ev.stopPropagation(); handleChannelButtonTap(msg, b, handlers); },
+      onClick: (ev) => { ev.stopPropagation(); handleChannelButtonTap(msg, b, handlers, nowMs); },
     }, buttonIcon(b?.type), label));
   }
   return wrap;
 }
 
-function renderGenericCards(msg, elements, handlers) {
+function renderGenericCards(msg, elements, handlers, nowMs = Date.now()) {
   const row = el('div', { class: 'tpl-carousel-row' });
   for (const item of elements || []) {
     const cardNodes = [];
@@ -55,7 +75,7 @@ function renderGenericCards(msg, elements, handlers) {
     }
     if (item?.title) cardNodes.push(el('div', { class: 'tpl-header' }, item.title));
     if (item?.subtitle) cardNodes.push(el('div', { class: 'card-sub' }, item.subtitle));
-    const btns = renderButtons(msg, item?.buttons, handlers);
+    const btns = renderButtons(msg, item?.buttons, handlers, nowMs);
     if (btns) cardNodes.push(btns);
     row.appendChild(el('div', { class: 'tpl-carousel-card' }, cardNodes));
   }
@@ -98,17 +118,19 @@ export function isChannelTemplate(tpl) {
   return Boolean(tpl && typeof tpl.template_type === 'string');
 }
 
-export function renderChannelTemplate(msg, tpl, handlers) {
+export function renderChannelTemplate(msg, tpl, handlers, nowMs = Date.now()) {
   const type = String(tpl.template_type || '').toLowerCase();
+  if (type === 'calling_optin') return renderCallingOptinTemplate(msg, tpl, handlers);
+  if (type === 'call_prompt') return renderCallPromptTemplate(msg, tpl, handlers, nowMs);
   if (type === 'button') {
     const nodes = [];
     if (tpl.text) nodes.push(el('div', { class: 'bubble-text' }, tpl.text));
-    const btns = renderButtons(msg, tpl.buttons, handlers);
+    const btns = renderButtons(msg, tpl.buttons, handlers, nowMs);
     if (btns) nodes.push(btns);
     return nodes;
   }
   if (type === 'generic') {
-    return renderGenericCards(msg, tpl.elements, handlers);
+    return renderGenericCards(msg, tpl.elements, handlers, nowMs);
   }
   if (type === 'media') {
     const el0 = tpl.elements?.[0] || {};

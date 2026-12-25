@@ -1,10 +1,12 @@
 // English UI strings (exact key parity with tr.js).
+import { enMessengerCall } from './en-messenger-call.js';
 import { enViews } from './en-views.js';
 import { enWa } from './en-wa.js';
 
 export const en = {
   ...enViews,
   ...enWa,
+  ...enMessengerCall,
   'app.name': 'chatstage',
   'nav.phone': 'Phone',
   'nav.webhooks': 'Webhooks',

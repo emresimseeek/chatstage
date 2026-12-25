@@ -86,10 +86,19 @@ export function messagePreview(msg, t) {
     case 'contacts': return t('chat.type.contacts');
     case 'reaction': return msg.text || t('chat.type.reaction');
     case 'template': {
+      const tt = String(msg.template?.template_type || '').toLowerCase();
+      if (tt === 'calling_optin') return t('mcall.optin.preview');
+      if (tt === 'call_prompt') return t('mcall.prompt.preview');
       const lbl = msg.template?.body || msg.template?.text || msg.template?.elements?.[0]?.title;
       if (lbl) return lbl;
       const name = msg.template?.name || msg.template?.template_type || '';
       return name ? `${t('chat.type.template')}: ${name}` : t('chat.type.template');
+    }
+    case 'call': {
+      const c = msg.call || {};
+      if (c.missed) return t(c.video ? 'mcall.line.previewMissedVideo' : 'mcall.line.previewMissedVoice');
+      const base = t(c.video ? 'mcall.line.previewVideo' : 'mcall.line.previewVoice');
+      return c.duration > 0 ? `${base} (${formatDuration(c.duration)})` : base;
     }
     case 'interactive': return msg.interactive?.body?.text || t('chat.type.interactive');
     case 'postback': return msg.postback?.title || t('chat.type.postback');

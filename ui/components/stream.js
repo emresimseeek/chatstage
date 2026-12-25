@@ -120,6 +120,7 @@ export function renderMessageStream({
       showSeen,
       isNew: entry.msg.id === state.newestId,
       handlers,
+      nowMs,
     }));
   }
 
@@ -220,11 +221,33 @@ export function renderStatusBarContent(statusBar, timeText) {
   );
 }
 
-export function renderPhoneHeaderContent({ phoneHeader, biz, channel, sub, canCall, onCall }) {
+export function renderPhoneHeaderContent({
+  phoneHeader, biz, channel, sub, canCall, onCall, messengerCallHeader, onMessengerCall,
+}) {
   clear(phoneHeader);
   const title = biz?.name || t(`ch.${channel}`);
   const actions = el('div', { class: 'phone-header-actions' });
-  if (canCall) {
+  if (channel === 'messenger' && messengerCallHeader?.visible) {
+    const tip = messengerCallHeader.enabled ? '' : t(messengerCallHeader.reasonKey);
+    actions.append(
+      el('button', {
+        type: 'button',
+        class: 'icon-btn',
+        disabled: !messengerCallHeader.enabled,
+        title: messengerCallHeader.enabled ? t('mcall.voiceCall') : tip,
+        'aria-label': t('mcall.voiceCall'),
+        onClick: () => { if (messengerCallHeader.enabled) onMessengerCall?.(false); },
+      }, icon.call(18)),
+      el('button', {
+        type: 'button',
+        class: 'icon-btn',
+        disabled: !messengerCallHeader.enabled,
+        title: messengerCallHeader.enabled ? t('mcall.videoCall') : tip,
+        'aria-label': t('mcall.videoCall'),
+        onClick: () => { if (messengerCallHeader.enabled) onMessengerCall?.(true); },
+      }, icon.video(18)),
+    );
+  } else if (canCall) {
     actions.appendChild(el('button', {
       type: 'button', class: 'icon-btn', title: t('call.start'), 'aria-label': t('call.start'), onClick: onCall,
     }, icon.call(18)));

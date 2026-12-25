@@ -1,0 +1,257 @@
+/* Messenger voice & video call overlay, video PiP, dialpad, and chat call lines. */
+.mcall-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 46;
+  background: linear-gradient(160deg, #0b192c 0%, #09111d 52%, #131126 100%);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 18px 26px;
+  overflow: hidden;
+  animation: slideUp 210ms var(--ease-out);
+}
+.mcall-overlay.is-video {
+  padding: 14px 14px 22px;
+  background: #070b11;
+}
+.mcall-video-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: #070b11;
+}
+.mcall-remote-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mcall-video-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7, 11, 17, 0.72) 0%, rgba(7, 11, 17, 0.08) 38%, rgba(7, 11, 17, 0.08) 58%, rgba(7, 11, 17, 0.82) 100%);
+  pointer-events: none;
+}
+.mcall-local-pip {
+  position: absolute;
+  top: 58px;
+  right: 14px;
+  z-index: 3;
+  width: 92px;
+  height: 128px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #141b26;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.mcall-local-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  display: block;
+}
+.mcall-local-off {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #cbd5e1;
+  text-align: center;
+  padding: 6px;
+}
+.mcall-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 28px;
+  text-align: center;
+}
+.mcall-overlay.is-video .mcall-top {
+  padding-top: 12px;
+  align-items: flex-start;
+  text-align: left;
+  padding-right: 104px;
+}
+.mcall-avatar-wrap {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.mcall-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-full);
+  border: 2px solid rgba(56, 139, 253, 0.5);
+  animation: callPulse 1.8s infinite var(--ease-out);
+}
+.mcall-pulse.delay { animation-delay: 0.9s; }
+.mcall-avatar {
+  width: 92px;
+  height: 92px;
+  border-radius: var(--r-full);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 2;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.mcall-avatar svg, .mcall-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mcall-name { font-size: var(--t-22); font-weight: 600; letter-spacing: -0.02em; }
+.mcall-state { font-size: var(--t-14); color: #b8c9e0; }
+.mcall-timer { font-size: var(--t-16); font-weight: 500; font-variant-numeric: tabular-nums; color: #f1f5f9; }
+.mcall-notice {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-sm);
+  padding: 5px 10px;
+  max-width: 290px;
+  line-height: 1.35;
+}
+.mcall-error {
+  font-size: var(--t-12);
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: var(--r-sm);
+  padding: 7px 12px;
+  max-width: 290px;
+  line-height: 1.35;
+}
+.mcall-dialpad {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+  width: 236px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(12, 18, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+.mcall-dtmf-btn {
+  height: 44px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background 120ms var(--ease-out), transform 100ms var(--ease-out);
+}
+.mcall-dtmf-btn:hover { background: rgba(255, 255, 255, 0.24); }
+.mcall-dtmf-btn:active { transform: scale(0.94); }
+.mcall-controls {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  padding-top: 8px;
+}
+.mcall-btn-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+  min-width: 58px;
+  text-align: center;
+}
+.mcall-btn {
+  width: 50px;
+  height: 50px;
+  border-radius: var(--r-full);
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 130ms var(--ease-out), background 130ms var(--ease-out);
+}
+.mcall-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.mcall-btn:active { transform: scale(0.94); }
+.mcall-btn.active { background: #f8fafc; color: #0f172a; }
+.mcall-btn.accept { background: #22c55e; color: #fff; width: 58px; height: 58px; }
+.mcall-btn.decline { background: #ef4444; color: #fff; }
+
+/* Header button disabled state */
+.phone-header .icon-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+.phone-header .icon-btn:disabled:hover {
+  background: transparent;
+  opacity: 0.36;
+}
+
+/* Chat call line card */
+.call-line-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 170px;
+}
+.call-line-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(128, 128, 128, 0.18);
+  color: currentColor;
+  flex-shrink: 0;
+}
+.call-line-icon.missed {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+}
+.call-line-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.call-line-title { font-size: var(--t-13); font-weight: 600; }
+.call-line-sub { font-size: 11.5px; opacity: 0.78; font-variant-numeric: tabular-nums; }
+.call-line-back {
+  margin-top: 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  padding: 5px 10px;
+  font-size: var(--t-12);
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.16);
+  color: currentColor;
+  cursor: pointer;
+}
+.call-line-back:hover { background: rgba(128, 128, 128, 0.26); }
+.tpl-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

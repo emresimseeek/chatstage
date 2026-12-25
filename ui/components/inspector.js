@@ -6,7 +6,9 @@ import { getLang, t } from '../i18n/index.js';
 import { icon } from './icons.js';
 import { showToast } from './modals.js';
 
-export function createInspector({ onClose, onSaveSettings, onManualStatus, onSetCallPerm }) {
+export function createInspector({
+  onClose, onSaveSettings, onManualStatus, onSetCallPerm, onSetMessengerCallPerm, onSaveMessengerCallFeature,
+}) {
   const root = el('aside', { class: 'inspector-pane' });
   const header = el('div', { class: 'pane-header' });
   const tabs = el('div', { class: 'inspector-tabs', role: 'tablist' });
@@ -146,6 +148,60 @@ export function createInspector({ onClose, onSaveSettings, onManualStatus, onSet
             const until = permSel.value === 'temporary' ? Date.now() + 86_400_000 : null;
             await onSetCallPerm(permSel.value, until);
             showToast(t('insp.callPermSaved'), 'ok');
+          },
+        }, t('chat.save')),
+      ));
+    }
+
+    if (state.channel === 'messenger' && state.contactId) {
+      const mc = state.messengerCallState || {
+        feature_enabled: false, icon_enabled: true, within_call_hours: true,
+        can_call: false, reason: null, permission: { state: 'none', until: null },
+      };
+      const perm = mc.permission || { state: 'none', until: null };
+      const permSel = el('select', { class: 'select' },
+        el('option', { value: 'none', selected: perm.state === 'none' }, t('mcall.insp.perm.none')),
+        el('option', { value: 'temporary', selected: perm.state === 'temporary' }, t('mcall.insp.perm.temporary')),
+        el('option', { value: 'permanent', selected: perm.state === 'permanent' }, t('mcall.insp.perm.permanent')),
+        el('option', { value: 'declined', selected: perm.state === 'declined' }, t('mcall.insp.perm.declined')),
+      );
+      const featSel = el('select', { class: 'select' },
+        el('option', { value: 'true', selected: Boolean(mc.feature_enabled) }, t('mcall.insp.enabled')),
+        el('option', { value: 'false', selected: !mc.feature_enabled }, t('mcall.insp.disabled')),
+      );
+      const untilText = perm.until ? formatDateTime(perm.until, getLang()) : '—';
+      scroll.appendChild(el('div', { class: 'insp-section' },
+        el('div', { class: 'insp-heading' }, t('mcall.insp.title')),
+        el('div', { class: 'kv-row' },
+          el('span', { class: 'muted' }, t('mcall.insp.icon')),
+          el('span', {}, t(mc.icon_enabled === false ? 'mcall.insp.hidden' : 'mcall.insp.visible')),
+        ),
+        el('div', { class: 'kv-row' },
+          el('span', { class: 'muted' }, t('mcall.insp.hours')),
+          el('span', { class: mc.within_call_hours === false ? 'pill danger' : 'status-quiet' },
+            t(mc.within_call_hours === false ? 'mcall.insp.hoursClosed' : 'mcall.insp.hoursOpen')),
+        ),
+        el('label', { class: 'field-label' }, t('mcall.insp.feature'), featSel),
+        el('button', {
+          type: 'button', class: 'btn btn-sm',
+          onClick: async () => {
+            await onSaveMessengerCallFeature?.(featSel.value === 'true');
+            showToast(t('mcall.insp.saved'), 'ok');
+          },
+        }, t('chat.save')),
+        el('label', { class: 'field-label' }, t('mcall.insp.permission'), permSel),
+        el('div', { class: 'kv-row' },
+          el('span', { class: 'muted' }, t('mcall.insp.until')),
+          el('span', { class: 'tabular' }, untilText),
+        ),
+        el('button', {
+          type: 'button', class: 'btn btn-primary btn-sm',
+          onClick: async () => {
+            const until = (permSel.value === 'temporary' || permSel.value === 'permanent')
+              ? (state.nowMs || Date.now()) + 7 * 86_400_000
+              : null;
+            await onSetMessengerCallPerm?.(permSel.value, until);
+            showToast(t('mcall.insp.permSaved'), 'ok');
           },
         }, t('chat.save')),
       ));

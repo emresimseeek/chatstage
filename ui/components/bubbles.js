@@ -14,6 +14,7 @@ import {
 } from './bubbles-rich.js';
 import { QUICK_REACTIONS } from './emoji.js';
 import { icon } from './icons.js';
+import { renderMessengerCallLine } from './messenger-call-bubbles.js';
 import { openLightbox } from './modals.js';
 import { buildVoicePlayer } from './voice.js';
 
@@ -103,9 +104,9 @@ function renderCallPermissionButtons(msg, handlers) {
   );
 }
 
-function renderTemplateContent(msg, handlers) {
+function renderTemplateContent(msg, handlers, nowMs) {
   const tpl = msg.template;
-  if (isChannelTemplate(tpl)) return renderChannelTemplate(msg, tpl, handlers);
+  if (isChannelTemplate(tpl)) return renderChannelTemplate(msg, tpl, handlers, nowMs);
   const nodes = [];
   if (tpl.header?.text) nodes.push(el('div', { class: 'tpl-header' }, tpl.header.text));
   if (tpl.header?.location) {
@@ -146,9 +147,9 @@ function renderTemplateContent(msg, handlers) {
   return nodes;
 }
 
-function renderInteractiveContent(msg, handlers) {
+function renderInteractiveContent(msg, handlers, nowMs) {
   const inter = msg.interactive;
-  if (isChannelTemplate(inter)) return renderChannelTemplate(msg, inter, handlers);
+  if (isChannelTemplate(inter)) return renderChannelTemplate(msg, inter, handlers, nowMs);
   const nodes = [];
   if (inter.header?.text) nodes.push(el('div', { class: 'tpl-header' }, inter.header.text));
   if (inter.body?.text) nodes.push(renderWaRichText(inter.body.text, 'bubble-text'));
@@ -195,8 +196,9 @@ function renderMessageText(raw, className, channel) {
   return el('span', { class: className }, String(raw ?? ''));
 }
 
-function buildBodyContent(msg, handlers, channel) {
+function buildBodyContent(msg, handlers, channel, nowMs) {
   if (msg.unsent) return [el('span', {}, t('chat.unsent'))];
+  if (msg.type === 'call') return renderMessengerCallLine(msg, handlers);
   const nodes = [];
   if (msg.story) {
     const sb = renderStoryBanner(msg.story);
@@ -266,9 +268,9 @@ function buildBodyContent(msg, handlers, channel) {
       ));
     }
   } else if (msg.type === 'template' && (msg.template || msg.interactive)) {
-    nodes.push(...renderTemplateContent(msg.template ? msg : { ...msg, template: msg.interactive }, handlers));
+    nodes.push(...renderTemplateContent(msg.template ? msg : { ...msg, template: msg.interactive }, handlers, nowMs));
   } else if (msg.type === 'interactive' && msg.interactive) {
-    nodes.push(...renderInteractiveContent(msg, handlers));
+    nodes.push(...renderInteractiveContent(msg, handlers, nowMs));
   } else if (msg.share) {
     nodes.push(el('div', { class: 'card-sub' }, `[${msg.share.kind || 'share'}]`));
     if (msg.share.url) nodes.push(el('div', { class: 'bubble-text' }, msg.share.url));
@@ -282,7 +284,7 @@ function buildBodyContent(msg, handlers, channel) {
   return nodes;
 }
 
-export function buildMessageRow({ entry, channel, business, byId, selectedId, showSeen, isNew, handlers }) {
+export function buildMessageRow({ entry, channel, business, byId, selectedId, showSeen, isNew, handlers, nowMs }) {
   const { msg, isFirst, isLast, isMid } = entry;
   const interType = String(msg.interactive?.type || '').toLowerCase();
   const tplObj = msg.template || (msg.type === 'template' ? msg.interactive : null);
@@ -333,7 +335,7 @@ export function buildMessageRow({ entry, channel, business, byId, selectedId, sh
       el('span', { class: 'quote-text' }, channel === 'whatsapp' ? stripWaFormatting(messagePreview(target, t)) : messagePreview(target, t)),
     ));
   }
-  for (const n of buildBodyContent(msg, handlers, channel)) bubble.appendChild(n);
+  for (const n of buildBodyContent(msg, handlers, channel, nowMs)) bubble.appendChild(n);
 
   const isRich = msg.type === 'template' || msg.type === 'interactive';
   const meta = el('span', { class: `bubble-meta${isRich ? ' block' : ''}` },

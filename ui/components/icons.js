@@ -44,6 +44,26 @@ export const icon = {
     { d: 'M5.5 11.5a6.5 6.5 0 0 0 11 4.6' },
     { d: 'M4 4l16 16' },
   ], size),
+  video: (size = 18) => svgIcon([
+    { tag: 'rect', x: 3, y: 6.5, width: 13, height: 11, rx: 2 },
+    { d: 'M16 10l5-3v10l-5-3z' },
+  ], size),
+  videoOff: (size = 18) => svgIcon([
+    { tag: 'rect', x: 3, y: 6.5, width: 13, height: 11, rx: 2 },
+    { d: 'M16 10l5-3v10l-5-3z' },
+    { d: 'M3 3l18 18' },
+  ], size),
+  keypad: (size = 18) => svgIcon([
+    { tag: 'circle', cx: 7, cy: 6, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 12, cy: 6, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 17, cy: 6, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 7, cy: 11.5, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 12, cy: 11.5, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 17, cy: 11.5, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 7, cy: 17, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 12, cy: 17, r: 1.2, fill: 'currentColor', stroke: 'none' },
+    { tag: 'circle', cx: 17, cy: 17, r: 1.2, fill: 'currentColor', stroke: 'none' },
+  ], size),
   send: (size = 18) => svgIcon([
     { d: 'M4 12l16-7-4 14-3.5-5L4 12z' },
   ], size),

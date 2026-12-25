@@ -109,6 +109,44 @@ export const api = {
     if (contextId) body.context_id = contextId;
     return request('POST', `/_sim/calling/permissions/${enc(business)}/${enc(contact)}`, body);
   },
+
+  // Messenger Calling API
+  startMessengerCall: (business, contact, video = false) =>
+    request('POST', '/_sim/messenger-calls/calls', { business, contact, video: Boolean(video) }),
+  listMessengerCalls: (params = {}) => request('GET', `/_sim/messenger-calls/calls${qs(params)}`),
+  getMessengerCall: (id) => request('GET', `/_sim/messenger-calls/calls/${enc(id)}`),
+  answerMessengerCallSdp: (id, requestId, sdp, sdpRenegotiation) => {
+    const body = { request_id: requestId, sdp };
+    if (sdpRenegotiation) body.sdp_renegotiation = sdpRenegotiation;
+    return request('POST', `/_sim/messenger-calls/calls/${enc(id)}/answer-sdp`, body);
+  },
+  acceptMessengerCall: (id, sdpRenegotiation, video) => {
+    const body = {};
+    if (sdpRenegotiation) body.sdp_renegotiation = sdpRenegotiation;
+    if (typeof video === 'boolean') body.video = video;
+    return request('POST', `/_sim/messenger-calls/calls/${enc(id)}/accept`, body);
+  },
+  updateMessengerCallMedia: (id, sdpRenegotiation, video, muted) =>
+    request('POST', `/_sim/messenger-calls/calls/${enc(id)}/media`, {
+      sdp_renegotiation: sdpRenegotiation,
+      video: Boolean(video),
+      muted: Boolean(muted),
+    }),
+  declineMessengerCall: (id) => request('POST', `/_sim/messenger-calls/calls/${enc(id)}/decline`, {}),
+  hangupMessengerCall: (id) => request('POST', `/_sim/messenger-calls/calls/${enc(id)}/hangup`, {}),
+  tickMessengerCalls: () => request('POST', '/_sim/messenger-calls/calls/tick', {}),
+  getMessengerCallState: (business, contact) =>
+    request('GET', `/_sim/messenger-calls/state/${enc(business)}/${enc(contact)}`),
+  setMessengerCallPermission: (business, contact, state, until, messageId) => {
+    const body = { state };
+    if (until !== undefined && until !== null) body.until = until;
+    if (messageId) body.message_id = messageId;
+    return request('POST', `/_sim/messenger-calls/permissions/${enc(business)}/${enc(contact)}`, body);
+  },
+  getMessengerCallSettings: (business) =>
+    request('GET', `/_sim/messenger-calls/settings/${enc(business)}`),
+  saveMessengerCallSettings: (business, patch) =>
+    request('POST', `/_sim/messenger-calls/settings/${enc(business)}`, patch),
   getFlow: (idOrName) => request('GET', `/_sim/whatsapp/flows/${enc(idOrName)}`),
   exchangeFlow: (idOrName, payload) => request('POST', `/_sim/whatsapp/flows/${enc(idOrName)}/exchange`, payload),
   recordClick: (business, contact, id, url) =>
