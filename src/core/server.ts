@@ -4,10 +4,12 @@ import { createServer as createHttpsServer, type Server as HttpsServer } from 'n
 import { join } from 'node:path';
 import { createControlHandler, type SecretsView } from '../control/index.ts';
 import { tryServeUiFile } from '../control/static.ts';
+import { renderDialogGatePage } from '../modules/oauth/gate.ts';
 import { resolveSeedMode, SEED_IDS, SEED_SECRETS, seedWorld } from '../../seed/index.ts';
 import {
   AccessController,
   generateServerSecrets,
+  isSameOriginRequest,
   loadOrCreateServerSecrets,
   resolveClientAddress,
   saveServerSecrets,
@@ -59,6 +61,7 @@ export interface SimServerInstance {
 
 const META_INITIALIZED_KEY = 'server_initialized';
 const PRUNE_INTERVAL_MS = 60_000;
+const PUBLIC_SCRIPT_ALLOWLIST = new Set(['/oauth-gate.js', '/sdk.js', '/en_US/sdk.js']);
 
 function listenOn(server: HttpServer | HttpsServer, port: number, host: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -90,6 +93,34 @@ function closeServer(server: HttpServer | HttpsServer, timeoutMs = 8000): Promis
   });
 }
 
+function extractRequestHost(req: IncomingMessage): string {
+  const raw = typeof req.headers.host === 'string' ? req.headers.host : '';
+  return (raw.split(':')[0] ?? '').trim().toLowerCase();
+}
+
+function stripVersionPrefix(pathname: string): string {
+  return pathname.replace(/^\/v\d+\.\d+(?=\/|$)/, '') || '/';
+}
+
+function isScreenAllowedOnHost(reqHost: string, config: SimConfig): boolean {
+  if (!config.publicGraphOnly && config.screenHosts.length === 0) return true;
+  if (config.screenHosts.length > 0) return config.screenHosts.includes(reqHost);
+  return false;
+}
+
+function isPublicControlAllowed(method: string, pathname: string): boolean {
+  if ((method === 'GET' || method === 'HEAD') && pathname.startsWith('/_sim/media/') && !pathname.endsWith('/sign')) {
+    return true;
+  }
+  return method === 'POST' && pathname === '/_sim/auth/login';
+}
+
+function isGraphRootRequest(req: IncomingMessage, method: string, query: URLSearchParams): boolean {
+  if (method !== 'GET' && method !== 'HEAD') return true;
+  if (query.has('ids') || query.has('batch') || query.has('access_token')) return true;
+  return typeof req.headers.authorization === 'string' && req.headers.authorization.length > 0;
+}
+
 function replaceSeedSecretToken(
   store: SimStore,
   oldTokens: readonly string[],
@@ -97,12 +128,11 @@ function replaceSeedSecretToken(
   fallbackMeta: { type: 'user' | 'page' | 'system_user'; userId: string; pageId?: string; scopes: string[]; expiresAt: number | null },
   nowSec: number,
 ): void {
-  let template = oldTokens.map((t) => store.getToken(t)).find((t) => t !== null) ?? null;
+  const template = oldTokens.map((t) => store.getToken(t)).find((t) => t !== null) ?? null;
   for (const old of oldTokens) {
     if (old && old !== newToken) store.deleteToken(old);
   }
-  const existingNew = store.getToken(newToken);
-  if (existingNew && !template) return;
+  if (store.getToken(newToken) && !template) return;
   store.putToken({
     token: newToken,
     appId: template?.appId ?? SEED_IDS.appId,
@@ -120,15 +150,15 @@ function replaceSeedSecretToken(
 function applyServerSecrets(store: SimStore, clock: Clock, next: ServerSecrets, previous?: ServerSecrets): void {
   const nowSec = clock.nowSeconds();
   const app = store.getApp(SEED_IDS.appId);
-  if (app) {
-    store.putApp({ ...app, secret: next.appSecret });
-  }
-  const defaultScopes = ['public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages', 'whatsapp_business_management', 'whatsapp_business_messaging', 'business_management', 'ads_management', 'ads_read'];
+  if (app) store.putApp({ ...app, secret: next.appSecret });
+  const defaultScopes = [
+    'public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata',
+    'instagram_basic', 'instagram_manage_messages', 'whatsapp_business_management',
+    'whatsapp_business_messaging', 'business_management', 'ads_management', 'ads_read',
+  ];
   replaceSeedSecretToken(store, [SEED_SECRETS.userToken, previous?.userToken ?? ''], next.userToken, { type: 'user', userId: SEED_IDS.userId, scopes: defaultScopes, expiresAt: nowSec + 30 * 24 * 60 * 60 }, nowSec);
   replaceSeedSecretToken(store, [SEED_SECRETS.pageToken, previous?.pageToken ?? ''], next.pageToken, { type: 'page', userId: SEED_IDS.userId, pageId: SEED_IDS.pageId, scopes: ['pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages'], expiresAt: null }, nowSec);
   replaceSeedSecretToken(store, [SEED_SECRETS.systemToken, previous?.systemToken ?? ''], next.systemToken, { type: 'system_user', userId: SEED_IDS.userId, scopes: defaultScopes, expiresAt: null }, nowSec);
-
-  store.deleteToken(SEED_SECRETS.limitedPageToken);
 
   const page = store.getObject(SEED_IDS.pageId);
   if (page) {
@@ -136,9 +166,9 @@ function applyServerSecrets(store: SimStore, clock: Clock, next: ServerSecrets, 
   }
 }
 
-function secretsView(config: SimConfig, store: SimStore, clock: Clock): SecretsView {
+function secretsView(config: SimConfig, store: SimStore): SecretsView {
   if (config.mode === 'server') {
-    const s = loadOrCreateServerSecrets(store, clock.nowMs());
+    const s = loadOrCreateServerSecrets(store, Date.now());
     return {
       mode: 'server',
       appId: SEED_IDS.appId,
@@ -157,19 +187,55 @@ function secretsView(config: SimConfig, store: SimStore, clock: Clock): SecretsV
   };
 }
 
+function guardOAuthDialog(
+  config: SimConfig,
+  access: AccessController,
+  req: IncomingMessage,
+  res: ServerResponse,
+  method: string,
+  pathname: string,
+): number | null {
+  if (config.mode !== 'server') return null;
+  const stripped = stripVersionPrefix(pathname);
+  if (stripped === '/dialog/oauth' && (method === 'GET' || method === 'HEAD')) {
+    const auth = access.authenticate(req);
+    if (!auth.authenticated) {
+      const gate = renderDialogGatePage(req.url ?? '/dialog/oauth', 401);
+      sendOutgoingResponse(res, gate);
+      return gate.status;
+    }
+    return null;
+  }
+  if ((stripped === '/oauth/dialog/submit' || stripped === '/oauth/dialog/cancel') && method === 'POST') {
+    const auth = access.authenticate(req);
+    if (!auth.authenticated) {
+      sendOutgoingResponse(res, { status: 401, body: { error: { code: 'unauthorized', message: 'Authentication required' } } });
+      return 401;
+    }
+    if (auth.authType === 'session' && !isSameOriginRequest(req, config.publicUrl)) {
+      sendOutgoingResponse(res, { status: 403, body: { error: { code: 'forbidden_origin', message: 'Cross-origin request blocked' } } });
+      return 403;
+    }
+  }
+  return null;
+}
+
 function makeRequestHandler(
   config: SimConfig,
   store: SimStore,
-  clock: Clock,
   spec: SpecRegistry,
   router: GraphRouter,
+  access: AccessController,
   controlHandler: ReturnType<typeof createControlHandler>,
   isShuttingDown: () => boolean,
 ): (req: IncomingMessage, res: ServerResponse, isHttps: boolean) => Promise<void> {
   return async (req: IncomingMessage, res: ServerResponse, isHttps: boolean): Promise<void> => {
     const start = performance.now();
-    const pathname = (req.url ?? '/').split('?')[0] ?? '/';
+    const rawUrl = req.url ?? '/';
+    const parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
+    const pathname = parsedUrl.pathname;
     const method = (req.method ?? 'GET').toUpperCase();
+    const reqHost = extractRequestHost(req);
     let status = 500;
     try {
       if (pathname === '/healthz' && (method === 'GET' || method === 'HEAD')) {
@@ -183,6 +249,7 @@ function makeRequestHandler(
         sendOutgoingResponse(res, { status, body: ready ? { ok: true } : { ok: false, error: 'not_ready' } });
         return;
       }
+      const screenAllowed = config.mode !== 'server' || isScreenAllowedOnHost(reqHost, config);
       const allowLocalControl = config.mode === 'server' || isAllowedControlAddress(req.socket.remoteAddress ?? '', config.controlFrom);
       if ((!isHttps || config.mode === 'server') && pathname.startsWith('/_sim/')) {
         if (!allowLocalControl) {
@@ -190,16 +257,33 @@ function makeRequestHandler(
           sendOutgoingResponse(res, { status: 403, body: { error: { code: 'forbidden', message: 'Control API is restricted to loopback addresses' } } });
           return;
         }
+        if (!screenAllowed && !isPublicControlAllowed(method, pathname)) {
+          status = 404;
+          sendOutgoingResponse(res, { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } });
+          return;
+        }
         if (await controlHandler(req, res, pathname)) {
           status = res.statusCode || 200;
           return;
         }
       }
-      if ((!isHttps || config.mode === 'server') && !/^\/v\d+\.\d+(\/|$)/.test(pathname) && (pathname === '/' || pathname === '/index.html' || pathname === '/ui' || pathname.startsWith('/ui/') || pathname.includes('.'))) {
-        if (allowLocalControl && tryServeUiFile(method, pathname, res)) {
+      const uiCandidate = pathname === '/' || pathname === '/index.html' || pathname === '/ui' || pathname.startsWith('/ui/') || pathname.includes('.');
+      if ((!isHttps || config.mode === 'server') && !/^\/v\d+\.\d+(\/|$)/.test(pathname) && uiCandidate && !PUBLIC_SCRIPT_ALLOWLIST.has(pathname)) {
+        if (!screenAllowed) {
+          if (!(pathname === '/' && isGraphRootRequest(req, method, parsedUrl.searchParams))) {
+            status = 404;
+            sendOutgoingResponse(res, { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } });
+            return;
+          }
+        } else if (allowLocalControl && tryServeUiFile(method, pathname, res)) {
           status = res.statusCode || 200;
           return;
         }
+      }
+      const dialogGuardStatus = guardOAuthDialog(config, access, req, res, method, pathname);
+      if (dialogGuardStatus !== null) {
+        status = dialogGuardStatus;
+        return;
       }
       const incoming = await buildIncomingRequest(req, isHttps, config.maxBodyBytes, spec.latestVersion);
       const xff = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'] : undefined;
@@ -208,18 +292,15 @@ function makeRequestHandler(
       status = out.status;
       sendOutgoingResponse(res, out);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Internal server error';
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error(`Unhandled error on ${method} ${pathname}: ${detail}`);
       status = 500;
-      sendOutgoingResponse(res, { status: 500, body: { error: { message: msg, type: 'OAuthException', code: 1 } } });
+      sendOutgoingResponse(res, { status: 500, body: { error: { message: 'An unknown error has occurred.', type: 'OAuthException', code: 1 } } });
     } finally {
       const durationMs = performance.now() - start;
-      if (config.logRequests) {
-        logRequest(method, pathname, status, durationMs);
-      }
+      if (config.logRequests) logRequest(method, pathname, status, durationMs);
       if (config.mode === 'server' && pathname !== '/healthz' && pathname !== '/readyz') {
-        try {
-          store.appendRequestLog(method, pathname, status, durationMs, clock.nowMs());
-        } catch { /* ignore log write errors during shutdown */ }
+        try { store.appendRequestLog(method, pathname, status, durationMs, Date.now()); } catch { /* ignore during shutdown */ }
       }
     }
   };
@@ -230,10 +311,10 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   const config: SimConfig = { ...baseConfig, ...(opts.config ?? {}) };
   const spec = new SpecRegistry(opts.specDir);
   const clock = opts.clock ?? new SystemClock();
-  const ids = opts.ids ?? new SequentialIdSource();
+  const ids = opts.ids ?? new SequentialIdSource(1000000000000n, { randomOpaque: config.mode === 'server' });
   const dbPath = opts.dbPath ?? join(config.dataDir, 'meta-sim.sqlite');
   const store = new SimStore(dbPath);
-  const access = new AccessController(config, store, clock);
+  const access = new AccessController(config, store);
   const events = new EventBus(clock, ids);
   const faults = new FaultManager();
   const usage = new UsageTracker();
@@ -250,8 +331,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     seedWorld(simContext, resolved);
     for (const mod of modules) mod.seed?.(simContext);
     if (config.mode === 'server') {
-      const secrets = loadOrCreateServerSecrets(store, clock.nowMs());
-      applyServerSecrets(store, clock, secrets);
+      applyServerSecrets(store, clock, loadOrCreateServerSecrets(store, Date.now()));
       store.setMeta(META_INITIALIZED_KEY, '1');
     }
     return resolved;
@@ -262,8 +342,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   };
   for (const mod of modules) mod.init?.(simContext);
   if (config.mode === 'server' && store.getMeta(META_INITIALIZED_KEY) === '1') {
-    const secrets = loadOrCreateServerSecrets(store, clock.nowMs());
-    applyServerSecrets(store, clock, secrets);
+    applyServerSecrets(store, clock, loadOrCreateServerSecrets(store, Date.now()));
   } else {
     runSeed();
   }
@@ -272,19 +351,17 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   let shuttingDown = false;
   const controlHandler = createControlHandler(simContext, router, modules, {
     access,
-    getSecrets: () => secretsView(config, store, clock),
+    getSecrets: () => secretsView(config, store),
     renewSecrets: () => {
-      if (config.mode !== 'server') {
-        return secretsView(config, store, clock);
-      }
-      const prev = loadOrCreateServerSecrets(store, clock.nowMs());
-      const next = generateServerSecrets(clock.nowMs(), prev.mediaSigningKey);
+      if (config.mode !== 'server') return secretsView(config, store);
+      const prev = loadOrCreateServerSecrets(store, Date.now());
+      const next = generateServerSecrets(Date.now(), prev.mediaSigningKey);
       saveServerSecrets(store, next);
       applyServerSecrets(store, clock, next, prev);
-      return secretsView(config, store, clock);
+      return secretsView(config, store);
     },
   });
-  const handleRequest = makeRequestHandler(config, store, clock, spec, router, controlHandler, () => shuttingDown);
+  const handleRequest = makeRequestHandler(config, store, spec, router, access, controlHandler, () => shuttingDown);
   const httpServer = createHttpServer((req, res) => { void handleRequest(req, res, false); });
   const httpPort = await listenOn(httpServer, config.httpPort, config.host);
 
@@ -302,7 +379,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
 
   const pruneTimer = config.mode === 'server'
     ? setInterval(() => {
-        try { store.prune(config.retention, clock.nowMs()); } catch { /* ignore */ }
+        try { store.prune(config.retention, Date.now()); } catch { /* ignore */ }
       }, PRUNE_INTERVAL_MS)
     : null;
   pruneTimer?.unref?.();

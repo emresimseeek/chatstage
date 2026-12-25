@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { isIPv4, isIPv6 } from 'node:net';
 import type { Clock } from './clock.ts';
+import { generateAccessToken, generateAppSecret } from './ids.ts';
 import type { SimStore } from './store.ts';
 import type { SimConfig } from './types.ts';
 
@@ -278,12 +279,11 @@ export class LoginRateLimiter {
 }
 
 export function generateServerSecrets(nowMs: number, existingMediaKey?: string): ServerSecrets {
-  const randTok = (prefix: string): string => `${prefix}_${randomBytes(24).toString('base64url')}`;
   return {
-    appSecret: randTok('sec'),
-    userToken: randTok('usr'),
-    pageToken: randTok('pag'),
-    systemToken: randTok('sys'),
+    appSecret: generateAppSecret(),
+    userToken: generateAccessToken(),
+    pageToken: generateAccessToken(),
+    systemToken: generateAccessToken(),
     mediaSigningKey: existingMediaKey || randomBytes(32).toString('hex'),
     rotatedAt: nowMs,
   };
@@ -365,33 +365,33 @@ export class AccessController {
   readonly #password: string | null;
   readonly #controlKey: string | null;
   readonly #store: SimStore;
-  readonly #clock: Clock;
+  readonly #realNow: () => number;
   readonly #config: SimConfig;
   readonly #limiter = new LoginRateLimiter();
   readonly #localMediaKey: string = randomBytes(32).toString('hex');
 
-  constructor(config: SimConfig, store: SimStore, clock: Clock) {
+  constructor(config: SimConfig, store: SimStore, _clock?: Clock, realNow: () => number = () => Date.now()) {
     this.mode = config.mode;
     this.#config = config;
     this.#store = store;
-    this.#clock = clock;
+    this.#realNow = realNow;
     this.#password = readSecretFile(config.passwordFile, 'META_SIM_PASSWORD_FILE', config.mode === 'server');
     this.#controlKey = readSecretFile(config.controlKeyFile, 'META_SIM_CONTROL_KEY_FILE', false);
   }
 
   mediaSigningKey(): string {
     if (this.mode === 'server') {
-      return loadOrCreateServerSecrets(this.#store, this.#clock.nowMs()).mediaSigningKey;
+      return loadOrCreateServerSecrets(this.#store, this.#realNow()).mediaSigningKey;
     }
     return this.#localMediaKey;
   }
 
   verifySignedMedia(mediaId: string, query: URLSearchParams): boolean {
-    return verifyMediaSignature(mediaId, query, this.#clock.nowMs(), this.mediaSigningKey());
+    return verifyMediaSignature(mediaId, query, this.#realNow(), this.mediaSigningKey());
   }
 
   signMedia(mediaId: string, ttlSeconds = 300): { url: string; exp: number; sig: string } {
-    const { exp, sig } = signMediaQuery(mediaId, ttlSeconds, this.#clock.nowMs(), this.mediaSigningKey());
+    const { exp, sig } = signMediaQuery(mediaId, ttlSeconds, this.#realNow(), this.mediaSigningKey());
     const base = this.#config.mode === 'server' ? this.#config.publicUrl : this.#config.httpPublicUrl;
     return { url: `${base}/_sim/media/${encodeURIComponent(mediaId)}?exp=${exp}&sig=${encodeURIComponent(sig)}`, exp, sig };
   }
@@ -409,7 +409,7 @@ export class AccessController {
     const rawSession = cookies[SESSION_COOKIE_NAME];
     if (rawSession) {
       const hash = hashSessionToken(rawSession);
-      const now = this.#clock.nowMs();
+      const now = this.#realNow();
       const session = this.#store.getSession(hash);
       if (session && session.expiresAt > now) {
         return { authenticated: true, authType: 'session', sessionHash: hash, expiresAt: session.expiresAt };
@@ -423,7 +423,7 @@ export class AccessController {
     if (this.mode === 'local') {
       return { ok: true, status: 200 };
     }
-    const now = this.#clock.nowMs();
+    const now = this.#realNow();
     const limit = this.#limiter.check(clientIp, now);
     if (!limit.allowed) {
       const retryAfterSec = Math.max(1, Math.ceil(limit.retryAfterMs / 1000));

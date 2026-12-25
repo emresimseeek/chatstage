@@ -115,6 +115,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
     'graph-video.facebook.com',
     'lookaside.fbsbx.com',
   ];
+  const controlFrom = parseList(env.META_SIM_CONTROL_FROM, ['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+  const publicGraphOnly = parseBool(env.META_SIM_PUBLIC_GRAPH_ONLY, false);
+  const screenHosts = parseList(env.META_SIM_SCREEN_HOST, []).map((h) => h.toLowerCase());
   const passwordFile = env.META_SIM_PASSWORD_FILE?.trim() ? resolve(env.META_SIM_PASSWORD_FILE.trim()) : undefined;
   const controlKeyFile = env.META_SIM_CONTROL_KEY_FILE?.trim() ? resolve(env.META_SIM_CONTROL_KEY_FILE.trim()) : undefined;
   const maxBodyMb = parsePositiveInt(env.META_SIM_MAX_BODY_MB, 25, 'META_SIM_MAX_BODY_MB');
@@ -133,8 +136,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SimConfig {
     caOutPath: env.META_SIM_CA_OUT ? resolve(env.META_SIM_CA_OUT) : join(dataDir, 'ca.pem'),
     trustPaths: parseList(env.META_SIM_TRUST, []),
     dataDir,
-    controlFrom: parseList(env.META_SIM_CONTROL_FROM, ['127.0.0.1', '::1', '::ffff:127.0.0.1']),
+    controlFrom,
     trustedProxies: parseList(env.META_SIM_TRUSTED_PROXIES, []),
+    publicGraphOnly,
+    screenHosts,
     ...(passwordFile ? { passwordFile } : {}),
     ...(controlKeyFile ? { controlKeyFile } : {}),
     outboundHosts: parseList(env.META_SIM_OUTBOUND_HOSTS, []).map((h) => h.toLowerCase()),

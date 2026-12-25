@@ -69,25 +69,15 @@ ingress:
   annotations: {}
   host: "meta-sim.example.invalid"
   # Set to true to expose the simulator screen and /_sim/* API on the public host.
-  # When false, only Graph API, OAuth, SDK, and webhook media download paths are routed.
+  # When false, META_SIM_PUBLIC_GRAPH_ONLY=1 makes the app refuse screen/control paths
+  # on the public host while still serving all Graph paths (versioned and unversioned),
+  # signed /_sim/media/* links, and the OAuth dialog login gate.
   exposeScreen: false
-  graphPaths:
-    - /v20.0
-    - /v21.0
-    - /v22.0
-    - /v23.0
-    - /v24.0
-    - /v25.0
-    - /v26.0
-    - /v27.0
-    - /me
-    - /oauth
-    - /dialog
-    - /sdk.js
-    - /en_US/sdk.js
-    - /whatsapp_media
+  # Optional second host dedicated to the simulator screen and /_sim/* API.
+  screenHost: ""
   tls:
     secretName: ""
+    screenSecretName: ""
     clusterIssuer: ""
 
 networkPolicy:

@@ -22,6 +22,7 @@ import { nodeType } from '../../core/route-match.ts';
 import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import { buildOAuthControlRoutes } from './control.ts';
 import { handleDialogCancel, handleDialogSubmit, handleOAuthDialog } from './dialog.ts';
+import { renderGateScript } from './gate.ts';
 import { buildJsSdk } from './sdk.ts';
 import {
   clearUserPermissions,
@@ -32,6 +33,9 @@ import {
   getUserPermissions,
   invalidateUserTokens,
   isRedirectUriAllowed,
+  issueConfirmationCode,
+  issueOAuthAccessToken,
+  issueOAuthCode,
   listOAuthConfigs,
   parseSignedRequest,
   saveDeletionRecord,
@@ -100,7 +104,7 @@ function handleExchangeToken(ctx: RequestContext): OutgoingResponse {
     throw invalidParameter('Invalid or expired fb_exchange_token');
   }
   const settings = getOAuthSettings(ctx.store);
-  const newToken = ctx.ids.nextOpaque('long-token');
+  const newToken = issueOAuthAccessToken(ctx, 'long-token');
   const expiresIn = settings.long_lived_ttl_s;
   ctx.store.putToken({
     token: newToken,
@@ -135,7 +139,7 @@ function handleAttenuateToken(ctx: RequestContext): OutgoingResponse {
   if (!existing || !existing.isValid || (existing.expiresAt !== null && existing.expiresAt <= now)) {
     throw invalidParameter('Invalid or expired fb_exchange_token');
   }
-  const sessionToken = ctx.ids.nextOpaque('session-info-token');
+  const sessionToken = issueOAuthAccessToken(ctx, 'session-info-token');
   const expiresIn = existing.expiresAt ? Math.max(0, existing.expiresAt - now) : getOAuthSettings(ctx.store).long_lived_ttl_s;
   ctx.store.putToken({
     token: sessionToken,
@@ -166,7 +170,7 @@ function handleCodeExchange(ctx: RequestContext): OutgoingResponse {
   if (!code) throw missingParameter('code');
   const app = ctx.store.getApp(clientId);
   if (!app) throw invalidParameter('Invalid client_id');
-  if (redirectUri && !isRedirectUriAllowed(ctx.store, app.id, redirectUri)) {
+  if (redirectUri && !isRedirectUriAllowed(ctx.store, app.id, redirectUri, null, ctx.config.mode === 'server')) {
     throw new GraphError({
       status: 400,
       code: 191,
@@ -191,7 +195,7 @@ function handleCodeExchange(ctx: RequestContext): OutgoingResponse {
   }
   saveOAuthCode(ctx, { ...record, used: true });
   const expiresAt = record.expires_in_s > 0 ? now + record.expires_in_s : null;
-  const newToken = ctx.ids.nextOpaque(record.token_type === 'system_user' ? 'bisu-token' : 'oauth-token');
+  const newToken = issueOAuthAccessToken(ctx, record.token_type === 'system_user' ? 'bisu-token' : 'oauth-token');
   ctx.store.putToken({
     token: newToken,
     appId: app.id,
@@ -237,13 +241,13 @@ function handleClientCode(ctx: RequestContext): OutgoingResponse {
   if (!redirectUri) throw missingParameter('redirect_uri');
   const app = ctx.store.getApp(clientId);
   if (!app || app.secret !== clientSecret) throw invalidParameter('Invalid client_id or client_secret');
-  if (!isRedirectUriAllowed(ctx.store, app.id, redirectUri)) {
+  if (!isRedirectUriAllowed(ctx.store, app.id, redirectUri, null, ctx.config.mode === 'server')) {
     throw invalidParameter(`redirect_uri is not allowed: ${redirectUri}`, 'redirect_uri');
   }
   if (!ctx.token || !ctx.token.userId) throw missingPermission('valid user access token');
   const settings = getOAuthSettings(ctx.store);
   const now = ctx.clock.nowSeconds();
-  const code = ctx.ids.nextOpaque('sim_ccode');
+  const code = issueOAuthCode(ctx, 'sim_ccode');
   saveOAuthCode(ctx, {
     code, app_id: app.id, user_id: ctx.token.userId, redirect_uri: redirectUri,
     scopes: ctx.token.scopes, declined_scopes: [],
@@ -344,7 +348,7 @@ function handleSystemUserAccessTokens(ctx: RequestContext, pathParams: Record<st
   const expires60 = String(ctx.req.params.set_token_expires_in_60_days) === 'true';
   const now = ctx.clock.nowSeconds();
   const expiresAt = expires60 ? now + 60 * 86400 : null;
-  const token = ctx.ids.nextOpaque('sys-token');
+  const token = issueOAuthAccessToken(ctx, 'sys-token');
   ctx.store.putToken({ token, appId: ctx.app.id, type: 'system_user', userId: sysUserId, scopes, expiresAt, isValid: true, issuedAt: now });
   saveTokenMeta(ctx, token, {
     granular_scopes: scopes.map((scope) => (assets.length > 0 ? { scope, target_ids: assets } : { scope })),
@@ -372,7 +376,7 @@ function handleBusinessAccessToken(ctx: RequestContext, pathParams: Record<strin
     ctx.store.putObject({ id: sysUserId, type: 'SystemUser', fields: { id: sysUserId, name: sysUserName, role: 'ADMIN' }, created: nowMs, updated: nowMs, deleted: false });
     ctx.store.connect(bizId, 'system_users', sysUserId);
   }
-  const token = ctx.ids.nextOpaque('sys-token');
+  const token = issueOAuthAccessToken(ctx, 'sys-token');
   const now = ctx.clock.nowSeconds();
   ctx.store.putToken({ token, appId, type: 'system_user', userId: sysUserId, scopes, expiresAt: null, isValid: true, issuedAt: now });
   saveTokenMeta(ctx, token, { granular_scopes: scopes.map((scope) => ({ scope })), data_access_expires_at: 0, business_id: bizId });
@@ -389,7 +393,7 @@ function handleDataDeletionCallback(ctx: RequestContext): OutgoingResponse {
   if (!data || typeof data.user_id !== 'string') {
     throw new GraphError({ status: 400, code: 100, type: 'OAuthException', message: '(#100) Invalid signed_request signature or payload' });
   }
-  const confirmationCode = ctx.ids.nextOpaque('del');
+  const confirmationCode = issueConfirmationCode(ctx, 'del');
   const baseUrl = ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl;
   const statusUrl = `${baseUrl}/data_deletion/status/${confirmationCode}`;
   invalidateUserTokens(ctx, app.id, data.user_id, 'User requested data deletion');
@@ -428,6 +432,7 @@ const oauthModule: SimModule = {
   name: 'oauth',
   routes: [
     { method: 'GET', pattern: '/dialog/oauth', public: true, handler: handleOAuthDialog },
+    { method: 'GET', pattern: '/oauth-gate.js', public: true, handler: () => renderGateScript() },
     { method: 'POST', pattern: '/oauth/dialog/submit', public: true, handler: handleDialogSubmit },
     { method: 'POST', pattern: '/oauth/dialog/cancel', public: true, handler: handleDialogCancel },
     { method: 'GET', pattern: '/sdk.js', public: true, handler: handleSdkJs },

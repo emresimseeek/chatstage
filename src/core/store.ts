@@ -10,7 +10,7 @@ import type {
 
 type SqlRow = Record<string, SQLInputValue | Uint8Array | undefined>;
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 const MESSAGE_TYPES = ['WhatsAppMessage', 'MessengerMessage', 'InstagramSimMessage'] as const;
 
 export interface SessionRecord {
@@ -92,12 +92,23 @@ const MIGRATION_2_SQL = [
   'CREATE INDEX IF NOT EXISTS idx_request_log_created ON request_log(created_at ASC);',
 ].join('\n');
 
+const MIGRATION_3_SQL = [
+  'ALTER TABLE objects ADD COLUMN stored_at INTEGER NOT NULL DEFAULT 0;',
+  'ALTER TABLE media ADD COLUMN stored_at INTEGER NOT NULL DEFAULT 0;',
+  'ALTER TABLE webhook_deliveries ADD COLUMN stored_at INTEGER NOT NULL DEFAULT 0;',
+  'CREATE INDEX IF NOT EXISTS idx_objects_type_stored ON objects(type, stored_at ASC);',
+  'CREATE INDEX IF NOT EXISTS idx_media_stored ON media(stored_at ASC);',
+  'CREATE INDEX IF NOT EXISTS idx_deliveries_stored ON webhook_deliveries(stored_at ASC);',
+].join('\n');
+
 export class SimStore {
   readonly #db: DatabaseSync;
   readonly dbPath: string;
+  readonly #realNow: () => number;
 
-  constructor(dbPath = ':memory:') {
+  constructor(dbPath = ':memory:', realNow: () => number = () => Date.now()) {
     this.dbPath = dbPath;
+    this.#realNow = realNow;
     if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
     this.#db = new DatabaseSync(dbPath);
     this.#initSchema();
@@ -118,8 +129,26 @@ export class SimStore {
     }
     if (version < 2) {
       this.#db.exec(MIGRATION_2_SQL);
+      this.#db.exec('PRAGMA user_version = 2;');
+    }
+    if (version < 3) {
+      this.#migrateStoredAt();
       this.#db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
     }
+  }
+
+  #migrateStoredAt(): void {
+    const hasCol = (table: string): boolean =>
+      (this.#db.prepare(`PRAGMA table_info(${table})`).all() as SqlRow[]).some((r) => asStr(r, 'name') === 'stored_at');
+    const stmts = MIGRATION_3_SQL.split('\n');
+    if (!hasCol('objects')) this.#db.exec(stmts[0]!);
+    if (!hasCol('media')) this.#db.exec(stmts[1]!);
+    if (!hasCol('webhook_deliveries')) this.#db.exec(stmts[2]!);
+    const now = this.#realNow();
+    this.#db.prepare('UPDATE objects SET stored_at = ? WHERE stored_at = 0').run(now);
+    this.#db.prepare('UPDATE media SET stored_at = ? WHERE stored_at = 0').run(now);
+    this.#db.prepare('UPDATE webhook_deliveries SET stored_at = ? WHERE stored_at = 0').run(now);
+    this.#db.exec(stmts.slice(3).join('\n'));
   }
 
   #migrateTokensColumns(): void {
@@ -194,16 +223,16 @@ export class SimStore {
     return rows.map((r) => ({ id: asNum(r, 'id'), method: asStr(r, 'method'), path: asStr(r, 'path'), status: asNum(r, 'status'), durationMs: asNum(r, 'duration_ms'), createdAt: asNum(r, 'created_at') }));
   }
 
-  /** Removes expired and over-limit records in small bounded steps to avoid long write locks. */
-  prune(limits: RetentionConfig, nowMs: number, step = 200): PruneResult {
+  /** Removes expired and over-limit records in small bounded steps using real wall-clock time. */
+  prune(limits: RetentionConfig, realNowMs = this.#realNow(), step = 200): PruneResult {
     const cap = Math.max(1, Math.min(step, 500));
-    const sessions = Number(this.#db.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at <= ? LIMIT ?)').run(nowMs, cap).changes);
-    const reqAge = Number(this.#db.prepare('DELETE FROM request_log WHERE id IN (SELECT id FROM request_log WHERE created_at < ? ORDER BY id ASC LIMIT ?)').run(nowMs - limits.requestLogMaxAgeMs, cap).changes);
+    const sessions = Number(this.#db.prepare('DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM sessions WHERE expires_at <= ? LIMIT ?)').run(realNowMs, cap).changes);
+    const reqAge = Number(this.#db.prepare('DELETE FROM request_log WHERE id IN (SELECT id FROM request_log WHERE created_at < ? ORDER BY id ASC LIMIT ?)').run(realNowMs - limits.requestLogMaxAgeMs, cap).changes);
     const reqCnt = this.#pruneExcessRows('request_log', 'id', limits.requestLogMaxRows, cap);
-    const whAge = Number(this.#db.prepare('DELETE FROM webhook_deliveries WHERE id IN (SELECT id FROM webhook_deliveries WHERE created_at < ? ORDER BY created_at ASC LIMIT ?)').run(nowMs - limits.webhookMaxAgeMs, cap).changes);
+    const whAge = Number(this.#db.prepare('DELETE FROM webhook_deliveries WHERE id IN (SELECT id FROM webhook_deliveries WHERE stored_at < ? ORDER BY stored_at ASC LIMIT ?)').run(realNowMs - limits.webhookMaxAgeMs, cap).changes);
     const whCnt = this.#pruneExcessRows('webhook_deliveries', 'id', limits.webhookMaxRows, cap);
-    const messages = this.#pruneMessages(limits, nowMs, cap);
-    const media = this.#pruneMedia(limits, nowMs, cap);
+    const messages = this.#pruneMessages(limits, realNowMs, cap);
+    const media = this.#pruneMedia(limits, realNowMs, cap);
     return { requestLogs: reqAge + reqCnt, webhookDeliveries: whAge + whCnt, messages, media, sessions };
   }
 
@@ -212,27 +241,27 @@ export class SimStore {
     const excess = asNum(countRow ?? {}, 'cnt') - maxRows;
     if (excess <= 0) return 0;
     const take = Math.min(excess, step);
-    const order = table === 'request_log' ? 'id ASC' : 'created_at ASC, id ASC';
+    const order = table === 'request_log' ? 'id ASC' : 'stored_at ASC, id ASC';
     return Number(this.#db.prepare(`DELETE FROM ${table} WHERE ${pk} IN (SELECT ${pk} FROM ${table} ORDER BY ${order} LIMIT ?)`).run(take).changes);
   }
 
-  #pruneMessages(limits: RetentionConfig, nowMs: number, step: number): number {
+  #pruneMessages(limits: RetentionConfig, realNowMs: number, step: number): number {
     const ph = MESSAGE_TYPES.map(() => '?').join(',');
-    const aged = Number(this.#db.prepare(`DELETE FROM objects WHERE id IN (SELECT id FROM objects WHERE type IN (${ph}) AND created < ? ORDER BY created ASC LIMIT ?)`).run(...MESSAGE_TYPES, nowMs - limits.messageMaxAgeMs, step).changes);
+    const aged = Number(this.#db.prepare(`DELETE FROM objects WHERE id IN (SELECT id FROM objects WHERE type IN (${ph}) AND stored_at < ? ORDER BY stored_at ASC LIMIT ?)`).run(...MESSAGE_TYPES, realNowMs - limits.messageMaxAgeMs, step).changes);
     const countRow = this.#db.prepare(`SELECT COUNT(*) AS cnt FROM objects WHERE type IN (${ph})`).get(...MESSAGE_TYPES) as SqlRow | undefined;
     const excess = asNum(countRow ?? {}, 'cnt') - limits.messageMaxRows;
     if (excess <= 0) return aged;
     const take = Math.min(excess, step);
-    const over = Number(this.#db.prepare(`DELETE FROM objects WHERE id IN (SELECT id FROM objects WHERE type IN (${ph}) ORDER BY created ASC, id ASC LIMIT ?)`).run(...MESSAGE_TYPES, take).changes);
+    const over = Number(this.#db.prepare(`DELETE FROM objects WHERE id IN (SELECT id FROM objects WHERE type IN (${ph}) ORDER BY stored_at ASC, id ASC LIMIT ?)`).run(...MESSAGE_TYPES, take).changes);
     return aged + over;
   }
 
-  #pruneMedia(limits: RetentionConfig, nowMs: number, step: number): number {
-    let deleted = Number(this.#db.prepare('DELETE FROM media WHERE id IN (SELECT id FROM media WHERE created_at < ? ORDER BY created_at ASC LIMIT ?)').run(nowMs - limits.mediaMaxAgeMs, step).changes);
+  #pruneMedia(limits: RetentionConfig, realNowMs: number, step: number): number {
+    let deleted = Number(this.#db.prepare('DELETE FROM media WHERE id IN (SELECT id FROM media WHERE stored_at < ? ORDER BY stored_at ASC LIMIT ?)').run(realNowMs - limits.mediaMaxAgeMs, step).changes);
     const sizeRow = this.#db.prepare('SELECT COALESCE(SUM(file_size), 0) AS total FROM media').get() as SqlRow | undefined;
     let total = asNum(sizeRow ?? {}, 'total');
     if (total <= limits.mediaMaxBytes) return deleted;
-    const oldest = this.#db.prepare('SELECT id, file_size FROM media ORDER BY created_at ASC, id ASC LIMIT ?').all(step) as SqlRow[];
+    const oldest = this.#db.prepare('SELECT id, file_size FROM media ORDER BY stored_at ASC, id ASC LIMIT ?').all(step) as SqlRow[];
     for (const row of oldest) {
       if (total <= limits.mediaMaxBytes) break;
       this.#db.prepare('DELETE FROM media WHERE id = ?').run(asStr(row, 'id'));
@@ -244,8 +273,8 @@ export class SimStore {
 
   putObject(obj: GraphObject): GraphObject {
     this.#db.prepare(
-      'INSERT INTO objects (id, type, fields, created, updated, deleted) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET type = excluded.type, fields = excluded.fields, updated = excluded.updated, deleted = excluded.deleted',
-    ).run(obj.id, obj.type, JSON.stringify({ ...obj.fields, id: obj.id }), obj.created, obj.updated, obj.deleted ? 1 : 0);
+      'INSERT INTO objects (id, type, fields, created, updated, deleted, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET type = excluded.type, fields = excluded.fields, updated = excluded.updated, deleted = excluded.deleted',
+    ).run(obj.id, obj.type, JSON.stringify({ ...obj.fields, id: obj.id }), obj.created, obj.updated, obj.deleted ? 1 : 0, this.#realNow());
     return obj;
   }
 
@@ -371,8 +400,8 @@ export class SimStore {
 
   putWebhookDelivery(d: WebhookDelivery): void {
     this.#db.prepare(
-      'INSERT INTO webhook_deliveries (id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, error, next_retry_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET attempt = excluded.attempt, status = excluded.status, http_status = excluded.http_status, error = excluded.error, next_retry_at = excluded.next_retry_at, updated_at = excluded.updated_at',
-    ).run(d.id, d.appId, d.object, d.objectId, d.field, d.callbackUrl, d.payload, d.signature, d.attempt, d.status, d.httpStatus, d.error, d.nextRetryAt, d.createdAt, d.updatedAt);
+      'INSERT INTO webhook_deliveries (id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, error, next_retry_at, created_at, updated_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET attempt = excluded.attempt, status = excluded.status, http_status = excluded.http_status, error = excluded.error, next_retry_at = excluded.next_retry_at, updated_at = excluded.updated_at',
+    ).run(d.id, d.appId, d.object, d.objectId, d.field, d.callbackUrl, d.payload, d.signature, d.attempt, d.status, d.httpStatus, d.error, d.nextRetryAt, d.createdAt, d.updatedAt, this.#realNow());
   }
   getWebhookDelivery(id: string): WebhookDelivery | null {
     const row = this.#db.prepare('SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, error, next_retry_at, created_at, updated_at FROM webhook_deliveries WHERE id = ?').get(id) as SqlRow | undefined;
@@ -392,7 +421,7 @@ export class SimStore {
   }
 
   putMedia(m: MediaRecord): void {
-    this.#db.prepare('INSERT INTO media (id, owner_id, mime_type, sha256, file_size, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(m.id, m.ownerId, m.mimeType, m.sha256, m.fileSize, m.data, m.createdAt);
+    this.#db.prepare('INSERT INTO media (id, owner_id, mime_type, sha256, file_size, data, created_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(m.id, m.ownerId, m.mimeType, m.sha256, m.fileSize, m.data, m.createdAt, this.#realNow());
   }
   getMedia(id: string): MediaRecord | null {
     const row = this.#db.prepare('SELECT id, owner_id, mime_type, sha256, file_size, data, created_at FROM media WHERE id = ?').get(id) as SqlRow | undefined;

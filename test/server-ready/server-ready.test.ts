@@ -10,6 +10,7 @@ import { describe, it } from 'node:test';
 import {
   AccessController,
   buildSessionCookie,
+  generateServerSecrets,
   hashSessionToken,
   isSameOriginRequest,
   LoginRateLimiter,
@@ -22,9 +23,11 @@ import {
 } from '../../src/core/access.ts';
 import { FakeClock } from '../../src/core/clock.ts';
 import { loadConfig } from '../../src/core/config.ts';
+import { generateAccessToken, generateAppSecret, SequentialIdSource } from '../../src/core/ids.ts';
 import { isBlockedOutboundIp, isHostAllowed, outboundRequest, validateOutboundTarget } from '../../src/core/outbound.ts';
 import { createSimServer } from '../../src/core/server.ts';
 import { CURRENT_SCHEMA_VERSION, SimStore } from '../../src/core/store.ts';
+import { isRedirectUriAllowed } from '../../src/modules/oauth/state.ts';
 import { SEED_IDS, SEED_SECRETS } from '../../seed/index.ts';
 
 function makeTempDir(prefix = 'meta-sim-sr-'): string {
@@ -307,3 +310,169 @@ describe('server mode secrets, persistence and probes', () => {
 
 // Keep AccessController import verified at compile time.
 void AccessController;
+
+describe('follow-up security hardening', () => {
+  it('generates Meta-shaped random app secrets and EAA access tokens, and random opaque ids in server mode', () => {
+    const secret = generateAppSecret();
+    assert.match(secret, /^[0-9a-f]{32}$/);
+    const tok = generateAccessToken();
+    assert.match(tok, /^EAA[A-Za-z0-9]{197}$/);
+    const bundle = generateServerSecrets(1000);
+    assert.match(bundle.appSecret, /^[0-9a-f]{32}$/);
+    assert.match(bundle.userToken, /^EAA[A-Za-z0-9]{197}$/);
+    assert.match(bundle.pageToken, /^EAA[A-Za-z0-9]{197}$/);
+    assert.match(bundle.systemToken, /^EAA[A-Za-z0-9]{197}$/);
+
+    const ids = new SequentialIdSource(10n, { randomOpaque: true });
+    const a = ids.nextOpaque('mt');
+    const b = ids.nextOpaque('mt');
+    assert.notEqual(a, b);
+    assert.match(a, /^mt-[0-9a-f]{32}$/);
+  });
+
+  it('uses real wall-clock time for sessions and retention even when simulated clock moves far ahead', () => {
+    const dir = makeTempDir();
+    try {
+      let realTime = 1_700_000_000_000;
+      const pwPath = join(dir, 'pw.txt');
+      writeFileSync(pwPath, 'real-clock-password-123456', 'utf8');
+      const store = new SimStore(':memory:', () => realTime);
+      const fakeClock = new FakeClock(realTime);
+      const cfg = loadConfig({ META_SIM_MODE: 'server', META_SIM_PASSWORD_FILE: pwPath });
+      const access = new AccessController(cfg, store, fakeClock, () => realTime);
+
+      const login = access.attemptLogin('real-clock-password-123456', '203.0.113.5');
+      assert.equal(login.ok, true);
+      store.putObject({
+        id: 'm_keep', type: 'WhatsAppMessage',
+        fields: { id: 'm_keep', text: 'hi' },
+        created: realTime - 365 * 86400_000, updated: realTime, deleted: false,
+      });
+      store.putMedia({
+        id: 'med_keep', ownerId: 'o', mimeType: 'text/plain', sha256: 'x',
+        fileSize: 4, data: Buffer.from('test'), createdAt: realTime - 365 * 86400_000,
+      });
+
+      // Advance simulated clock 10 years: session & stored messages/media MUST stay alive.
+      fakeClock.advanceMs(10 * 365 * 86400_000);
+      const req = { headers: { cookie: `meta_sim_session=${login.token}` } } as never;
+      assert.equal(access.authenticate(req).authenticated, true);
+      const pruned = store.prune(cfg.retention, realTime);
+      assert.equal(pruned.sessions, 0);
+      assert.equal(pruned.messages, 0);
+      assert.equal(pruned.media, 0);
+      assert.ok(store.getObject('m_keep'));
+      assert.ok(store.getMedia('med_keep'));
+
+      // Rewind simulated clock 10 years and advance real time past TTL: session & data expire.
+      fakeClock.setNowMs(1000);
+      realTime += 31 * 86400_000;
+      assert.equal(access.authenticate(req).authenticated, false);
+      const expired = store.prune(cfg.retention, realTime);
+      assert.equal(expired.messages, 1);
+      assert.equal(expired.media, 1);
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces total outbound deadline, blocks webhook redirects, and strips auth/cookie across hosts', async () => {
+    let seenAuth = 'unset';
+    let seenCookie = 'unset';
+    const srv = createServer((req, res) => {
+      if (req.url === '/slow') {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.write('a');
+        const iv = setInterval(() => {
+          if (!res.writableEnded) res.write('b');
+        }, 40);
+        req.on('close', () => clearInterval(iv));
+        return;
+      }
+      if (req.url === '/redir-cross') {
+        res.writeHead(302, { Location: `http://localhost:${(srv.address() as { port: number }).port}/target` });
+        res.end();
+        return;
+      }
+      if (req.url === '/target') {
+        seenAuth = String(req.headers.authorization ?? 'none');
+        seenCookie = String(req.headers.cookie ?? 'none');
+        res.writeHead(200);
+        res.end('ok');
+      }
+    });
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const slow = await outboundRequest({
+        mode: 'local', allowHosts: [], url: `http://127.0.0.1:${port}/slow`, timeoutMs: 120,
+      });
+      assert.equal(slow.status, null);
+      assert.match(slow.error ?? '', /timed out/);
+
+      const noRedir = await outboundRequest({
+        mode: 'local', allowHosts: [], url: `http://127.0.0.1:${port}/redir-cross`, timeoutMs: 2000, maxRedirects: 0,
+      });
+      assert.equal(noRedir.status, 302);
+      assert.match(noRedir.error ?? '', /Redirects are not allowed/);
+
+      const cross = await outboundRequest({
+        mode: 'local', allowHosts: [], url: `http://127.0.0.1:${port}/redir-cross`,
+        headers: { Authorization: 'Bearer secret', Cookie: 'sid=123' },
+        timeoutMs: 2000,
+      });
+      assert.equal(cross.status, 200);
+      assert.equal(seenAuth, 'none');
+      assert.equal(seenCookie, 'none');
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it('rejects unregistered redirect_uri in server mode and gates dialog/screen by host and login', async () => {
+    const dir = makeTempDir();
+    const pwPath = join(dir, 'pw.txt');
+    writeFileSync(pwPath, 'dialog-gate-password-12345', 'utf8');
+    const cfg = loadConfig({
+      META_SIM_MODE: 'server',
+      META_SIM_HTTP_PORT: '0',
+      META_SIM_DATA: dir,
+      META_SIM_PASSWORD_FILE: pwPath,
+      META_SIM_PUBLIC_URL: 'https://public.example.invalid',
+      META_SIM_PUBLIC_GRAPH_ONLY: '1',
+      META_SIM_SCREEN_HOST: 'admin.example.invalid',
+      META_SIM_LOG_REQUESTS: '0',
+    });
+    const srv = await createSimServer({ config: cfg, dbPath: join(dir, 's.sqlite') });
+    try {
+      assert.equal(isRedirectUriAllowed(srv.context.store, SEED_IDS.appId, 'http://127.0.0.1:9999/unregistered', null, true), false);
+      assert.equal(isRedirectUriAllowed(srv.context.store, SEED_IDS.appId, 'https://www.facebook.com/connect/login_success.html', null, true), true);
+
+      const pubRoot = await fetch(`http://127.0.0.1:${srv.httpPort}/`, { headers: { Host: 'public.example.invalid' } });
+      assert.equal(pubRoot.status, 404);
+      const pubUi = await fetch(`http://127.0.0.1:${srv.httpPort}/ui/`, { headers: { Host: 'public.example.invalid' } });
+      assert.equal(pubUi.status, 404);
+      const pubSim = await fetch(`http://127.0.0.1:${srv.httpPort}/_sim/secrets`, { headers: { Host: 'public.example.invalid' } });
+      assert.equal(pubSim.status, 404);
+      const adminRoot = await fetch(`http://127.0.0.1:${srv.httpPort}/`, { headers: { Host: 'admin.example.invalid' } });
+      assert.equal(adminRoot.status, 200);
+
+      const dialogUnauth = await fetch(`http://127.0.0.1:${srv.httpPort}/dialog/oauth?client_id=${SEED_IDS.appId}&redirect_uri=https://www.facebook.com/connect/login_success.html&state=s1`, {
+        headers: { Host: 'public.example.invalid' },
+      });
+      assert.equal(dialogUnauth.status, 401);
+      const gateHtml = await dialogUnauth.text();
+      assert.match(gateHtml, /oauth-gate\.js/);
+      assert.match(gateHtml, /state=s1/);
+
+      const submitUnauth = await fetch(`http://127.0.0.1:${srv.httpPort}/oauth/dialog/submit`, {
+        method: 'POST', headers: { Host: 'public.example.invalid' },
+      });
+      assert.equal(submitUnauth.status, 401);
+    } finally {
+      await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

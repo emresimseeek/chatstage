@@ -16,17 +16,23 @@ spec:
   {{- if .Values.ingress.className }}
   ingressClassName: {{ .Values.ingress.className | quote }}
   {{- end }}
-  {{- if .Values.ingress.tls.secretName }}
+  {{- if or .Values.ingress.tls.secretName .Values.ingress.tls.screenSecretName }}
   tls:
+    {{- if .Values.ingress.tls.secretName }}
     - secretName: {{ .Values.ingress.tls.secretName | quote }}
       hosts:
         - {{ .Values.ingress.host | quote }}
+    {{- end }}
+    {{- if and .Values.ingress.screenHost .Values.ingress.tls.screenSecretName }}
+    - secretName: {{ .Values.ingress.tls.screenSecretName | quote }}
+      hosts:
+        - {{ .Values.ingress.screenHost | quote }}
+    {{- end }}
   {{- end }}
   rules:
     - host: {{ .Values.ingress.host | quote }}
       http:
         paths:
-          {{- if .Values.ingress.exposeScreen }}
           - path: /
             pathType: Prefix
             backend:
@@ -34,15 +40,16 @@ spec:
                 name: {{ include "meta-sim.fullname" . }}
                 port:
                   number: {{ .Values.service.port }}
-          {{- else }}
-          {{- range .Values.ingress.graphPaths }}
-          - path: {{ . }}
+    {{- if .Values.ingress.screenHost }}
+    - host: {{ .Values.ingress.screenHost | quote }}
+      http:
+        paths:
+          - path: /
             pathType: Prefix
             backend:
               service:
-                name: {{ include "meta-sim.fullname" $ }}
+                name: {{ include "meta-sim.fullname" . }}
                 port:
-                  number: {{ $.Values.service.port }}
-          {{- end }}
-          {{- end }}
+                  number: {{ .Values.service.port }}
+    {{- end }}
 {{- end }}

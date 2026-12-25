@@ -1,7 +1,7 @@
 // Webhook verification (hub.challenge), signing (X-Hub-Signature-256), retries and delivery log.
 // docs: business-messaging/whatsapp/webhooks/create-webhook-endpoint.md
 // docs: business-messaging/whatsapp/webhooks/overview.md
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Clock } from './clock.ts';
 import type { EventBus } from './events.ts';
@@ -76,6 +76,7 @@ export async function defaultWebhookTransport(options: {
     body: options.body,
     timeoutMs: options.timeoutMs,
     maxBytes: options.maxBytes ?? MAX_PAYLOAD_BYTES,
+    maxRedirects: 0,
     ca: options.ca,
   });
   return {
@@ -127,7 +128,7 @@ export class WebhookDispatcher {
   }
 
   async verifyEndpoint(callbackUrl: string, verifyToken: string): Promise<{ ok: boolean; error?: string }> {
-    const challenge = this.#ids.nextId();
+    const challenge = this.#mode === 'server' ? randomBytes(16).toString('hex') : this.#ids.nextId();
     let target: URL;
     try {
       target = new URL(callbackUrl);

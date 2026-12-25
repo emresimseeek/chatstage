@@ -2,9 +2,22 @@
 // docs: facebook-login/guides/advanced/manual-flow.md
 // docs: facebook-login/facebook-login-for-business.md
 // docs: development/create-an-app/app-dashboard/data-deletion-callback.md
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { generateAccessToken } from '../../core/ids.ts';
 import type { SimStore } from '../../core/store.ts';
 import type { SimContext, TokenRecord } from '../../core/types.ts';
+
+export function issueOAuthAccessToken(ctx: SimContext, label: string): string {
+  return ctx.config.mode === 'server' ? generateAccessToken() : ctx.ids.nextOpaque(label);
+}
+
+export function issueOAuthCode(ctx: SimContext, label: string): string {
+  return ctx.config.mode === 'server' ? randomBytes(24).toString('base64url') : ctx.ids.nextOpaque(label);
+}
+
+export function issueConfirmationCode(ctx: SimContext, label: string): string {
+  return ctx.config.mode === 'server' ? randomBytes(16).toString('hex') : ctx.ids.nextOpaque(label);
+}
 
 export interface GranularScope {
   scope: string;
@@ -148,6 +161,7 @@ export function isRedirectUriAllowed(
   appId: string,
   redirectUri: string,
   config?: OAuthConfig | null,
+  serverMode = false,
 ): boolean {
   let parsed: URL;
   try {
@@ -160,12 +174,12 @@ export function isRedirectUriAllowed(
   const settings = getOAuthSettings(store);
   const appObj = store.getObject(appId);
   const appUris = readStringArray(appObj?.fields.valid_oauth_redirect_uris);
-  const allowed = new Set<string>([
+  const registered = [
     ...settings.default_redirect_uris,
     ...appUris,
     ...(config?.redirect_uris ?? []),
-  ]);
-  for (const entry of allowed) {
+  ];
+  for (const entry of registered) {
     if (entry === redirectUri) return true;
     try {
       const a = new URL(entry);
@@ -174,6 +188,7 @@ export function isRedirectUriAllowed(
       // Ignore malformed entry in allowlist.
     }
   }
+  if (serverMode) return false;
   if (!settings.strict_redirect_uri && isLoopbackUri(redirectUri)) return true;
   if (appUris.length === 0 && (config?.redirect_uris.length ?? 0) === 0 && isLoopbackUri(redirectUri)) return true;
   return false;
@@ -443,7 +458,7 @@ export function ensurePageToken(ctx: SimContext, appId: string, userId: string, 
   const page = ctx.store.getObject(pageId);
   const existingToken = typeof page?.fields.access_token === 'string' && page.fields.access_token.length > 0
     ? page.fields.access_token
-    : ctx.ids.nextOpaque('page-token');
+    : issueOAuthAccessToken(ctx, 'page-token');
   const nowSec = ctx.clock.nowSeconds();
   const record: TokenRecord = {
     token: existingToken,

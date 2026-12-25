@@ -2,6 +2,7 @@
 // docs: facebook-login/guides/advanced/manual-flow.md
 // docs: business-messaging/whatsapp/embedded-signup/implementation.md
 // docs: business-messaging/whatsapp/embedded-signup/errors.md
+import { uiSecurityHeaders } from '../../core/access.ts';
 import { invalidParameter, missingParameter, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
 import {
@@ -11,6 +12,8 @@ import {
   getOAuthSettings,
   getUserPermissions,
   isRedirectUriAllowed,
+  issueOAuthAccessToken,
+  issueOAuthCode,
   saveOAuthCode,
   saveTokenMeta,
   setUserPermissions,
@@ -114,7 +117,7 @@ export function handleOAuthDialog(ctx: RequestContext): OutgoingResponse {
   const configId = asString(ctx.req.query.get('config_id'));
   const config = configId ? getOAuthConfig(ctx.store, configId) : null;
   if (!redirectUri) return renderErrorPage('Invalid OAuth Request', 'Missing required parameter: redirect_uri');
-  if (!isRedirectUriAllowed(ctx.store, appId, redirectUri, config)) {
+  if (!isRedirectUriAllowed(ctx.store, appId, redirectUri, config, ctx.config.mode === 'server')) {
     return renderErrorPage('URL Blocked', `Can't Load URL: The domain of redirect_uri (${redirectUri}) isn't included in the app's domains.`);
   }
   const state = asString(ctx.req.query.get('state')) ?? '';
@@ -135,7 +138,13 @@ export function handleOAuthDialog(ctx: RequestContext): OutgoingResponse {
     isEmbedded,
     data,
   });
-  return { status: 200, body: null, raw: Buffer.from(html, 'utf8'), contentType: 'text/html; charset=utf-8' };
+  return {
+    status: 200,
+    body: null,
+    raw: Buffer.from(html, 'utf8'),
+    contentType: 'text/html; charset=utf-8',
+    headers: { 'Cache-Control': 'no-store', ...uiSecurityHeaders() },
+  };
 }
 
 function buildDialogHtml(input: {
@@ -236,12 +245,16 @@ function respondRedirectOrPostMessage(
     return { status: 200, body: { redirect_uri: redirectUrl, ...jsonPayload, ...(embeddedEvent ? { message_event: embeddedEvent } : {}) } };
   }
   if (isPopup) {
+    let targetOrigin = '*';
+    if (ctx.config.mode === 'server') {
+      try { targetOrigin = new URL(redirectUrl).origin; } catch { targetOrigin = ctx.config.publicUrl; }
+    }
     const oauthMsg = JSON.stringify({ type: 'META_SIM_OAUTH_RESULT', ...jsonPayload });
     const embScript = embeddedEvent
-      ? `window.opener.postMessage(${JSON.stringify(JSON.stringify(embeddedEvent))}, '*');`
+      ? `window.opener.postMessage(${JSON.stringify(JSON.stringify(embeddedEvent))}, ${JSON.stringify(targetOrigin)});`
       : '';
     const html = `<!doctype html><html><body><script>
-if (window.opener) { ${embScript} window.opener.postMessage(${oauthMsg}, '*'); window.close(); }
+if (window.opener) { ${embScript} window.opener.postMessage(${oauthMsg}, ${JSON.stringify(targetOrigin)}); window.close(); }
 else { window.location.replace(${JSON.stringify(redirectUrl)}); }
 </script><p>Completing sign-in...</p></body></html>`;
     return { status: 200, body: null, raw: Buffer.from(html, 'utf8'), contentType: 'text/html; charset=utf-8' };
@@ -291,7 +304,7 @@ function buildDialogRedirect(ctx: RequestContext, input: {
   const authResponse: Record<string, unknown> = { userID: input.userId };
   let issuedToken: string | undefined;
   if (wantsToken) {
-    issuedToken = ctx.ids.nextOpaque('oauth-token');
+    issuedToken = issueOAuthAccessToken(ctx, 'oauth-token');
     ctx.store.putToken({
       token: issuedToken, appId: input.appId, type: 'user', userId: input.userId, scopes: input.granted,
       expiresAt: input.nowSec + input.shortLivedTtlS, isValid: true, issuedAt: input.nowSec,
@@ -331,7 +344,7 @@ export function handleDialogSubmit(ctx: RequestContext): OutgoingResponse {
   if (!ctx.store.getObject(userId)) throw unknownObject(userId);
   const configId = asString(p.config_id);
   const config = configId ? getOAuthConfig(ctx.store, configId) : null;
-  if (!isRedirectUriAllowed(ctx.store, appId, redirectUri, config)) {
+  if (!isRedirectUriAllowed(ctx.store, appId, redirectUri, config, ctx.config.mode === 'server')) {
     throw invalidParameter(`redirect_uri is not allowed: ${redirectUri}`, 'redirect_uri');
   }
   const requested = parseList(p.requested_scopes);
@@ -360,7 +373,7 @@ export function handleDialogSubmit(ctx: RequestContext): OutgoingResponse {
     ensurePageToken(ctx, appId, userId, pid, granted);
   }
 
-  const code = ctx.ids.nextOpaque('sim_code');
+  const code = issueOAuthCode(ctx, 'sim_code');
   const codeTtl = isEmbedded ? settings.embedded_code_ttl_s : settings.code_ttl_s;
   const expiresIn = config?.token_type === 'system_user'
     ? (config.expiration_days > 0 ? config.expiration_days * 86400 : 0)
@@ -402,7 +415,18 @@ export function handleDialogSubmit(ctx: RequestContext): OutgoingResponse {
 
 export function handleDialogCancel(ctx: RequestContext): OutgoingResponse {
   const p = ctx.req.params;
+  const appId = asString(p.client_id);
+  const configId = asString(p.config_id);
+  const config = configId ? getOAuthConfig(ctx.store, configId) : null;
   const redirectUri = asString(p.redirect_uri) ?? 'https://www.facebook.com/connect/login_success.html';
+  if (appId) {
+    if (!ctx.store.getApp(appId)) throw unknownObject(appId);
+    if (!isRedirectUriAllowed(ctx.store, appId, redirectUri, config, ctx.config.mode === 'server')) {
+      throw invalidParameter(`redirect_uri is not allowed: ${redirectUri}`, 'redirect_uri');
+    }
+  } else if (ctx.config.mode === 'server') {
+    throw missingParameter('client_id');
+  }
   const state = asString(p.state) ?? '';
   const target = new URL(redirectUri);
   target.searchParams.set('error_reason', 'user_denied');

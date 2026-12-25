@@ -40,7 +40,8 @@ Key chart defaults:
 - `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile.type: RuntimeDefault`, uid/gid `1000`.
 - Resources: request `100m` CPU / `128Mi` memory, limit `512Mi` memory.
 - Probes: `startupProbe` and `livenessProbe` on `/healthz`; `readinessProbe` on `/readyz` (returns `503` if the database check fails or shutdown has started).
-- `ingress.exposeScreen`: `false` exposes only Graph API, OAuth, SDK, and media download paths on the public host; set to `true` to expose the screen and `/_sim/*` over the ingress.
+- `ingress.exposeScreen`: `false` sets `META_SIM_PUBLIC_GRAPH_ONLY=1` so the Ingress routes `/` (all versioned and unversioned Graph calls, batch `POST /`, signed `/_sim/media/*` links, and dialog login) while the application refuses `/`, `/ui/*`, and other `/_sim/*` paths on the public host with `404`.
+- `ingress.screenHost`: optional second hostname dedicated to the simulator screen and `/_sim/*` control API (sets `META_SIM_SCREEN_HOST`).
 - `networkPolicy`: allows ingress only from the configured ingress namespace selector and `allowFromNamespaces`; allows egress only to DNS (53), TCP 443, and entries in `allowOutbound`.
 
 ## First Login
@@ -53,7 +54,11 @@ kubectl -n meta-sim port-forward svc/meta-sim 4700:4700
 
 Open `http://127.0.0.1:4700` and sign in with the password from `meta-sim-auth`.
 
-- Sessions use random tokens stored only as SHA-256 hashes in SQLite, expire after 12 hours, and set `HttpOnly; Secure; SameSite=Strict`.
+- Sessions use random tokens stored only as SHA-256 hashes in SQLite, expire after 12 real wall-clock hours, and set `HttpOnly; Secure; SameSite=Strict`.
+- Security controls (sessions, login rate limits, signed media links) and data retention (`stored_at`) always use real wall-clock time, so advancing or rewinding the simulated clock does not log users out or delete messages/media.
+- OAuth dialog routes (`GET /dialog/oauth`, `POST /oauth/dialog/submit`, `POST /oauth/dialog/cancel`) require the screen login in server mode. Cross-site launches show a same-origin login/continue gate page preserving all query parameters without weakening `SameSite=Strict`. Unregistered `redirect_uri` values are rejected on both submit and cancel.
+- In server mode, app secrets are 32 lowercase hex characters and generated access tokens start with `EAA` followed by 197 alphanumeric characters (200 characters total).
+- Unexpected `500` errors return `An unknown error has occurred.` (code `1`) and write details only to the server log.
 - State-changing requests and the SSE stream require a matching origin when authenticated with a session cookie.
 - Repeated failed logins trigger progressive slow-down and lockouts per client address (5 failures) and globally (20 failures).
 - Client addresses are read from `X-Forwarded-For` only when the peer address is inside `META_SIM_TRUSTED_PROXIES`.

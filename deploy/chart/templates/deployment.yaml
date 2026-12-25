@@ -61,6 +61,12 @@ spec:
               value: "/data"
             - name: META_SIM_PUBLIC_URL
               value: {{ .Values.config.publicUrl | quote }}
+            - name: META_SIM_PUBLIC_GRAPH_ONLY
+              value: {{ ternary "0" "1" .Values.ingress.exposeScreen | quote }}
+            {{- if .Values.ingress.screenHost }}
+            - name: META_SIM_SCREEN_HOST
+              value: {{ .Values.ingress.screenHost | quote }}
+            {{- end }}
             - name: META_SIM_HTTPS_ENABLED
               value: {{ ternary "1" "0" .Values.config.enableHttps | quote }}
             - name: META_SIM_LOG_REQUESTS

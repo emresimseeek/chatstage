@@ -225,7 +225,7 @@ async function handleCoreControl(
     return true;
   }
   if (subPath === '/prune' && method === 'POST') {
-    sendJson(res, 200, { ok: true, deleted: sim.store.prune(sim.config.retention, sim.clock.nowMs()) });
+    sendJson(res, 200, { ok: true, deleted: sim.store.prune(sim.config.retention, Date.now()) });
     return true;
   }
   if (subPath === '/logs/requests' && method === 'GET') {

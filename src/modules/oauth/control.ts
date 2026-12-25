@@ -10,6 +10,8 @@ import {
   ensurePageToken,
   getOAuthSettings,
   getTokenMeta,
+  issueOAuthAccessToken,
+  issueOAuthCode,
   listDeletionRecords,
   listOAuthConfigs,
   saveOAuthCode,
@@ -88,7 +90,7 @@ function handleCreateSystemToken(ctx: RequestContext): OutgoingResponse {
   const assets = parseList(p.assets);
   const expiresIn = typeof p.expires_in_s === 'number' ? p.expires_in_s : 0;
   const now = ctx.clock.nowSeconds();
-  const token = ctx.ids.nextOpaque('sys-token');
+  const token = issueOAuthAccessToken(ctx, 'sys-token');
   ctx.store.putToken({
     token, appId, type: 'system_user', userId, scopes,
     expiresAt: expiresIn > 0 ? now + expiresIn : null, isValid: true, issuedAt: now,
@@ -114,7 +116,7 @@ function handleEmbeddedComplete(ctx: RequestContext): OutgoingResponse {
   const adAccountIds = parseList(p.ad_account_ids);
   const igAccountIds = parseList(p.ig_account_ids);
   const now = ctx.clock.nowSeconds();
-  const code = ctx.ids.nextOpaque('sim_code');
+  const code = issueOAuthCode(ctx, 'sim_code');
   const settings = getOAuthSettings(ctx.store);
   const granular = buildGranularScopes({ scopes, pageIds, adAccountIds, wabaId, igAccountIds });
   saveOAuthCode(ctx, {

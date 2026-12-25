@@ -149,6 +149,8 @@ export interface SimConfig {
   dataDir: string;
   controlFrom: string[];
   trustedProxies: string[];
+  publicGraphOnly: boolean;
+  screenHosts: string[];
   passwordFile?: string;
   controlKeyFile?: string;
   outboundHosts: string[];
