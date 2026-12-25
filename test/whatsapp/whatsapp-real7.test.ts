@@ -31,7 +31,7 @@ function createHarness(transport?: ConstructorParameters<typeof WebhookDispatche
   const store = new SimStore(':memory:');
   openStores.push(store);
   const spec = new SpecRegistry();
-  const config = loadConfig({ META_SIM_DATA: ':memory:', META_SIM_PUBLIC_URL: 'https://127.0.0.1:4743' });
+  const config = loadConfig({ CHATSTAGE_DATA: ':memory:', CHATSTAGE_PUBLIC_URL: 'https://127.0.0.1:4743' });
   const events = new EventBus(clock, ids);
   const faults = new FaultManager();
   const usage = new UsageTracker();

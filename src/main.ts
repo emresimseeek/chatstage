@@ -1,4 +1,4 @@
-// Entry point: reads META_SIM_* settings and starts HTTP (and optional HTTPS) listeners.
+// Entry point: reads CHATSTAGE_* settings and starts HTTP (and optional HTTPS) listeners.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './core/config.ts';
@@ -33,10 +33,10 @@ async function main(): Promise<void> {
     nextResetStart: (cur) => allocateClockIdStart(config.dataDir, cur),
   });
   const server = await createSimServer({ config, ids });
-  console.log(`meta-sim (${server.config.mode} mode) HTTP listening on http://${server.config.host}:${server.httpPort}`);
+  console.log(`chatstage (${server.config.mode} mode) HTTP listening on http://${server.config.host}:${server.httpPort}`);
   if (server.httpsServer) {
-    console.log(`meta-sim HTTPS listening on https://${server.config.host}:${server.httpsPort}`);
-    console.log(`meta-sim CA certificate written to ${server.config.caOutPath}`);
+    console.log(`chatstage HTTPS listening on https://${server.config.host}:${server.httpsPort}`);
+    console.log(`chatstage CA certificate written to ${server.config.caOutPath}`);
   }
   console.log(`Public URL: ${server.config.publicUrl}`);
   console.log(`Spec loaded: ${server.context.spec.meta.version} (${server.context.spec.meta.objectCount} objects)`);
@@ -66,6 +66,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(`meta-sim failed to start: ${err instanceof Error ? err.message : String(err)}`);
+  console.error(`chatstage failed to start: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 });

@@ -22,7 +22,7 @@ function sanitizeRelativeUrl(raw: string): string {
 export function renderDialogGatePage(returnUrl: string, status = 401): OutgoingResponse {
   const safeTarget = sanitizeRelativeUrl(returnUrl);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in to continue - meta-sim</title>
+<title>Sign in to continue - chatstage</title>
 <style>body{font-family:system-ui,sans-serif;background:#f1f0ec;color:#1a1917;margin:0;padding:32px;display:flex;justify-content:center;align-items:center;min-height:100vh;box-sizing:border-box}
 main{width:100%;max-width:380px;background:#fbfbfa;border:1px solid #e1dfd8;border-radius:14px;padding:24px;box-sizing:border-box}
 h1{font-size:18px;margin:0 0 6px}p{font-size:13px;color:#56534d;margin:0 0 16px;line-height:1.45}
@@ -34,7 +34,7 @@ button,.btn{display:inline-flex;align-items:center;justify-content:center;paddin
 .error{padding:8px 10px;border-radius:6px;background:#fcebe9;color:#b42318;font-size:12px;margin-bottom:12px}</style></head>
 <body><main>
 <h1>Sign in required</h1>
-<p>Sign in to meta-sim to continue to the OAuth authorization dialog. If you are already signed in, use Continue to send your session from this origin.</p>
+<p>Sign in to chatstage to continue to the OAuth authorization dialog. If you are already signed in, use Continue to send your session from this origin.</p>
 <div id="gate-error" class="error" hidden></div>
 <form id="gate-form" data-return="${escapeHtml(safeTarget)}">
 <label for="gate-password">Password</label>

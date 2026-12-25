@@ -14,7 +14,7 @@ import { createPhoneView } from './views/phone.js';
 import { createWebhooksView } from './views/webhooks.js';
 import { createWhatsappView } from './views/whatsapp.js';
 
-const THEME_KEY = 'meta-sim.theme';
+const THEME_KEY = 'chatstage.theme';
 
 function loadInitialTheme() {
   try {
@@ -80,7 +80,7 @@ function mountApp(appEl, mode, onLogout) {
     clearInterval(clockTimer);
     window.removeEventListener('hashchange', applyRoute);
     window.removeEventListener('keydown', onKeydown);
-    window.removeEventListener('meta-sim:unauthorized', onUnauth);
+    window.removeEventListener('chatstage:unauthorized', onUnauth);
     stream.close();
   };
   const onUnauth = () => {
@@ -163,7 +163,7 @@ function mountApp(appEl, mode, onLogout) {
 
   window.addEventListener('hashchange', applyRoute);
   window.addEventListener('keydown', onKeydown);
-  window.addEventListener('meta-sim:unauthorized', onUnauth, { once: true });
+  window.addEventListener('chatstage:unauthorized', onUnauth, { once: true });
 
   void syncClock().then(() => views.phone.refreshClock());
   if (!location.hash) navigate({ view: 'phone', channel: 'whatsapp' }, true);
@@ -185,7 +185,7 @@ async function bootstrap() {
 
   try {
     const auth = await api.authStatus();
-    globalThis.__META_SIM_ICE_SERVERS = Array.isArray(auth?.iceServers) ? auth.iceServers : [];
+    globalThis.__CHATSTAGE_ICE_SERVERS = Array.isArray(auth?.iceServers) ? auth.iceServers : [];
     if (auth?.mode === 'server' && !auth.authenticated) {
       showLogin();
       return;

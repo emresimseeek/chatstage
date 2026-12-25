@@ -2,7 +2,7 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: ghcr.io/example/meta-sim
+  repository: ghcr.io/example/chatstage
   tag: "0.1.0"
   digest: ""
   pullPolicy: IfNotPresent
@@ -14,7 +14,7 @@ service:
   port: 4700
 
 config:
-  publicUrl: "https://meta-sim.example.invalid"
+  publicUrl: "https://chatstage.example.invalid"
   trustedProxies: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
   outboundHosts: ""
   outboundTimeoutMs: 5000
@@ -36,7 +36,7 @@ config:
 # Secret references by name and key only. Never place secret values in values.yaml.
 secrets:
   password:
-    secretName: meta-sim-auth
+    secretName: chatstage-auth
     key: password
   controlKey:
     secretName: ""
@@ -67,9 +67,9 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-  host: "meta-sim.example.invalid"
+  host: "chatstage.example.invalid"
   # Set to true to expose the simulator screen and /_sim/* API on the public host.
-  # When false, META_SIM_PUBLIC_GRAPH_ONLY=1 makes the app refuse screen/control paths
+  # When false, CHATSTAGE_PUBLIC_GRAPH_ONLY=1 makes the app refuse screen/control paths
   # on the public host while still serving all Graph paths (versioned and unversioned),
   # signed /_sim/media/* links, and the OAuth dialog login gate.
   exposeScreen: false

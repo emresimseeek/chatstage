@@ -2,8 +2,8 @@
 
 ## Out of scope / not simulated
 
-- **Messenger Calls** (`calling/*`, `/{page_id}/calls`, `page-messenger-call-settings`, `page-messenger-call-permissions`): not part of package 4. Call signalling is handled separately for WhatsApp voice calls.
-- **URL attachment fetching over network**: `message.attachment.payload.url` and `message_attachments` store the URL and reusable `attachment_id` without issuing outbound HTTP requests (meta-sim never calls external addresses). Error subcodes `2018008` and `2018294` are defined in `src/modules/messenger/errors.ts` for fault injection or future local-fetch support.
+- **Messenger Calls** (`calling/*`, `/{page_id}/calls`, `page-messenger-call-settings`, `page-messenger-call-permissions`): not part of this module. Call signalling is handled separately for WhatsApp voice calls.
+- **URL attachment fetching over network**: `message.attachment.payload.url` and `message_attachments` store the URL and reusable `attachment_id` without issuing outbound HTTP requests (chatstage never calls external addresses). Error subcodes `2018008` and `2018294` are defined in `src/modules/messenger/errors.ts` for fault injection or future local-fetch support.
 - **Sticker catalog API** (`/sticker_packs`, `/sticker_packs/{id}/stickers`, `/sticker_search`): sending a sticker via `sticker_id` works (including `369239263222822`), while the 105-pack first-party catalog is not bundled.
 - **Marketing Messages / Sponsored Messages / Utility Messages** (`marketing-messages-on-messenger/*`, `utility-messages.md`, `messenger_template_status_update`): template creation/review lifecycle for utility messages and recurring marketing message cadence enforcement are not simulated. `notification_messages_token` is accepted as a recipient identifier.
 - **One-Time Notification token lifecycle**: `one_time_notif_token` is accepted as a recipient identifier; token issuance and single-use consumption from opt-in buttons are not simulated.
@@ -24,7 +24,7 @@
 - `reference/messenger-profile-api/greeting` and `reference/messenger-profile-api/account-linking-url` are linked from `messenger-profile-api.md` but absent locally; only the properties documented in `messenger-profile-api.md` are validated.
 - `GET /{conversation_id}?fields=messages` 20-message detail limit: `conversations.md` states that querying a message older than the 20 most recent returns a "message has been deleted" error, without giving the numeric code on that page.
 
-## Engine dependencies noted in `tmp/engine-requests.md`
+## Engine dependencies
 
 - Shared route patterns (`POST /:id/messages`) need a `Route.match` predicate in `src/core/router.ts` so `whatsapp`, `messenger`, and `instagram` can coexist cleanly in `MODULES`.
 - `GET /me/accounts` is owned by `src/modules/login/index.ts` and does not currently return `tasks` and `category_list` by default.

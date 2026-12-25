@@ -249,7 +249,7 @@ function respondRedirectOrPostMessage(
     if (ctx.config.mode === 'server') {
       try { targetOrigin = new URL(redirectUrl).origin; } catch { targetOrigin = ctx.config.publicUrl; }
     }
-    const oauthMsg = JSON.stringify({ type: 'META_SIM_OAUTH_RESULT', ...jsonPayload });
+    const oauthMsg = JSON.stringify({ type: 'CHATSTAGE_OAUTH_RESULT', ...jsonPayload });
     const embScript = embeddedEvent
       ? `window.opener.postMessage(${JSON.stringify(JSON.stringify(embeddedEvent))}, ${JSON.stringify(targetOrigin)});`
       : '';

@@ -25,7 +25,7 @@ export function createNavRail({ onThemeToggle, getTheme, onServerSettings }) {
   function render() {
     clear(top);
     clear(bottom);
-    top.appendChild(el('div', { class: 'nav-brand', title: 'meta-sim' }, 'ms'));
+    top.appendChild(el('div', { class: 'nav-brand', title: 'chatstage' }, 'cs'));
     for (const item of NAV_ITEMS) {
       const cls = `nav-item${activeView === item.view ? ' active' : ''}`;
       const href = buildRouteHash({ view: item.view, channel: 'whatsapp' });

@@ -60,7 +60,7 @@ export async function runGrowthSdk(env: ConformanceEnv, results: CheckResult[]):
       const userData = new sdk.UserData();
       userData.setEmails(['buyer@example.invalid']);
       userData.setClientIpAddress('127.0.0.1');
-      userData.setClientUserAgent('meta-sim-conformance/1.0');
+      userData.setClientUserAgent('chatstage-conformance/1.0');
       const content = new sdk.Content();
       content.setId('sku-001');
       content.setQuantity(1);

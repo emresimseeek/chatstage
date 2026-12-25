@@ -142,7 +142,7 @@ export class GraphRouter {
         return this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders, req);
       }
       const cause = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-      console.error(`[meta-sim] unhandled error on ${req.method} ${req.path} (${traceId}): ${cause}`);
+      console.error(`[chatstage] unhandled error on ${req.method} ${req.path} (${traceId}): ${cause}`);
       const fallback = internalError();
       applyErrorHeaders(responseHeaders, fallback);
       return this.#finalize({ status: 500, body: toErrorBody(fallback, traceId) }, responseHeaders, req);

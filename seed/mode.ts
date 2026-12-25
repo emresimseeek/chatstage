@@ -6,7 +6,7 @@ export type SeedMode = 'full' | 'minimal';
 export const SEED_MODE_OBJECT_ID = 'sim_seed_mode';
 
 export function resolveSeedMode(raw?: string | null): SeedMode {
-  const value = (raw ?? process.env.META_SIM_SEED ?? 'full').trim().toLowerCase();
+  const value = (raw ?? process.env.CHATSTAGE_SEED ?? 'full').trim().toLowerCase();
   return value === 'minimal' ? 'minimal' : 'full';
 }
 

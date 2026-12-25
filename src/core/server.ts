@@ -312,7 +312,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   const spec = new SpecRegistry(opts.specDir);
   const clock = opts.clock ?? new SystemClock();
   const ids = opts.ids ?? new SequentialIdSource(1000000000000n, { randomOpaque: config.mode === 'server' });
-  const dbPath = opts.dbPath ?? join(config.dataDir, 'meta-sim.sqlite');
+  const dbPath = opts.dbPath ?? join(config.dataDir, 'chatstage.sqlite');
   const store = new SimStore(dbPath);
   const access = new AccessController(config, store);
   const events = new EventBus(clock, ids);

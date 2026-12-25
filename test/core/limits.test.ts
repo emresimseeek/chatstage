@@ -48,7 +48,7 @@ function createHarness(dbPath = ':memory:', webhookStatus = 200) {
       return { status, body: status === 200 ? 'ok' : 'fail', error: status === 200 ? null : `HTTP ${status}` };
     },
   });
-  const config = loadConfig({ META_SIM_DATA: tmpdir() });
+  const config = loadConfig({ CHATSTAGE_DATA: tmpdir() });
   const sim: SimContext = { config, spec, store, clock, ids, events, webhooks, faults, usage };
   seedWorld(sim);
   for (const mod of [whatsappModule, messengerModule, instagramModule, adsModule]) mod.seed?.(sim);
@@ -293,7 +293,7 @@ describe('Webhook retries and restart persistence', () => {
   });
 
   it('persists WhatsApp pending retries across restarts and delivers after clock advance', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'meta-sim-wh-'));
+    const dir = mkdtempSync(join(tmpdir(), 'chatstage-wh-'));
     const dbFile = join(dir, 'test.sqlite');
     try {
       const h1 = createHarness(dbFile, 503);

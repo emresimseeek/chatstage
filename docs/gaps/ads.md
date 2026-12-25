@@ -5,7 +5,7 @@
 - **Objective / optimization_goal / billing_event matrix.** No single exhaustive machine-readable matrix was found in `reference/spec/`. The compatibility table in `src/modules/ads/constants.ts` covers the documented ODAX (`OUTCOME_*`) and legacy objectives.
 - **Ad Library (`/ads_archive`).** No local Markdown page was found under `reference/docs/` for `ads_archive`; the handler provides a minimal documented response shape for local testing.
 - **Async insights reports (`AdReportRun`).** Reports complete synchronously on `POST /{id}/insights` with `async_status: "Job Completed"` and `async_percent_completion: 100`. Delayed multi-stage polling is not yet modeled.
-- **Engine route fallthrough & `validate_only` on updates.** Requested in `tmp/engine-requests.md`:
+- **Engine route fallthrough & `validate_only` on updates.**:
   - Shared edge routes (`/:id/insights`, `/:id/users`, `/:id/adlabels`, `/:id/ads`) currently have no engine fallthrough predicate, so `ads` handles only ads node types and returns `unsupportedRequest` for others.
   - `execution_options=["validate_only"]` is implemented on creation routes (`campaigns`, `adsets`, `ads`, `adcreatives`). Update calls (`POST /{object_id}`) still pass through the generic engine in `src/core/router.ts`, which always persists on `POST`.
 - **Ad rules execution.** `POST /{rule_id}/execute` records a manual history entry and returns `{ "success": true }`; full evaluation-spec expression execution against live insights thresholds is not implemented.

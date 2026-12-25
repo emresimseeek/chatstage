@@ -222,7 +222,7 @@ function readAuthority(certPath: string, keyPath: string, nowMs: number): Author
 function createAuthority(nowMs: number): Authority {
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const ski = computeSki(pair.publicKey);
-  const name = `meta-sim local CA ${randomBytes(4).toString('hex')}`;
+  const name = `chatstage local CA ${randomBytes(4).toString('hex')}`;
   const pem = signCertificate({
     issuer: name,
     subject: name,

@@ -1,4 +1,4 @@
-# meta-sim
+# chatstage
 
 A local simulator of the Meta business platform for development and end-to-end tests: Graph API, WhatsApp Cloud API with voice calls,
 Messenger, Instagram, Pages, Business Manager, OAuth, Marketing API, audiences, conversions, leads, and catalogs. It never contacts Meta.
@@ -22,11 +22,11 @@ Requires Node.js 26 (see `.nvmrc`) with no runtime dependencies. Development too
 - Screen (UI): `http://127.0.0.1:4700/`
 - Graph API over HTTP: `http://127.0.0.1:4700`
 - Graph API over HTTPS: `https://127.0.0.1:4743`
-- Generated local CA certificate: `data/ca.pem` (override with `META_SIM_CA_OUT`)
-- Control API (loopback only unless `META_SIM_CONTROL_FROM` permits more): `http://127.0.0.1:4700/_sim/*`
+- Generated local CA certificate: `data/ca.pem` (override with `CHATSTAGE_CA_OUT`)
+- Control API (loopback only unless `CHATSTAGE_CONTROL_FROM` permits more): `http://127.0.0.1:4700/_sim/*`
 
-Environment variables: `META_SIM_HOST`, `META_SIM_HTTP_PORT`, `META_SIM_HTTPS_PORT`, `META_SIM_PUBLIC_URL`, `META_SIM_TLS_NAMES`,
-`META_SIM_CA_OUT`, `META_SIM_TRUST`, `META_SIM_DATA`, `META_SIM_CONTROL_FROM`.
+Environment variables: `CHATSTAGE_HOST`, `CHATSTAGE_HTTP_PORT`, `CHATSTAGE_HTTPS_PORT`, `CHATSTAGE_PUBLIC_URL`, `CHATSTAGE_TLS_NAMES`,
+`CHATSTAGE_CA_OUT`, `CHATSTAGE_TRUST`, `CHATSTAGE_DATA`, `CHATSTAGE_CONTROL_FROM`.
 Meta host headers (`graph.facebook.com`, `graph.instagram.com`, `graph-video.facebook.com`, `lookaside.fbsbx.com`) are recognised.
 
 ## Connect a product
@@ -69,7 +69,7 @@ When restricted, sending returns `131031` (`locked`), `133010` (`unregistered`),
 
 ## Limits of what it proves
 
-meta-sim validates requests against Meta's compiled specification (`spec/`, version recorded in `docs/coverage.md`) and documented behaviour.
+chatstage validates requests against Meta's compiled specification (`spec/`, version recorded in `docs/coverage.md`) and documented behaviour.
 It does not prove undocumented server quirks, live review outcomes, real carrier/payment delivery, or Meta rate-limit behaviour under production load.
 Edges without module behaviour are listed as `stored` in `docs/coverage.md`.
 

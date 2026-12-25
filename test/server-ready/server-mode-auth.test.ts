@@ -57,16 +57,16 @@ async function startServer(extraEnv: Record<string, string>, password = 'server-
   password: string;
   cleanup(): Promise<void>;
 }> {
-  const dir = mkdtempSync(join(tmpdir(), 'meta-sim-auth-'));
+  const dir = mkdtempSync(join(tmpdir(), 'chatstage-auth-'));
   const pwPath = join(dir, 'pw.txt');
   writeFileSync(pwPath, password, 'utf8');
   const cfg = loadConfig({
-    META_SIM_MODE: 'server',
-    META_SIM_HTTP_PORT: '0',
-    META_SIM_DATA: dir,
-    META_SIM_PASSWORD_FILE: pwPath,
-    META_SIM_PUBLIC_URL: 'https://public.example.invalid',
-    META_SIM_LOG_REQUESTS: '0',
+    CHATSTAGE_MODE: 'server',
+    CHATSTAGE_HTTP_PORT: '0',
+    CHATSTAGE_DATA: dir,
+    CHATSTAGE_PASSWORD_FILE: pwPath,
+    CHATSTAGE_PUBLIC_URL: 'https://public.example.invalid',
+    CHATSTAGE_LOG_REQUESTS: '0',
     ...extraEnv,
   });
   const srv = await createSimServer({ config: cfg, dbPath: join(dir, 's.sqlite') });
@@ -83,7 +83,7 @@ async function startServer(extraEnv: Record<string, string>, password = 'server-
 
 describe('server mode HTTP login, session, CSRF and dialog gate', () => {
   it('enforces login, hardened session cookie, logout, same-origin CSRF and dialog gate', async () => {
-    const ctx = await startServer({ META_SIM_TRUSTED_PROXIES: '127.0.0.1' });
+    const ctx = await startServer({ CHATSTAGE_TRUSTED_PROXIES: '127.0.0.1' });
     try {
       const port = ctx.srv.httpPort;
 
@@ -109,7 +109,7 @@ describe('server mode HTTP login, session, CSRF and dialog gate', () => {
 
       // Bogus session cookie cannot read /_sim/secrets.
       const bogus = await sendHttp(port, 'GET', '/_sim/secrets', {
-        headers: { Host: 'public.example.invalid', Cookie: 'meta_sim_session=not-a-valid-session' },
+        headers: { Host: 'public.example.invalid', Cookie: 'chatstage_session=not-a-valid-session' },
       });
       assert.equal(bogus.status, 401);
 
@@ -223,7 +223,7 @@ describe('server mode rate limit and proxy trust', () => {
       await untrusted.cleanup();
     }
 
-    const trusted = await startServer({ META_SIM_TRUSTED_PROXIES: '127.0.0.1' });
+    const trusted = await startServer({ CHATSTAGE_TRUSTED_PROXIES: '127.0.0.1' });
     try {
       const first = await sendHttp(trusted.srv.httpPort, 'POST', '/_sim/auth/login', {
         headers: {

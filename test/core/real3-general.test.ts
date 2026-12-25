@@ -1,4 +1,4 @@
-// Unit tests for general Graph API, OAuth, Business, Messenger and Pages rules (round 3).
+// Unit tests for general Graph API, OAuth, Business, Messenger and Pages rules.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FakeClock } from '../../src/core/clock.ts';
@@ -65,7 +65,7 @@ function makeReq(overrides: Partial<IncomingRequest> & { path: string }): Incomi
   };
 }
 
-describe('round 3 real API general rules', () => {
+describe('real API general rules', () => {
   it('validates sort and filtering query helpers', () => {
     const allowed = new Set(['id', 'display_phone_number']);
     assert.deepEqual(parseSortParam('id', allowed), { field: 'id', direction: 'ascending', normalized: 'id_ascending' });

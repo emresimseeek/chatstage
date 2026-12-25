@@ -1,4 +1,4 @@
-// SQLite storage for meta-sim using node:sqlite.
+// SQLite storage for chatstage using node:sqlite.
 // This is the only file in the repository allowed to contain SQL statements.
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';

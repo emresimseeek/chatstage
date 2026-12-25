@@ -30,17 +30,17 @@ import { CURRENT_SCHEMA_VERSION, SimStore } from '../../src/core/store.ts';
 import { isRedirectUriAllowed } from '../../src/modules/oauth/state.ts';
 import { SEED_IDS, SEED_SECRETS } from '../../seed/index.ts';
 
-function makeTempDir(prefix = 'meta-sim-sr-'): string {
+function makeTempDir(prefix = 'chatstage-sr-'): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
 describe('config and secret files', () => {
-  it('parses server mode config, uses META_SIM_PUBLIC_URL for both public URLs, and parses ICE servers', () => {
+  it('parses server mode config, uses CHATSTAGE_PUBLIC_URL for both public URLs, and parses ICE servers', () => {
     const cfg = loadConfig({
-      META_SIM_MODE: 'server',
-      META_SIM_PUBLIC_URL: 'https://sim.example.invalid/',
-      META_SIM_ICE_SERVERS: '[{"urls":"stun:stun.example.invalid:3478"}]',
-      META_SIM_OUTBOUND_HOSTS: 'Hooks.Example.Invalid,*.Internal.Local',
+      CHATSTAGE_MODE: 'server',
+      CHATSTAGE_PUBLIC_URL: 'https://sim.example.invalid/',
+      CHATSTAGE_ICE_SERVERS: '[{"urls":"stun:stun.example.invalid:3478"}]',
+      CHATSTAGE_OUTBOUND_HOSTS: 'Hooks.Example.Invalid,*.Internal.Local',
     });
     assert.equal(cfg.mode, 'server');
     assert.equal(cfg.enableHttps, false);
@@ -55,11 +55,11 @@ describe('config and secret files', () => {
     try {
       const shortPath = join(dir, 'short.txt');
       writeFileSync(shortPath, 'too-short\n', 'utf8');
-      assert.throws(() => readSecretFile(undefined, 'META_SIM_PASSWORD_FILE', true), /required in server mode/);
-      assert.throws(() => readSecretFile(shortPath, 'META_SIM_PASSWORD_FILE', true), /at least 16/);
+      assert.throws(() => readSecretFile(undefined, 'CHATSTAGE_PASSWORD_FILE', true), /required in server mode/);
+      assert.throws(() => readSecretFile(shortPath, 'CHATSTAGE_PASSWORD_FILE', true), /at least 16/);
       const okPath = join(dir, 'ok.txt');
       writeFileSync(okPath, '0123456789abcdef!\n', 'utf8');
-      assert.equal(readSecretFile(okPath, 'META_SIM_PASSWORD_FILE', true), '0123456789abcdef!');
+      assert.equal(readSecretFile(okPath, 'CHATSTAGE_PASSWORD_FILE', true), '0123456789abcdef!');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -242,13 +242,13 @@ describe('server mode secrets, persistence and probes', () => {
     writeFileSync(keyPath, 'control-bearer-key-123456', 'utf8');
     const dbPath = join(dir, 'sim.sqlite');
     const config = loadConfig({
-      META_SIM_MODE: 'server',
-      META_SIM_HTTP_PORT: '0',
-      META_SIM_DATA: dir,
-      META_SIM_PASSWORD_FILE: pwPath,
-      META_SIM_CONTROL_KEY_FILE: keyPath,
-      META_SIM_PUBLIC_URL: 'https://sim.example.invalid',
-      META_SIM_LOG_REQUESTS: '0',
+      CHATSTAGE_MODE: 'server',
+      CHATSTAGE_HTTP_PORT: '0',
+      CHATSTAGE_DATA: dir,
+      CHATSTAGE_PASSWORD_FILE: pwPath,
+      CHATSTAGE_CONTROL_KEY_FILE: keyPath,
+      CHATSTAGE_PUBLIC_URL: 'https://sim.example.invalid',
+      CHATSTAGE_LOG_REQUESTS: '0',
     });
 
     const first = await createSimServer({ config, dbPath });
@@ -338,7 +338,7 @@ describe('follow-up security hardening', () => {
       writeFileSync(pwPath, 'real-clock-password-123456', 'utf8');
       const store = new SimStore(':memory:', () => realTime);
       const fakeClock = new FakeClock(realTime);
-      const cfg = loadConfig({ META_SIM_MODE: 'server', META_SIM_PASSWORD_FILE: pwPath });
+      const cfg = loadConfig({ CHATSTAGE_MODE: 'server', CHATSTAGE_PASSWORD_FILE: pwPath });
       const access = new AccessController(cfg, store, fakeClock, () => realTime);
 
       const login = access.attemptLogin('real-clock-password-123456', '203.0.113.5');
@@ -355,7 +355,7 @@ describe('follow-up security hardening', () => {
 
       // Advance simulated clock 10 years: session & stored messages/media MUST stay alive.
       fakeClock.advanceMs(10 * 365 * 86400_000);
-      const req = { headers: { cookie: `meta_sim_session=${login.token}` } } as never;
+      const req = { headers: { cookie: `chatstage_session=${login.token}` } } as never;
       assert.equal(access.authenticate(req).authenticated, true);
       const pruned = store.prune(cfg.retention, realTime);
       assert.equal(pruned.sessions, 0);
@@ -446,14 +446,14 @@ describe('follow-up security hardening', () => {
     const pwPath = join(dir, 'pw.txt');
     writeFileSync(pwPath, 'dialog-gate-password-12345', 'utf8');
     const cfg = loadConfig({
-      META_SIM_MODE: 'server',
-      META_SIM_HTTP_PORT: '0',
-      META_SIM_DATA: dir,
-      META_SIM_PASSWORD_FILE: pwPath,
-      META_SIM_PUBLIC_URL: 'https://public.example.invalid',
-      META_SIM_PUBLIC_GRAPH_ONLY: '1',
-      META_SIM_SCREEN_HOST: 'admin.example.invalid',
-      META_SIM_LOG_REQUESTS: '0',
+      CHATSTAGE_MODE: 'server',
+      CHATSTAGE_HTTP_PORT: '0',
+      CHATSTAGE_DATA: dir,
+      CHATSTAGE_PASSWORD_FILE: pwPath,
+      CHATSTAGE_PUBLIC_URL: 'https://public.example.invalid',
+      CHATSTAGE_PUBLIC_GRAPH_ONLY: '1',
+      CHATSTAGE_SCREEN_HOST: 'admin.example.invalid',
+      CHATSTAGE_LOG_REQUESTS: '0',
     });
     const srv = await createSimServer({ config: cfg, dbPath: join(dir, 's.sqlite') });
     try {

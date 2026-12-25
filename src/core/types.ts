@@ -1,4 +1,4 @@
-// Shared engine and module contracts for meta-sim.
+// Shared engine and module contracts for chatstage.
 // Every module under src/modules/<name>/ depends on these types only.
 import type { Clock } from './clock.ts';
 import type { FaultManager } from './faults.ts';

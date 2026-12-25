@@ -84,13 +84,13 @@ ${buildSdkCoreSnippet()}
       invokeCallback(cb, { status: 'unknown', authResponse: null });
     },
     login: function (cb, opts) {
-      var popup = global.open(buildDialogUrl(opts || {}), 'meta_sim_oauth', 'width=560,height=720');
+      var popup = global.open(buildDialogUrl(opts || {}), 'chatstage_oauth', 'width=560,height=720');
       var settled = false;
       function onMessage(event) {
         if (!event || !event.data) return;
         var data = event.data;
         if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { return; } }
-        if (data && data.type === 'META_SIM_OAUTH_RESULT') {
+        if (data && data.type === 'CHATSTAGE_OAUTH_RESULT') {
           settled = true;
           global.removeEventListener('message', onMessage);
           currentAuth = data.authResponse || null;

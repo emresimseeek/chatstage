@@ -1,9 +1,9 @@
-# meta-sim: how it is built
+# chatstage: how it is built
 
-meta-sim is a local stand-in for the Meta business platform: Graph API, WhatsApp Cloud API with voice calls, Messenger,
+chatstage is a local stand-in for the Meta business platform: Graph API, WhatsApp Cloud API with voice calls, Messenger,
 Instagram messaging, Pages, Business Manager and the Marketing API (ad accounts, campaigns, insights, conversions). A product points its
-Graph base URL at meta-sim and works without a Meta account, a verified business or real money. Everything a customer, an ad viewer
-or Meta itself would do is done from meta-sim's own screen or its control API.
+Graph base URL at chatstage and works without a Meta account, a verified business or real money. Everything a customer, an ad viewer
+or Meta itself would do is done from chatstage's own screen or its control API.
 
 **What it proves and what not.** It checks a product against what Meta has *published*. Where Meta's servers behave differently
 from their documentation, only a run against Meta shows it. Nothing here ever sends a request to Meta or to a real person.
@@ -16,7 +16,7 @@ from their documentation, only a run against Meta shows it. Nothing here ever se
 3. `reference/docs/**`: Meta's documentation pages as Markdown (paths as on developers.facebook.com/documentation). Behaviour,
    webhook bodies, error codes and limits come from here.
 
-`reference/` is not in git (Meta's copyright, size); `META_SIM_REFERENCE` names another folder. `scripts/fetch-reference.sh` fetches it again; `scripts/build-spec.ts` compiles
+`reference/` is not in git (Meta's copyright, size); `CHATSTAGE_REFERENCE` names another folder. `scripts/fetch-reference.sh` fetches it again; `scripts/build-spec.ts` compiles
 source 1 and 2 into `spec/*.json`, which is in git with Meta's licence notices.
 
 Rule: nothing is written from memory. A behaviour names its page in a comment (`// docs: business-messaging/whatsapp/calling/reference`).
@@ -99,11 +99,11 @@ A module never touches another module's files or SQL. It uses `ctx.store`, `ctx.
 unless a documentation page names a difference.
 
 **Listeners.** HTTP on `127.0.0.1:4700` (screen, control API, Graph) and HTTPS on `127.0.0.1:4743` (Graph) with a certificate of its own test authority,
-written to `data/ca.pem` for products that accept only TLS. Settings are `META_SIM_*` variables with these defaults: `META_SIM_HOST` (`0.0.0.0` in
-the container), ports, `META_SIM_PUBLIC_URL` (the HTTPS address put into media links and paging), `META_SIM_TLS_NAMES` (names and addresses in the
-certificate), `META_SIM_CA_OUT`, `META_SIM_TRUST` (authorities trusted for webhooks), `META_SIM_DATA`. A `compose.yml` in the folder runs it in a container
+written to `data/ca.pem` for products that accept only TLS. Settings are `CHATSTAGE_*` variables with these defaults: `CHATSTAGE_HOST` (`0.0.0.0` in
+the container), ports, `CHATSTAGE_PUBLIC_URL` (the HTTPS address put into media links and paging), `CHATSTAGE_TLS_NAMES` (names and addresses in the
+certificate), `CHATSTAGE_CA_OUT`, `CHATSTAGE_TRUST` (authorities trusted for webhooks), `CHATSTAGE_DATA`. A `compose.yml` in the folder runs it in a container
 with Node's official image, pinned by digest, publishing only to loopback. The control API and
-the screen answer only to loopback unless `META_SIM_CONTROL_FROM` names more addresses. Host names of Meta (`graph.facebook.com`,
+the screen answer only to loopback unless `CHATSTAGE_CONTROL_FROM` names more addresses. Host names of Meta (`graph.facebook.com`,
 `graph.instagram.com`, `graph-video.facebook.com`, `lookaside.fbsbx.com`) are recognised in the `Host` header.
 
 **Webhooks** follow Meta: subscription by app and object, the `hub.challenge` check, `X-Hub-Signature-256` with the app secret, retry with
@@ -113,10 +113,10 @@ growing gaps when the answer is not 200, everything visible in the delivery log.
 
 ## WhatsApp voice calls
 
-The screen is the customer's phone, so the browser is the WebRTC peer and sound flows directly between the browser and the product; meta-sim
+The screen is the customer's phone, so the browser is the WebRTC peer and sound flows directly between the browser and the product; chatstage
 carries only signalling and never touches the sound.
 
-- Customer calls: the browser makes the SDP offer, meta-sim sends the `calls` webhook with `event: connect`; the product answers with `pre_accept`,
+- Customer calls: the browser makes the SDP offer, chatstage sends the `calls` webhook with `event: connect`; the product answers with `pre_accept`,
   `accept`, `reject` or `terminate` on `/{phone}/calls`; its SDP answer goes to the browser.
 - Business calls: the product posts `action: connect` with its offer; permission rules apply; the screen rings; the browser's answer goes
   back in the webhook, followed by the status webhooks.
@@ -156,13 +156,11 @@ compiler merges them into the same form (`spec/additions/*.json`, each with its 
 | 8 | Audiences, pixels, Conversions API, lead forms, catalogs | `src/modules/audiences`, `conversions`, `leads`, `catalog` |
 | 9 | The screen: phone for all three channels, calls, ads manager, business settings, webhook log, faults | `ui` |
 
-Package 1 comes first and alone. Then 2 and the phone view of 9 together, so that a WhatsApp conversation with a product works in both directions first;
-3 to 8 run beside them, each only in its own folders. The other views of 9 follow the modules they show.
 
 ## Checks
 
 - `npm run check`: types, plus a script that fails on a file over 500 lines, a function over 100, an import across modules, SQL outside `store.ts`.
 - `npm test`: unit tests, under a minute, no internet, fixed clock and ids.
-- `npm run conformance`: Meta's official Business SDK, development dependency only, runs its calls against meta-sim. It is the independent
+- `npm run conformance`: Meta's official Business SDK, development dependency only, runs its calls against chatstage. It is the independent
   judge of "the same as Meta": code we did not write.
 - `docs/coverage.md` is generated: every specified edge with `simulated`, `stored` or `missing`.

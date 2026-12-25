@@ -11,9 +11,9 @@ COPY --chown=1000:1000 ui ./ui
 RUN mkdir -p /data && chown 1000:1000 /data
 
 ENV NODE_ENV=production \
-    META_SIM_HOST=0.0.0.0 \
-    META_SIM_HTTP_PORT=4700 \
-    META_SIM_DATA=/data
+    CHATSTAGE_HOST=0.0.0.0 \
+    CHATSTAGE_HTTP_PORT=4700 \
+    CHATSTAGE_DATA=/data
 
 USER 1000:1000
 

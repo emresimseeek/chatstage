@@ -120,7 +120,7 @@ export async function validateOutboundTarget(
   if (mode === 'local') return { parsed };
   const allowedByList = isHostAllowed(hostname, allowHosts);
   if (parsed.protocol === 'http:' && !allowedByList) {
-    throw new Error(`Outbound HTTP is blocked for host '${hostname}' (use HTTPS or add to META_SIM_OUTBOUND_HOSTS)`);
+    throw new Error(`Outbound HTTP is blocked for host '${hostname}' (use HTTPS or add to CHATSTAGE_OUTBOUND_HOSTS)`);
   }
   const resolved = await resolveHost(hostname);
   if (resolved.length === 0) throw new Error(`Outbound host '${hostname}' did not resolve to any address`);

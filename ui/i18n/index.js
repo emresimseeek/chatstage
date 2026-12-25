@@ -3,7 +3,7 @@ import { en } from './en.js';
 import { tr } from './tr.js';
 
 export const DICTS = { en, tr };
-const STORAGE_KEY = 'meta-sim.lang';
+const STORAGE_KEY = 'chatstage.lang';
 
 let currentLang = 'en';
 try {

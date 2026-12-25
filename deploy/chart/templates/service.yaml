@@ -1,13 +1,13 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "meta-sim.fullname" . }}
+  name: {{ include "chatstage.fullname" . }}
   labels:
-    {{- include "meta-sim.labels" . | nindent 4 }}
+    {{- include "chatstage.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
   selector:
-    {{- include "meta-sim.selectorLabels" . | nindent 4 }}
+    {{- include "chatstage.selectorLabels" . | nindent 4 }}
   ports:
     - name: http
       port: {{ .Values.service.port }}

@@ -19,7 +19,7 @@ export async function ctrlReq(method, path, body) {
   }
   if (!res.ok) {
     if (res.status === 401 && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('meta-sim:unauthorized'));
+      window.dispatchEvent(new CustomEvent('chatstage:unauthorized'));
     }
     const e = json?.error || {};
     throw new ApiError(res.status, e.code || `http_${res.status}`, e.message || `Request failed (${res.status})`);

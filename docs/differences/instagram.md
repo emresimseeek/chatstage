@@ -1,6 +1,6 @@
 # Instagram module: differences between Meta documentation sources
 
-Contradictions found inside `reference/docs/` and how `meta-sim` resolves them:
+Contradictions found inside `reference/docs/` and how `chatstage` resolves them:
 
 1. **Carousel maximum item count (10 vs 20).**
    - `reference/docs/instagram-platform/content-publishing.md` says carousels support up to **20** images/videos.
@@ -42,6 +42,6 @@ Contradictions found inside `reference/docs/` and how `meta-sim` resolves them:
 9. **Unlinked Page conversations (observed on the real API, December 2026).**
    - `GET /{page}/conversations?platform=instagram` on a Page without a linked Instagram professional account returns `400` code `100`, subcode `2534013` (localized).
 
-10. **Round 5 alignment (December 2026).**
+10. **alignment (December 2026).**
     - Send API and `messenger_profile` share the table-driven parameter validator in `src/core/param-check.ts` (`message` + `sender_action` `100/2018014`, unknown keys in `message`, missing `message.attachment.type`, `persistent_menu` button type message, `ice_breakers` `100/2534058`).
     - `GET /{ig}/conversations` and `GET /{mid}` expose the documented `UnifiedThread` and message fields (`unread_count`, `message_count`, `can_reply`, `senders`, `participants`, `former_participants`, `link`, `snippet`, `shares`, `tags`, `reactions`, `reply_to`).

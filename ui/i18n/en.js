@@ -5,7 +5,7 @@ import { enWa } from './en-wa.js';
 export const en = {
   ...enViews,
   ...enWa,
-  'app.name': 'meta-sim',
+  'app.name': 'chatstage',
   'nav.phone': 'Phone',
   'nav.webhooks': 'Webhooks',
   'nav.faults': 'Faults',

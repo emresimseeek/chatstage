@@ -1,4 +1,4 @@
-// Unit tests for general Graph API rules aligned with recorded real API responses (round 2).
+// Unit tests for general Graph API rules aligned with recorded real API responses.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { FakeClock } from '../../src/core/clock.ts';

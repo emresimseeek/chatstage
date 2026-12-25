@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Fetches Meta's public specification repositories into the local reference folder.
-# Never committed to git; override the destination with META_SIM_REFERENCE.
+# Never committed to git; override the destination with CHATSTAGE_REFERENCE.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-REF_DIR=${META_SIM_REFERENCE:-"$SCRIPT_DIR/../reference"}
+REF_DIR=${CHATSTAGE_REFERENCE:-"$SCRIPT_DIR/../reference"}
 SPEC_DIR="$REF_DIR/spec"
 
 mkdir -p "$SPEC_DIR"

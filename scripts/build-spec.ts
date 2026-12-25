@@ -1,5 +1,5 @@
 // Compiles Meta's SDK codegen specs, OpenAPI WhatsApp paths, and spec/additions/*.json
-// into compact JSON files under meta-sim/spec/. Preserves Meta's licence notices.
+// into compact JSON files under chatstage/spec/. Preserves Meta's licence notices.
 // No YAML dependency: extracts only structural paths, methods, parameter names and enum values.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -59,8 +59,8 @@ interface OpenApiPathEntry {
 }
 
 const ROOT = resolve(import.meta.dirname, '..');
-const REF_DIR = process.env.META_SIM_REFERENCE
-  ? resolve(process.env.META_SIM_REFERENCE)
+const REF_DIR = process.env.CHATSTAGE_REFERENCE
+  ? resolve(process.env.CHATSTAGE_REFERENCE)
   : resolve(ROOT, 'reference');
 const CODEGEN_DIR = join(REF_DIR, 'spec', 'facebook-business-sdk-codegen');
 const SPECS_DIR = join(CODEGEN_DIR, 'api_specs', 'specs');
@@ -280,7 +280,7 @@ function copyLicenses(): void {
 
 function main(): void {
   if (!existsSync(SPECS_DIR)) {
-    throw new Error(`Missing specification directory: ${SPECS_DIR}. Run scripts/fetch-reference.sh or set META_SIM_REFERENCE.`);
+    throw new Error(`Missing specification directory: ${SPECS_DIR}. Run scripts/fetch-reference.sh or set CHATSTAGE_REFERENCE.`);
   }
   mkdirSync(OUT_DIR, { recursive: true });
 

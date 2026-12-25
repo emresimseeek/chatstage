@@ -1,8 +1,8 @@
-{{- define "meta-sim.name" -}}
+{{- define "chatstage.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "meta-sim.fullname" -}}
+{{- define "chatstage.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -15,28 +15,28 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "meta-sim.labels" -}}
+{{- define "chatstage.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
-app.kubernetes.io/name: {{ include "meta-sim.name" . }}
+app.kubernetes.io/name: {{ include "chatstage.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
-{{- define "meta-sim.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "meta-sim.name" . }}
+{{- define "chatstage.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "chatstage.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "meta-sim.pvcName" -}}
+{{- define "chatstage.pvcName" -}}
 {{- if .Values.persistence.existingClaim -}}
 {{- .Values.persistence.existingClaim -}}
 {{- else -}}
-{{- printf "%s-data" (include "meta-sim.fullname" .) -}}
+{{- printf "%s-data" (include "chatstage.fullname" .) -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "meta-sim.image" -}}
+{{- define "chatstage.image" -}}
 {{- if .Values.image.digest -}}
 {{- printf "%s@%s" .Values.image.repository .Values.image.digest -}}
 {{- else -}}

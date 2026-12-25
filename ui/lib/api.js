@@ -25,7 +25,7 @@ async function request(method, path, body) {
   }
   if (!res.ok) {
     if (res.status === 401 && path !== '/_sim/auth/login' && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('meta-sim:unauthorized'));
+      window.dispatchEvent(new CustomEvent('chatstage:unauthorized'));
     }
     const errObj = json && json.error ? json.error : {};
     throw new ApiError(

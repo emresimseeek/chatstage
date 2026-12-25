@@ -9,7 +9,7 @@ import { generateAccessToken, generateAppSecret } from './ids.ts';
 import type { SimStore } from './store.ts';
 import type { SimConfig } from './types.ts';
 
-export const SESSION_COOKIE_NAME = 'meta_sim_session';
+export const SESSION_COOKIE_NAME = 'chatstage_session';
 export const MIN_SECRET_LENGTH = 16;
 const META_SECRETS_KEY = 'server_secrets';
 const MAX_RATE_ENTRIES = 4096;
@@ -375,8 +375,8 @@ export class AccessController {
     this.#config = config;
     this.#store = store;
     this.#realNow = realNow;
-    this.#password = readSecretFile(config.passwordFile, 'META_SIM_PASSWORD_FILE', config.mode === 'server');
-    this.#controlKey = readSecretFile(config.controlKeyFile, 'META_SIM_CONTROL_KEY_FILE', false);
+    this.#password = readSecretFile(config.passwordFile, 'CHATSTAGE_PASSWORD_FILE', config.mode === 'server');
+    this.#controlKey = readSecretFile(config.controlKeyFile, 'CHATSTAGE_CONTROL_KEY_FILE', false);
   }
 
   mediaSigningKey(): string {

@@ -27,7 +27,7 @@
    - `spec/objects.json` lists `Page/messages` as returning `Page`, while `reference/docs/business-messaging/messenger-platform/reference/messenger-platform-send-api.md` documents `{ recipient_id, message_id, attachment_id? }`. Our handler returns the documented response.
 
 9. **Local HTTP/HTTPS webhook callback URLs**
-   - `reference/docs/business-messaging/messenger-platform/webhooks.md` requires public HTTPS callbacks with valid CA certificates. meta-sim allows local loopback HTTP/HTTPS callbacks for offline testing.
+   - `reference/docs/business-messaging/messenger-platform/webhooks.md` requires public HTTPS callbacks with valid CA certificates. chatstage allows local loopback HTTP/HTTPS callbacks for offline testing.
 
 10. **Send API validation order and error texts (observed on the real API, December 2026)**
     - `messaging_type` enum is validated before `recipient`, with `{RESPONSE, UPDATE, MESSAGE_TAG, UTILITY}` and format `(#100) Param messaging_type must be one of {...} - got "X".` (no `error_data`).
@@ -41,7 +41,7 @@
     - `GET /{page}` (default fields or `id,name,category` or `instagram_business_account`) and `GET /me` with a Page token require `pages_read_engagement` (`400 #100`); `pages_manage_metadata` alone is refused.
     - `GET /{page}/feed` without `pages_read_engagement` returns `400 #10` (not `403 #200`).
 
-12. **Round 3 observations (real API, December 2026)**
+12. **Observations 3 (real API, December 2026)**
     - `POST /{page}/messages` validates `notification_type` (`{REGULAR, SILENT_PUSH, NO_PUSH}` without `- got "..."`), `message.text` length (`<= 2000`), and `message.quick_replies[i].content_type` before recipient existence.
     - `recipient.phone_number` requires `pages_messaging_phone_number` (`403 #230`); invalid `comment_id` returns `400/100/1893060` with localized user title/message.
     - `POST /{page}/messenger_profile` validates `greeting` entries against supported locales and non-empty text (dropping invalid entries); when no valid property remains, it returns `(#100) Requires one of the params: ...`. Missing `get_started.payload` and `persistent_menu[i].locale` omit the trailing period.
@@ -52,13 +52,13 @@
     - `GET /{page}/insights?metric=<bad>` validates the metric name before checking permissions (`400 #100 The value must be a valid insights metric`).
     - `GET /t_<unknown>` returns `400/33/1893013` (localized invalid conversation ID).
 
-13. **Round 4 observations (real API, December 2026)**
+13. **Observations 4 (real API, December 2026)**
     - `POST /{page}/messages` checks `text` + `attachment` (`dynamic_text`) exclusivity (`100/2018191`), `quick_replies` max count (`105`), and text quick reply `title`/`image_url` presence (`100/2018098`) before recipient lookup.
     - For a well-formed numeric PSID (`>= 10` digits) not known to the Page, `POST /{page}/messages` (and thread control handover calls) returns `400` code `-1`, subcode `2018012` (EN `(#-1) Unexpected internal error` / TR `(#-1) Beklenmeyen dahili hata`); non-PSID identifiers return `(#100) Parameter error: You cannot send messages to this id`.
     - `GET /{page}/conversations?user_id=<unknown>` returns `400` code `2` (`is_transient: true`, `(#2) Service temporarily unavailable`).
     - `GET /{page}/thread_owner?recipient=<unknown>` returns `(#100) Param recipient is not a valid PSID/live_chat_id/IGSID ID` even for well-formed numeric IDs not known to the Page.
 
-14. **Round 5 observations (real API, December 2026)**
+14. **Observations 5 (real API, December 2026)**
     - `POST /{page}/messages` checks `message` + `sender_action` exclusivity (`100/2018014`, `(#100) Cannot send both message and state at the same time`), unknown keys in `message` (`(#100) Invalid keys "..." were found in param "message".`), missing `message.attachment.type` (`(#100) The parameter message[attachment][type] is required`), and `persona_id` validity (`(#100) Param persona_id is not a valid persona ID`) before PSID existence lookup.
     - `POST /{page}/messenger_profile`: unsupported `persistent_menu[i][call_to_actions][j][type]` returns `(#100) Param persistent_menu[i][call_to_actions][j][type] is not supported. Please check developer docs for details.`; invalid `ice_breakers` returns `400/100/2534058` (localized `error_user_title`, `error_data.blame_field_specs`, `is_transient: false`); invalid `whitelisted_domains[i]` returns `(#100) Param whitelisted_domains[i] is not a valid URI.`.
     - `POST /{page}/personas` without `profile_picture_url` returns `400/100` `"profile_picture_url is required"` without `(#100)` prefix and without `www-authenticate`.

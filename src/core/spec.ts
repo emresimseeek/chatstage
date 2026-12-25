@@ -1,4 +1,4 @@
-// Loader and lookup helpers for the compiled specification under meta-sim/spec/.
+// Loader and lookup helpers for the compiled specification under chatstage/spec/.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 

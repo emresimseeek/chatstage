@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const PORT = Number.parseInt(process.env.PORT ?? '4800', 10);
 const HOST = process.env.HOST ?? '127.0.0.1';
-const META_SIM_URL = (process.env.META_SIM_URL ?? 'http://127.0.0.1:4700').replace(/\/$/, '');
+const CHATSTAGE_URL = (process.env.CHATSTAGE_URL ?? 'http://127.0.0.1:4700').replace(/\/$/, '');
 const APP_SECRET = process.env.APP_SECRET ?? 'sim-app-secret-0001';
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN ?? 'sim-verify-token-0001';
 const ACCESS_TOKEN = process.env.ACCESS_TOKEN ?? 'sim-system-token-0001';
@@ -54,7 +54,7 @@ function verifySignature(raw, header) {
 
 function proxyToSim(method, path, bodyObj) {
   return new Promise((resolve, reject) => {
-    const target = new URL(`${META_SIM_URL}${path}`);
+    const target = new URL(`${CHATSTAGE_URL}${path}`);
     const payload = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined;
     const req = httpRequest(
       target,
@@ -147,7 +147,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/config' && method === 'GET') {
-    sendJson(res, 200, { metaSimUrl: META_SIM_URL, phoneId: PHONE_ID });
+    sendJson(res, 200, { simUrl: CHATSTAGE_URL, phoneId: PHONE_ID });
     return;
   }
 
@@ -156,5 +156,5 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`call-peer listening on http://${HOST}:${PORT} -> ${META_SIM_URL}`);
+  console.log(`call-peer listening on http://${HOST}:${PORT} -> ${CHATSTAGE_URL}`);
 });

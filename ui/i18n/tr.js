@@ -5,7 +5,7 @@ import { trWa } from './tr-wa.js';
 export const tr = {
   ...trViews,
   ...trWa,
-  'app.name': 'meta-sim',
+  'app.name': 'chatstage',
   'nav.phone': 'Telefon',
   'nav.webhooks': 'Webhooks',
   'nav.faults': 'Faults',

@@ -17,7 +17,7 @@ Items that could not be verified from the local Meta reference mirror (`referenc
 
 4. **Shared routes requiring engine `Route.match` / `NodeHooks.beforeRead`.**
    - `GET /{igsid}?fields=...` (User Profile API with consent check), `GET /{message_id}?fields=...` (message details limited to 20 most recent), and `GET /{conversation_id}?fields=messages` share `GET /:id` with all other Graph nodes.
-   - Handlers `handleGetUserProfile` and `handleGetMessage` are implemented in `src/modules/instagram/profile.ts` and exported from `src/modules/instagram/index.ts`, awaiting `Route.match` / `NodeHooks.beforeRead` in `src/core/router.ts` (requested in `tmp/engine-requests.md`).
+   - Handlers `handleGetUserProfile` and `handleGetMessage` are implemented in `src/modules/instagram/profile.ts` and exported from `src/modules/instagram/index.ts`, awaiting `Route.match` / `NodeHooks.beforeRead` in `src/core/router.ts`.
    - `POST /:id/messages` and other shared edge routes will likewise need `Route.match` once `messenger`, `whatsapp`, and `instagram` are loaded together.
 
 5. **Instagram Login token type (`TokenType`).**

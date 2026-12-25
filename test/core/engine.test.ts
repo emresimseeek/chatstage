@@ -1,4 +1,4 @@
-// Unit tests for the meta-sim Graph engine, spec loader, auth, paging, batch, webhooks, faults and TLS.
+// Unit tests for the chatstage Graph engine, spec loader, auth, paging, batch, webhooks, faults and TLS.
 // Uses FakeClock, SequentialIdSource, in-memory SQLite and an injected webhook transport (no network, no sleep).
 import assert from 'node:assert/strict';
 import { X509Certificate } from 'node:crypto';
@@ -399,7 +399,7 @@ describe('faults and local TLS', () => {
   });
 
   it('keeps the certificate authority between starts, so that a product goes on trusting it', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'meta-sim-ca-'));
+    const dir = mkdtempSync(join(tmpdir(), 'chatstage-ca-'));
     try {
       const first = createLocalTls(['localhost'], undefined, Date.now(), dir);
       const second = createLocalTls(['localhost'], undefined, Date.now(), dir);

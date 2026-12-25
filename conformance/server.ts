@@ -1,4 +1,4 @@
-// Spawns meta-sim on free loopback ports with an empty data dir and controlled clock,
+// Spawns chatstage on free loopback ports with an empty data dir and controlled clock,
 // plus a local webhook receiver that answers hub.challenge and verifies HMAC-SHA256 signatures.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -148,7 +148,7 @@ async function waitForHealth(httpUrl: string, child: ChildProcess, stderrBuf: st
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
-      throw new Error(`meta-sim exited early (code ${child.exitCode}): ${stderrBuf.join('')}`);
+      throw new Error(`chatstage exited early (code ${child.exitCode}): ${stderrBuf.join('')}`);
     }
     try {
       const r = await fetch(`${httpUrl}/_sim/health`);
@@ -158,7 +158,7 @@ async function waitForHealth(httpUrl: string, child: ChildProcess, stderrBuf: st
     }
     await new Promise((r) => setTimeout(r, 80));
   }
-  throw new Error(`Timed out waiting for meta-sim health at ${httpUrl}: ${stderrBuf.join('')}`);
+  throw new Error(`Timed out waiting for chatstage health at ${httpUrl}: ${stderrBuf.join('')}`);
 }
 
 async function loadSeedInfo(httpUrl: string): Promise<SeedInfo> {
@@ -206,7 +206,7 @@ async function doFetch(url: string, init: RequestInit): Promise<HttpReply> {
 export async function startSim(): Promise<StartedSim> {
   const httpPort = await getFreePort();
   const httpsPort = await getFreePort();
-  const dataDir = mkdtempSync(join(tmpdir(), 'meta-sim-conf-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'chatstage-conf-'));
   const httpUrl = `http://127.0.0.1:${httpPort}`;
   const httpsUrl = `https://127.0.0.1:${httpsPort}`;
   const stderrBuf: string[] = [];
@@ -215,12 +215,12 @@ export async function startSim(): Promise<StartedSim> {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
-      META_SIM_HOST: '127.0.0.1',
-      META_SIM_HTTP_PORT: String(httpPort),
-      META_SIM_HTTPS_PORT: String(httpsPort),
-      META_SIM_PUBLIC_URL: httpUrl,
-      META_SIM_DATA: dataDir,
-      META_SIM_CONTROL_FROM: '127.0.0.1',
+      CHATSTAGE_HOST: '127.0.0.1',
+      CHATSTAGE_HTTP_PORT: String(httpPort),
+      CHATSTAGE_HTTPS_PORT: String(httpsPort),
+      CHATSTAGE_PUBLIC_URL: httpUrl,
+      CHATSTAGE_DATA: dataDir,
+      CHATSTAGE_CONTROL_FROM: '127.0.0.1',
     },
     stdio: ['ignore', 'ignore', 'pipe'],
   });

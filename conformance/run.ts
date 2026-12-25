@@ -1,5 +1,5 @@
 // Entrypoint for `npm run conformance`.
-// Installs loopback-only network guard, starts meta-sim on free ports with controlled clock,
+// Installs loopback-only network guard, starts chatstage on free ports with controlled clock,
 // runs SDK, documented-example, and error-table suites, prints summary, and writes reports.
 import { installNetGuard, getNetViolations } from './net-guard.ts';
 installNetGuard();

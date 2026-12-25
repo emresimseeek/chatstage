@@ -1,20 +1,20 @@
 services:
-  meta-sim:
+  chatstage:
     image: node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
     working_dir: /app
     command: ["node", "src/main.ts"]
     environment:
-      META_SIM_HOST: "0.0.0.0"
-      META_SIM_HTTP_PORT: "4700"
-      META_SIM_HTTPS_PORT: "4743"
-      META_SIM_DATA: "/data"
-      META_SIM_CA_OUT: "/data/ca.pem"
+      CHATSTAGE_HOST: "0.0.0.0"
+      CHATSTAGE_HTTP_PORT: "4700"
+      CHATSTAGE_HTTPS_PORT: "4743"
+      CHATSTAGE_DATA: "/data"
+      CHATSTAGE_CA_OUT: "/data/ca.pem"
     volumes:
       - .:/app:ro
-      - meta-sim-data:/data
+      - chatstage-data:/data
     ports:
       - "127.0.0.1:4700:4700"
       - "127.0.0.1:4743:4743"
 
 volumes:
-  meta-sim-data:
+  chatstage-data:

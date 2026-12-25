@@ -1,5 +1,5 @@
 {
-  "name": "meta-sim",
+  "name": "chatstage",
   "version": "0.1.0",
   "private": true,
   "description": "Local simulator of the Meta business platform (Graph API, WhatsApp Cloud API, Messenger, Instagram, Marketing API).",
