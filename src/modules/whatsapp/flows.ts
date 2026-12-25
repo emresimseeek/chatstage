@@ -1,8 +1,8 @@
 // WhatsApp Flows API handlers (create/list flows, upload/download assets, publish, deprecate).
 // docs: business-messaging/whatsapp/flows/guides/flowsapi.md
-import { internalError, invalidEnum, missingParameter, unknownObject } from '../../core/errors.ts';
+import { internalError, invalidEnum, missingParameter, resolveLocale, unknownObject } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { waParamError } from './errors.ts';
+import { waParamError, waUserError } from './errors.ts';
 import { getFlow, listFlows, saveFlow, TYPE_WABA } from './state.ts';
 import type { WaFlowRecord } from './types.ts';
 
@@ -28,6 +28,22 @@ export function handleWabaFlows(ctx: RequestContext, pathParams: Record<string, 
   }
   const name = typeof ctx.req.params.name === 'string' ? ctx.req.params.name.trim() : '';
   if (!name) throw missingParameter('name');
+  // docs: business-messaging/whatsapp/flows/reference/error-codes & guides/flowsapi.md (migrate_flows 4233041)
+  if (listFlows(ctx, wabaId).some((f) => f.name.toLowerCase() === name.toLowerCase())) {
+    throw waUserError({
+      subcode: 4233041,
+      locale: resolveLocale(ctx.req),
+      blameFieldSpecs: [['name']],
+      userTitle: {
+        en: 'Flow Name Already Exists',
+        tr: 'Flow Adı Zaten Var',
+      },
+      userMsg: {
+        en: "Flow name should be unique within one WhatsApp Business account. Confirm that you're creating the Flow on the correct account or use a different name for your Flow.",
+        tr: 'Flow adı bir WhatsApp Business hesabında benzersiz olmalıdır. Doğru hesapta olduğunuzu doğrulayın veya farklı bir ad kullanın.',
+      },
+    });
+  }
   let rawCats: unknown = ctx.req.params.categories;
   if (typeof rawCats === 'string' && rawCats.trim().startsWith('[')) {
     try { rawCats = JSON.parse(rawCats); } catch { /* validated below */ }

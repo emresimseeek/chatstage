@@ -2,6 +2,7 @@
 // voice player, location/contact cards, finished templates, interactive buttons/lists, ticks.
 import { el, safeUrl, svgIcon } from '../lib/dom.js';
 import { formatBytes, formatTime, messagePreview } from '../lib/format.js';
+import { renderWaRichText, stripWaFormatting } from '../lib/wa-format.js';
 import { getLang, t } from '../i18n/index.js';
 import { renderAvatar } from './avatars.js';
 import { QUICK_REACTIONS } from './emoji.js';
@@ -47,14 +48,14 @@ function buildBodyContent(msg, handlers) {
         onClick: (ev) => { ev.stopPropagation(); openLightbox(src, msg.media.caption); },
       }));
     }
-    if (msg.media.caption) nodes.push(el('div', { class: 'media-caption' }, msg.media.caption));
+    if (msg.media.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
   } else if (msg.type === 'sticker' && msg.media) {
     const src = safeUrl(msg.media.url);
     if (src) nodes.push(el('img', { class: 'sticker-img', src, alt: 'Sticker' }));
   } else if (msg.type === 'video' && msg.media) {
     const src = safeUrl(msg.media.url);
     if (src) nodes.push(el('video', { class: 'media-video', src, controls: true, onClick: (ev) => ev.stopPropagation() }));
-    if (msg.media.caption) nodes.push(el('div', { class: 'media-caption' }, msg.media.caption));
+    if (msg.media.caption) nodes.push(renderWaRichText(msg.media.caption, 'media-caption'));
   } else if (msg.type === 'audio' && msg.media) {
     nodes.push(buildVoicePlayer(msg.media));
   } else if (msg.type === 'document' && msg.media) {
@@ -98,7 +99,7 @@ function buildBodyContent(msg, handlers) {
       const src = safeUrl(tpl.header.url);
       if (src) nodes.push(el('img', { class: 'media-img', src, alt: tpl.name || 'Header' }));
     }
-    if (tpl.body) nodes.push(el('span', { class: 'bubble-text' }, tpl.body));
+    if (tpl.body) nodes.push(renderWaRichText(tpl.body, 'bubble-text'));
     if (tpl.footer) nodes.push(el('div', { class: 'tpl-footer' }, tpl.footer));
     if (Array.isArray(tpl.buttons) && tpl.buttons.length > 0) {
       const btns = el('div', { class: 'tpl-buttons' });
@@ -122,7 +123,7 @@ function buildBodyContent(msg, handlers) {
   } else if (msg.type === 'interactive' && msg.interactive) {
     const inter = msg.interactive;
     if (inter.header?.text) nodes.push(el('div', { class: 'tpl-header' }, inter.header.text));
-    if (inter.body?.text) nodes.push(el('span', { class: 'bubble-text' }, inter.body.text));
+    if (inter.body?.text) nodes.push(renderWaRichText(inter.body.text, 'bubble-text'));
     if (inter.footer?.text) nodes.push(el('div', { class: 'tpl-footer' }, inter.footer.text));
     const action = inter.action || {};
     if (Array.isArray(action.buttons) && action.buttons.length > 0) {
@@ -148,18 +149,23 @@ function buildBodyContent(msg, handlers) {
   } else if (msg.type === 'unsupported') {
     nodes.push(el('span', { class: 'muted' }, t('chat.unsupported')));
   } else {
-    nodes.push(el('span', { class: 'bubble-text' }, msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || ''));
+    nodes.push(renderWaRichText(msg.text || msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '', 'bubble-text'));
   }
   return nodes;
 }
 
 export function buildMessageRow({ entry, channel, business, byId, selectedId, showSeen, isNew, handlers }) {
   const { msg, isFirst, isLast, isMid } = entry;
+  const hasBtns = Boolean(
+    (msg.type === 'template' && Array.isArray(msg.template?.buttons) && msg.template.buttons.length > 0)
+    || (msg.type === 'interactive' && (Array.isArray(msg.interactive?.action?.buttons) || Array.isArray(msg.interactive?.action?.sections))),
+  );
   const cls = [
     'msg-row', msg.direction,
     isFirst ? 'grp-first' : 'grp-cont',
     isLast ? 'grp-last' : '',
     isMid ? 'grp-mid' : '',
+    hasBtns ? 'has-buttons' : '',
     channel === 'whatsapp' && isFirst && msg.type !== 'sticker' ? 'has-tail' : '',
     selectedId === msg.id ? 'selected' : '',
     isNew ? 'animate-in' : '',
@@ -183,7 +189,7 @@ export function buildMessageRow({ entry, channel, business, byId, selectedId, sh
       onClick: (ev) => { ev.stopPropagation(); handlers.onJumpTo(msg.reply_to); },
     },
       el('span', { class: 'quote-author' }, target.direction === 'in' ? t('chat.you') : (business?.name || 'Business')),
-      el('span', { class: 'quote-text' }, messagePreview(target, t)),
+      el('span', { class: 'quote-text' }, stripWaFormatting(messagePreview(target, t))),
     ));
   }
   for (const n of buildBodyContent(msg, handlers)) bubble.appendChild(n);

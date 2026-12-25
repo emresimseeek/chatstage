@@ -1,6 +1,7 @@
 // Left desktop-messenger pane: channel switch, business selector, search, chat rows, new customer.
 import { clear, el } from '../lib/dom.js';
 import { formatListTime, messagePreview } from '../lib/format.js';
+import { stripWaFormatting } from '../lib/wa-format.js';
 import { getLang, t } from '../i18n/index.js';
 import { renderAvatar } from './avatars.js';
 import { icon } from './icons.js';
@@ -98,7 +99,7 @@ export function createChatList({ onChannelChange, onBusinessChange, onSelectCont
     }
     for (const row of filtered) {
       const isSelected = row.contact.id === state.contactId;
-      const preview = row.lastMessage ? messagePreview(row.lastMessage, t) : (row.contact.handle || '');
+      const preview = row.lastMessage ? stripWaFormatting(messagePreview(row.lastMessage, t)) : (row.contact.handle || '');
       const timeText = row.lastMessage ? formatListTime(row.lastMessage.at, now, lang) : '';
       scroll.appendChild(el('button', {
         type: 'button',

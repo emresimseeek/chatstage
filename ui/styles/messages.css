@@ -43,6 +43,7 @@
 
 .msg-row { display: flex; flex-direction: column; position: relative; margin-top: 9px; }
 .msg-row.grp-cont { margin-top: 2.5px; }
+.msg-row.has-buttons, .msg-row.has-buttons + .msg-row.grp-cont { margin-top: 8px; }
 .msg-row.in { align-items: flex-end; }
 .msg-row.out { align-items: flex-start; }
 .msg-row.animate-in { animation: bubbleRise 180ms var(--ease-out); }
@@ -113,6 +114,11 @@
 .bubble.unsent { font-style: italic; opacity: 0.72; }
 
 .bubble-text { display: inline; white-space: pre-wrap; }
+.wa-inline-code { font-family: var(--font-mono); font-size: 12px; background: rgba(128, 128, 128, 0.16); padding: 1px 4px; border-radius: 3px; }
+.wa-code-block { font-family: var(--font-mono); font-size: 12px; background: rgba(128, 128, 128, 0.14); padding: 6px 8px; border-radius: 5px; margin: 4px 0; white-space: pre-wrap; overflow-x: auto; }
+.wa-bq { margin: 3px 0; padding: 2px 0 2px 8px; border-left: 3px solid rgba(128, 128, 128, 0.45); opacity: 0.9; }
+.wa-list { margin: 2px 0; padding-left: 20px; }
+.wa-list li { margin: 1px 0; }
 .bubble-meta {
   display: inline-flex; align-items: center; gap: 3px; float: right;
   margin: 6px 0 -1px 10px; font-size: 11px; line-height: 1;
