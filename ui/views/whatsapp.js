@@ -17,8 +17,8 @@ import { renderTemplatesList } from './whatsapp/templates-list.js';
 const TABS = ['templates', 'numbers', 'accounts', 'flows'];
 
 export function createWhatsappView() {
-  const root = el('div', { class: 'wa-mgr' });
-  const topPanel = panel({ className: 'wa-top-panel' });
+  const root = panel({ className: 'wa-mgr' });
+  const topPanel = el('header', { class: 'wa-top-panel' });
   const body = el('div', { class: 'wa-body' });
   root.append(topPanel, body);
 

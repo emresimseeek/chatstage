@@ -93,14 +93,17 @@ export function createFaultsView() {
     const prev = state;
     state = nextState;
     renderFaults();
+    renderHead();
     try {
       state = await api.saveFaults(nextState);
       if (okMsg) toast(okMsg, 'ok', 1600);
       renderFaults();
+      renderHead();
       return true;
     } catch (err) {
       state = prev;
       renderFaults();
+      renderHead();
       toast(err instanceof Error ? err.message : String(err), 'error');
       return false;
     }
@@ -246,12 +249,15 @@ export function createFaultsView() {
     clear(headMount);
     const actions = [];
     if (activeTab === 'faults') {
-      actions.push(button({
-        label: t('faults.newFault'),
-        variant: 'main',
-        icon: icon.plus(15),
-        onClick: () => openFaultDialog(),
-      }));
+      const hasItems = state.rules.length > 0 || state.restrictedAccountIds.length > 0;
+      if (hasItems) {
+        actions.push(button({
+          label: t('faults.newFault'),
+          variant: 'main',
+          icon: icon.plus(15),
+          onClick: () => openFaultDialog(),
+        }));
+      }
     } else {
       const moreBtn = iconButton({
         icon: icon.dots(18),
@@ -375,8 +381,8 @@ export function createFaultsView() {
         rules: Array.isArray(next?.rules) ? next.rules : [],
         restrictedAccountIds: Array.isArray(next?.restrictedAccountIds) ? next.restrictedAccountIds : [],
       };
-      renderHead();
       renderFaults();
+      renderHead();
       await limitsSection.load();
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'error');

@@ -98,7 +98,7 @@ const LABELS = {
     BRL: 'Brezilya Reali', INR: 'Hindistan Rupisi', MXN: 'Meksika Pesosu', AED: 'BAE Dirhemi',
     SAR: 'Suudi Riyali', JPY: 'Japon Yeni',
     SIGN_UP: 'Kayıt ol', SIGN_IN: 'Giriş yap', APPOINTMENT_BOOKING: 'Randevu',
-    LEAD_GENERATION: 'Lead toplama', SHOPPING: 'Alışveriş', CONTACT_US: 'İletişim',
+    LEAD_GENERATION: 'Potansiyel müşteri', SHOPPING: 'Alışveriş', CONTACT_US: 'İletişim',
     CUSTOMER_SUPPORT: 'Müşteri desteği', SURVEY: 'Anket',
     COPY_CODE: 'Kodu kopyala', ONE_TAP: 'Tek dokunuş otomatik doldur', ZERO_TAP: 'Otomatik (zero-tap)',
     ALLOW_APPROVED_PERMISSION_ONLY: 'Yalnızca onaylı izinle',

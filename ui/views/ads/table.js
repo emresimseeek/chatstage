@@ -16,6 +16,9 @@ function statusState(status) {
 function statusLabel(status) {
   const s = String(status || '').toUpperCase();
   if (!s) return '—';
+  const key = `ads.status.${s}`;
+  const val = t(key);
+  if (val && val !== key) return val;
   return s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 }
 

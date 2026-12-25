@@ -49,18 +49,18 @@ function formatClockLabel(nowMs) {
 }
 
 export function createAdsView() {
-  const headPanel = panel({ className: 'ads-head-panel' });
+  const headPanel = el('header', { class: 'ads-head-panel' });
   const toolbar = el('div', { class: 'ads-toolbar' });
   const kpiLine = el('div', { class: 'ads-kpi-line' });
   const tableHost = el('div', { class: 'ads-table-host' });
-  const tablePanel = panel({ className: 'ads-table-panel' }, toolbar, kpiLine, tableHost);
-  const detailPanel = panel({ className: 'ads-detail-panel' });
+  const tablePanel = el('div', { class: 'ads-table-panel' }, toolbar, kpiLine, tableHost);
+  const detailPanel = el('div', { class: 'ads-detail-panel' });
   detailPanel.hidden = true;
   const campaignsArea = el('div', { class: 'ads-campaigns-split' }, tablePanel, detailPanel);
 
   const leadsTab = createLeadsTab();
   const convTab = createConversionsTab();
-  const root = el('div', { class: 'ads-page' }, headPanel, campaignsArea);
+  const root = panel({ className: 'ads-page' }, headPanel, campaignsArea);
 
   const state = {
     tab: 'campaigns', accounts: [], account: null, pageId: '', pageName: 'Example Retail Page',

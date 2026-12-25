@@ -296,9 +296,9 @@
     grid-template-rows: minmax(0, 1fr);
   }
   .wa-tpl-split.has-detail > .wa-tpl-list-panel { display: none; }
-  .k-split {
+  .wa-mgr .k-split {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .k-split > .k-list-surface { max-height: 200px; }
+  .wa-mgr .k-split > .k-list-surface { max-height: 200px; }
 }

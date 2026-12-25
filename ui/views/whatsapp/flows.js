@@ -163,7 +163,6 @@ export function renderFlowsView({ wabaId, flows, selectedId, onSelect, onReload 
   const drawList = () => {
     clear(listScroll);
     if (flows.length === 0) {
-      listScroll.appendChild(emptyState({ message: t('wa.flow.empty') }));
       return;
     }
     for (const fl of flows) {

@@ -7,19 +7,20 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
-  gap: var(--gap);
+  gap: 0;
   overflow: hidden;
-  background: transparent;
 }
 
 .wa-top-panel {
   flex: none;
+  display: flex;
   flex-direction: row;
   align-items: center;
   height: var(--header-h);
   min-height: var(--header-h);
   padding: 0 20px;
   gap: 20px;
+  border-bottom: 1px solid var(--rule);
 }
 
 .wa-top-title {
@@ -72,6 +73,19 @@
   overflow: hidden;
 }
 
+.wa-body .k-panel {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.wa-body .k-split {
+  gap: 0;
+}
+
+.wa-body .k-split > .k-panel + .k-panel {
+  border-left: 1px solid var(--rule);
+}
+
 /* Reusable panel inner layouts */
 .wa-fill {
   flex: 1;
@@ -110,7 +124,7 @@
 .wa-tpl-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap);
+  gap: 0;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -123,6 +137,7 @@
 }
 
 .wa-tpl-detail {
+  border-left: 1px solid var(--rule);
   animation: waSlideIn var(--dur-mid) var(--ease-out);
 }
 

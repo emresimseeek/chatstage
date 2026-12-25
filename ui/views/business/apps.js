@@ -296,20 +296,26 @@ function renderConnectedChannels(ctx, app) {
     const sub = subs.find((s) => s.object === mapObj[ch]);
     const url = info?.callback_url || sub?.callback_url || '';
     const connected = Boolean(info?.connected || sub?.callback_url);
+    const ld = info?.last_delivery || null;
+    const failed = Boolean(connected && ld && (ld.http_status === null || ld.http_status >= 400));
+    const failText = failed
+      ? (ld.http_status !== null ? bt('apps.conn.lastFailedHttp', { status: ld.http_status }) : bt('apps.conn.lastFailed'))
+      : '';
     return el('div', { class: 'bm-conn-row' },
       channelMark(ch),
       el('div', { class: 'bm-conn-main' },
         el('div', { class: 'bm-conn-name' }, bt(`ch.${ch}`)),
         el('div', { class: 'bm-conn-sub' },
-          statusDot(connected ? 'ok' : 'off'),
+          statusDot(failed ? 'bad' : connected ? 'ok' : 'off'),
           el('span', { class: url ? 'k-mono k-ellipsis' : 'k-muted' }, url || bt('apps.conn.notConnected')),
         ),
+        failed ? el('div', { class: 'bm-conn-err' }, failText) : null,
       ),
       el('button', {
         type: 'button',
         class: 'bm-link-btn',
         onClick: () => openConnect(ch),
-      }, bt('apps.conn.connect')),
+      }, bt(connected ? 'apps.conn.change' : 'apps.conn.connect')),
     );
   });
   return el('div', { class: 'bm-conn-list' }, ...list);

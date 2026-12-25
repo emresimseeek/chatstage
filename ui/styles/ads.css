@@ -51,12 +51,12 @@
 .api-error-title { font-weight: 600; }
 .api-error-detail { opacity: 0.9; }
 
-/* Ads view shell: warm ground, rounded panels, 8px gaps */
+/* Ads view shell: warm ground, single framed panel with head inside */
 .ads-page {
-  display: flex; flex-direction: column; gap: var(--gap);
+  display: flex; flex-direction: column; gap: 0;
   width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
 }
-.ads-head-panel { flex: none; }
+.ads-head-panel { flex: none; border-bottom: 1px solid var(--rule); }
 .ads-head {
   height: var(--header-h); min-height: var(--header-h); padding: 0 20px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
@@ -69,10 +69,13 @@
 /* Campaigns split: full width when closed, table + detail panel when open */
 .ads-campaigns-split {
   flex: 1; min-width: 0; min-height: 0; display: grid;
-  grid-template-columns: minmax(0, 1fr); gap: var(--gap); overflow: hidden;
+  grid-template-columns: minmax(0, 1fr); gap: 0; overflow: hidden;
 }
-.ads-campaigns-split.has-detail { grid-template-columns: minmax(0, 1fr) 340px; }
-.ads-table-panel, .ads-detail-panel { min-width: 0; min-height: 0; }
+.ads-campaigns-split.has-detail { grid-template-columns: minmax(0, 1fr) 320px; }
+.ads-table-panel, .ads-detail-panel {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+}
+.ads-detail-panel { border-left: 1px solid var(--rule); overflow-y: auto; }
 .ads-table-host { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 
 /* Toolbar */
@@ -104,13 +107,17 @@
 .ads-tree-table th, .ads-tree-table td { padding: 11px 9px; font-size: 13.5px; }
 .ads-tree-table th.ads-col-toggle,
 .ads-tree-table td.ads-col-toggle { width: 58px; padding-left: 20px; padding-right: 4px; vertical-align: middle; }
+.ads-tree-table th:last-child,
+.ads-tree-table td:last-child { padding-right: 20px; }
 .ads-toggle-wrap { display: flex; align-items: center; height: 100%; }
 .ads-tree-table td.ads-col-name { max-width: 280px; vertical-align: middle; }
-.ads-campaigns-split.has-detail .ads-tree-table td.ads-col-name { max-width: 210px; }
+.ads-campaigns-split.has-detail .ads-tree-table td.ads-col-name { max-width: 190px; }
 .ads-campaigns-split.has-detail .ads-tree-table th,
-.ads-campaigns-split.has-detail .ads-tree-table td { padding: 10px 7px; font-size: 13px; }
+.ads-campaigns-split.has-detail .ads-tree-table td { padding: 10px 6px; font-size: 13px; }
 .ads-campaigns-split.has-detail .ads-tree-table th.ads-col-toggle,
 .ads-campaigns-split.has-detail .ads-tree-table td.ads-col-toggle { width: 52px; padding-left: 16px; padding-right: 2px; }
+.ads-campaigns-split.has-detail .ads-tree-table th:last-child,
+.ads-campaigns-split.has-detail .ads-tree-table td:last-child { padding-right: 16px; }
 .ads-campaigns-split.has-detail .ads-level-tag { display: none; }
 .ads-name-cell { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .ads-depth-1 .ads-name-cell { padding-left: 18px; }
@@ -218,7 +225,9 @@
 .ads-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); cursor: pointer; }
 
 /* Leads & Conversions split tabs */
-.ads-sub-split { flex: 1; min-height: 0; }
+.ads-sub-split { flex: 1; min-height: 0; gap: 0; }
+.ads-sub-split > .k-panel { border-radius: 0; box-shadow: none; }
+.ads-sub-split > .k-panel + .k-panel { border-left: 1px solid var(--rule); }
 .ads-sub-list .k-list { padding-top: 8px; }
 .ads-filter-bar { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 8px; flex: none; }
 .ads-filter-bar .k-select { min-height: 36px; height: 36px; border-radius: 11px; background-color: var(--soft); box-shadow: none; }
