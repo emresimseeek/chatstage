@@ -1,6 +1,6 @@
 // Control API under /_sim/messenger/* implementing docs/contracts.md.
 // docs: docs/contracts.md
-import { createHash } from 'node:crypto';
+import { controlError, parseControlLimit, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
 import {
   getMessage,
@@ -38,14 +38,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function controlError(status: number, code: string, message: string): OutgoingResponse {
-  return { status, body: { error: { code, message } } };
-}
-
 function parseLimit(raw: string | null): number {
-  const n = Number.parseInt(raw ?? '50', 10);
-  if (!Number.isFinite(n) || n <= 0) return 50;
-  return Math.min(n, MESSENGER_LIMITS.maxListLimit);
+  return parseControlLimit(raw, 50, MESSENGER_LIMITS.maxListLimit);
 }
 
 function requireBusinessPage(ctx: RequestContext, businessId: string): boolean {
@@ -60,28 +54,18 @@ function storeControlMedia(
   fallbackType: string,
 ): StoredMediaInfo | null {
   const base64 = typeof mediaInput.data_base64 === 'string' ? mediaInput.data_base64 : undefined;
+  if (!base64) return null;
   const mimeType = typeof mediaInput.mime_type === 'string' ? mediaInput.mime_type : `${fallbackType}/octet-stream`;
   const filename = typeof mediaInput.filename === 'string' ? mediaInput.filename : undefined;
-  if (!base64) return null;
-  const buf = Buffer.from(base64, 'base64');
-  const id = ctx.ids.nextId();
-  ctx.store.putMedia({
-    id,
+  const caption = typeof mediaInput.caption === 'string' ? mediaInput.caption : undefined;
+  return storeBase64Media(ctx, {
     ownerId: pageId,
+    dataBase64: base64,
     mimeType,
-    sha256: createHash('sha256').update(buf).digest('hex'),
-    fileSize: buf.length,
-    data: buf,
-    createdAt: ctx.clock.nowMs(),
+    filename,
+    caption,
+    sha256Encoding: 'hex',
   });
-  return {
-    id,
-    url: `/_sim/media/${id}`,
-    mime_type: mimeType,
-    ...(filename ? { filename } : {}),
-    size: buf.length,
-    ...(typeof mediaInput.caption === 'string' ? { caption: mediaInput.caption } : {}),
-  };
 }
 
 function handleGetBusinesses(ctx: RequestContext): OutgoingResponse {

@@ -1,12 +1,12 @@
 // Control API handlers under /_sim/whatsapp/* matching docs/contracts.md.
 // docs: docs/contracts.md
 // docs: business-messaging/whatsapp/webhooks/reference/messages/*.md
+import { paginateControl, windowOpenUntil } from '../../core/chat/index.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { controlError } from './errors.ts';
 import { issueMediaDownloadUrl, storeMediaAsset } from './media.ts';
 import { applyMessageStatus, toContractMessage } from './messages.ts';
 import {
-  CUSTOMER_SERVICE_WINDOW_MS,
   ensureContact,
   findWabaForPhone,
   getChat,
@@ -33,16 +33,6 @@ import { dispatchAccountWebhook, dispatchInboundWebhook, dispatchValueErrorWebho
 
 function asRecord(val: unknown): Record<string, unknown> | null {
   return val !== null && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
-}
-
-function paginateControl<T>(items: T[], query: URLSearchParams): { data: T[]; next: string | null } {
-  const limitRaw = Number.parseInt(query.get('limit') ?? '50', 10);
-  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(limitRaw, 100)) : 50;
-  const cursorRaw = Number.parseInt(query.get('cursor') ?? '0', 10);
-  const offset = Number.isFinite(cursorRaw) && cursorRaw >= 0 ? cursorRaw : 0;
-  const slice = items.slice(offset, offset + limit);
-  const next = offset + limit < items.length ? String(offset + limit) : null;
-  return { data: slice, next };
 }
 
 function handleGetBusinesses(ctx: RequestContext): OutgoingResponse {
@@ -103,7 +93,7 @@ function handleGetChats(ctx: RequestContext, pathParams: Record<string, string>)
       contact: c.contact,
       last_message: lastMsg ? toContractMessage(lastMsg) : null,
       unread: c.unread,
-      window_open_until: c.last_inbound_at !== null ? c.last_inbound_at + CUSTOMER_SERVICE_WINDOW_MS : null,
+      window_open_until: windowOpenUntil(c.last_inbound_at),
     };
   });
   return { status: 200, body: paginateControl(items, ctx.req.query) };

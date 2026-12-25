@@ -1,6 +1,6 @@
 // Control API for Instagram under /_sim/instagram/* matching docs/contracts.md
 // plus story mention, story reply, comments, mentions and container status controls.
-import { createHash } from 'node:crypto';
+import { controlError as err, storeBase64Media } from '../../core/chat/index.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
 import {
   getIgContact,
@@ -29,10 +29,6 @@ import {
   emitSeenWebhook,
 } from './webhooks.ts';
 
-function err(status: number, code: string, message: string): OutgoingResponse {
-  return { status, body: { error: { code, message } } };
-}
-
 function asStr(val: unknown): string | undefined {
   return typeof val === 'string' && val.trim().length > 0 ? val.trim() : undefined;
 }
@@ -41,28 +37,15 @@ function parseMediaUpload(ctx: RequestContext, ownerId: string, raw: unknown): I
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   if (typeof obj.data_base64 === 'string' && obj.data_base64.length > 0) {
-    const data = Buffer.from(obj.data_base64, 'base64');
-    const id = ctx.ids.nextId();
-    const mimeType = asStr(obj.mime_type) ?? 'application/octet-stream';
-    const filename = asStr(obj.filename) ?? 'upload.bin';
-    ctx.store.putMedia({
-      id,
+    return storeBase64Media(ctx, {
       ownerId,
-      mimeType,
-      sha256: createHash('sha256').update(data).digest('hex'),
-      fileSize: data.length,
-      data,
-      createdAt: ctx.clock.nowMs(),
+      dataBase64: obj.data_base64,
+      mimeType: asStr(obj.mime_type) ?? 'application/octet-stream',
+      filename: asStr(obj.filename) ?? 'upload.bin',
+      caption: asStr(obj.caption),
+      voice: typeof obj.voice === 'boolean' ? obj.voice : undefined,
+      sha256Encoding: 'hex',
     });
-    return {
-      id,
-      url: `/_sim/media/${id}`,
-      mime_type: mimeType,
-      filename,
-      size: data.length,
-      ...(asStr(obj.caption) ? { caption: asStr(obj.caption) } : {}),
-      ...(typeof obj.voice === 'boolean' ? { voice: obj.voice } : {}),
-    };
   }
   const url = asStr(obj.url);
   if (url) return { url, ...(asStr(obj.mime_type) ? { mime_type: asStr(obj.mime_type) } : {}) };
