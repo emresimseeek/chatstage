@@ -40,7 +40,7 @@ export function renderAssetsPage(ctx, kind = 'pages', mode = 'list', assetId = '
   }
 
   const head = pageHead(bt('ast.title'), null, [
-    el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go(`assets/${meta.key}/new`) }, bt('ast.new')),
+    el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go(`assets/${meta.key}/new`) }, bt('ast.new')),
   ]);
   const tabs = subTabs(KINDS.map((k) => ({ key: k.key, label: bt(k.labelKey) })), meta.key, (k) => ctx.go(`assets/${k}`));
 
@@ -152,7 +152,7 @@ function renderAssetEditor(ctx, meta, existing) {
   sync();
   return el('div', { class: 'bm-page' },
     pageHead(isNew ? `${bt('ast.new')} · ${bt(meta.labelKey)}` : (f.name || existing.id), isNew ? null : copyableId(existing.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`assets/${meta.key}`) }, bt('common.cancel')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(`assets/${meta.key}`) }, bt('common.cancel')),
       saveBtn,
     ]),
     editorSplit([
@@ -206,7 +206,7 @@ function renderAssetAssign(ctx, meta, asset) {
 
   return el('div', { class: 'bm-page' },
     pageHead(`${bt('ast.assigned')} · ${asset.fields?.name || asset.id}`, copyableId(asset.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`assets/${meta.key}`) }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(`assets/${meta.key}`) }, bt('common.back')),
     ]),
     err.el,
     el('div', { class: 'bm-stack' },

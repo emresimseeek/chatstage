@@ -18,28 +18,6 @@ const ASSET_TYPE_MAP: Record<string, { type: string; ownedEdge: string; altEdge?
   catalogs: { type: 'ProductCatalog', ownedEdge: 'owned_product_catalogs' },
 };
 
-const DEFAULT_SAMPLE_PAYLOADS: Record<string, Record<string, unknown>> = {
-  messages: {
-    messaging_product: 'whatsapp',
-    metadata: { display_phone_number: '15550100070', phone_number_id: '100000000070' },
-    contacts: [{ profile: { name: 'Sample User' }, wa_id: '15550100099' }],
-    messages: [{ from: '15550100099', id: 'wamid.sample_test', timestamp: '1700000000', text: { body: 'Sample test message' }, type: 'text' }],
-  },
-  message_template_status_update: {
-    event: 'APPROVED',
-    message_template_id: '100000000000',
-    message_template_name: 'sample_template',
-    message_template_language: 'en_US',
-    reason: 'NONE',
-  },
-  account_update: { event: 'VERIFIED_ACCOUNT', phone_number: '15550100070' },
-  phone_number_quality_update: { display_phone_number: '15550100070', event: 'FLAGGED', current_limit: 'TIER_1K' },
-  feed: { item: 'status', verb: 'add', message: 'Sample test feed post', created_time: 1700000000 },
-  leadgen: { form_id: '100000000301', leadgen_id: 'sample_lead_1', page_id: '100000000040', created_time: 1700000000 },
-  comments: { id: 'sample_comment_1', text: 'Sample test comment', from: { id: '15550100099', username: 'sample_user' } },
-  mentions: { comment_id: 'sample_comment_1', media_id: 'sample_media_1' },
-};
-
 function asStr(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
@@ -72,9 +50,13 @@ function makeAppRecord(app: AppRecord, ctx: RequestContext): Record<string, unkn
     created: app.created,
     app_mode: getAppMode(ctx.store, app.id),
     category: f.category ?? 'Business',
+    subcategory: f.subcategory ?? '',
+    namespace: f.namespace ?? '',
+    contact_email: f.contact_email ?? '',
     icon_url: f.icon_url ?? '',
     link: f.link ?? '',
     privacy_policy_url: f.privacy_policy_url ?? '',
+    terms_of_service_url: f.terms_of_service_url ?? '',
     app_domains: Array.isArray(f.app_domains) ? f.app_domains : [],
     valid_oauth_redirect_uris: Array.isArray(f.valid_oauth_redirect_uris) ? f.valid_oauth_redirect_uris : [],
     owner_business: typeof f.owner_business === 'string' ? f.owner_business : null,
@@ -88,7 +70,7 @@ function handleListApps(ctx: RequestContext): OutgoingResponse {
   return {
     status: 200,
     body: {
-      data: ctx.store.listApps().filter((app) => ctx.store.getObject(app.id) !== null).map((app) => makeAppRecord(app, ctx)),
+      data: ctx.store.listApps().map((app) => makeAppRecord(app, ctx)),
       next: null,
     },
   };
@@ -112,9 +94,13 @@ function handleCreateApp(ctx: RequestContext): OutgoingResponse {
       id,
       name,
       category: asStr(p.category) ?? 'Business',
+      subcategory: asStr(p.subcategory) ?? '',
+      namespace: asStr(p.namespace) ?? '',
+      contact_email: asStr(p.contact_email) ?? '',
       icon_url: asStr(p.icon_url) ?? '',
       link: asStr(p.link) ?? 'https://example.invalid/app',
       privacy_policy_url: asStr(p.privacy_policy_url) ?? '',
+      terms_of_service_url: asStr(p.terms_of_service_url) ?? '',
       app_mode: mode,
       app_domains: asStrList(p.app_domains),
       valid_oauth_redirect_uris: asStrList(p.valid_oauth_redirect_uris),
@@ -142,12 +128,7 @@ function handleDeleteApp(ctx: RequestContext, pp: Record<string, string>): Outgo
     ctx.store.disconnect(biz.id, 'owned_apps', id);
     ctx.store.disconnect(biz.id, 'client_apps', id);
   }
-  for (const sub of ctx.store.getSubscriptions(id)) {
-    ctx.store.deleteSubscription(id, sub.object);
-  }
-  for (const tok of ctx.store.listTokens()) {
-    if (tok.appId === id) ctx.store.putToken({ ...tok, isValid: false });
-  }
+  ctx.store.deleteApp(id);
   ctx.store.deleteObject(id, ctx.clock.nowMs());
   ctx.events.emit('business.app.deleted', { id });
   return { status: 200, body: { ok: true, id } };
@@ -175,28 +156,6 @@ function handleGetAppSubscriptions(ctx: RequestContext, pp: Record<string, strin
     updated_at: s.updatedAt,
   }));
   return { status: 200, body: { data, next: null } };
-}
-
-async function handleTestWebhook(ctx: RequestContext, pp: Record<string, string>): Promise<OutgoingResponse> {
-  const appId = pp.id ?? '';
-  if (!ctx.store.getApp(appId)) return err(404, 'not_found', `Application '${appId}' not found`);
-  const object = asStr(ctx.req.params.object) ?? 'whatsapp_business_account';
-  const field = asStr(ctx.req.params.field);
-  if (!field) return err(400, 'missing_field', 'Webhook field is required');
-  const objectId = asStr(ctx.req.params.object_id) ?? appId;
-  const sampleValue = DEFAULT_SAMPLE_PAYLOADS[field] ?? { sample: true, field, object };
-  const payload =
-    object === 'page' || object === 'instagram'
-      ? {
-          object,
-          entry: [{ id: objectId, time: ctx.clock.nowSeconds(), ...(field === 'messages' ? { messaging: [{ sender: { id: '15550100099' }, recipient: { id: objectId }, timestamp: ctx.clock.nowMs(), message: { mid: `m_sample_${ctx.ids.nextId()}`, text: 'Sample webhook test' } }] } : { changes: [{ field, value: sampleValue }] }) }],
-        }
-      : {
-          object,
-          entry: [{ id: objectId, time: ctx.clock.nowSeconds(), changes: [{ field, value: sampleValue }] }],
-        };
-  const deliveries = await ctx.webhooks.dispatch({ object, objectId, field, appId, payload });
-  return { status: 200, body: { ok: true, deliveries } };
 }
 
 function handleMintToken(ctx: RequestContext): OutgoingResponse {
@@ -267,7 +226,7 @@ function handleUpdatePortfolio(ctx: RequestContext, pp: Record<string, string>):
   const biz = ctx.store.getObject(id);
   if (!biz || biz.type !== 'Business') return err(404, 'not_found', 'Business portfolio not found');
   const nextFields = { ...biz.fields };
-  for (const key of ['name', 'vertical', 'primary_page', 'timezone_id', 'link']) {
+  for (const key of ['name', 'legal_name', 'vertical', 'primary_page', 'timezone_id', 'link']) {
     if (typeof ctx.req.params[key] === 'string') nextFields[key] = ctx.req.params[key];
   }
   const updated: GraphObject = { ...biz, fields: { ...nextFields, id }, updated: ctx.clock.nowMs() };
@@ -416,7 +375,6 @@ export function buildBusinessManageControlRoutes(): Route[] {
     { method: 'DELETE', pattern: '/apps/:id', handler: handleDeleteApp },
     { method: 'POST', pattern: '/apps/:id/renew-secret', handler: handleRenewAppSecret },
     { method: 'GET', pattern: '/apps/:id/subscriptions', handler: handleGetAppSubscriptions },
-    { method: 'POST', pattern: '/apps/:id/webhooks/test', handler: handleTestWebhook },
     { method: 'POST', pattern: '/tokens/mint', handler: handleMintToken },
     { method: 'POST', pattern: '/portfolios', handler: handleCreatePortfolio },
     { method: 'POST', pattern: '/portfolios/:id', handler: handleUpdatePortfolio },

@@ -11,12 +11,25 @@ export function closeModal() {
   if (root) clear(root);
 }
 
-export function showToast(message, kind = 'info', durationMs = 3000) {
+let toastTimer = null;
+
+export function showToast(message, kind = 'info', durationMs = 2800) {
   const root = toastRoot();
   if (!root) return;
-  const node = el('div', { class: `toast${kind === 'error' ? ' error' : kind === 'ok' ? ' ok' : ''}` }, message);
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  clear(root);
+  const node = el('div', {
+    class: `toast${kind === 'error' ? ' error' : kind === 'ok' ? ' ok' : ''}`,
+    role: kind === 'error' ? 'alert' : 'status',
+  }, message);
   root.appendChild(node);
-  setTimeout(() => node.remove(), durationMs);
+  toastTimer = setTimeout(() => {
+    node.remove();
+    toastTimer = null;
+  }, durationMs);
 }
 
 function openModal(panel) {

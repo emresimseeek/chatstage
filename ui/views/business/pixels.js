@@ -4,7 +4,7 @@ import { formatDateTime } from '../../lib/format.js';
 import { graph } from '../../lib/graph.js';
 import { getLang } from '../../i18n/index.js';
 import { copyableId, statusPill } from '../../components/controls.js';
-import { bt } from './text.js';
+import { bt, enumLabel } from './text.js';
 import { confirmDelete, ctrlReq, errorSlot, makeDataTable, pageHead, section, toastOk } from './ui.js';
 
 function getAdAccount(ctx) {
@@ -73,7 +73,7 @@ function renderPixelDetail(ctx, pixelId) {
         { label: 'Time', render: (e) => el('span', { class: 'tabular bm-xs' }, formatDateTime(e.received_at, getLang())) },
         { label: bt('px.eventName'), render: (e) => el('span', { class: 'mono' }, e.event_name) },
         { label: bt('px.source'), render: (e) => el('span', { class: 'muted bm-xs' }, e.action_source) },
-        { label: bt('px.verdict'), render: (e) => statusPill(e.verdict === 'accepted' ? 'ACTIVE' : e.verdict === 'duplicate' ? 'PENDING' : 'FAILED', e.verdict, { hideWhenOk: false }) },
+        { label: bt('px.verdict'), render: (e) => statusPill(e.verdict === 'accepted' ? 'ACTIVE' : e.verdict === 'duplicate' ? 'PENDING' : 'FAILED', enumLabel('verdict', e.verdict), { hideWhenOk: false }) },
         { label: bt('px.value'), num: true, render: (e) => el('span', { class: 'tabular' }, e.value !== undefined ? `${e.value} ${e.currency || ''}` : '—') },
       ], rows) : el('div', { class: 'inline-hint' }, bt('common.empty')));
     } catch (e) { err.show(e); }
@@ -82,7 +82,7 @@ function renderPixelDetail(ctx, pixelId) {
 
   return el('div', { class: 'bm-page' },
     pageHead(px?.fields?.name || pixelId, copyableId(pixelId), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('pixels') }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('pixels') }, bt('common.back')),
     ]),
     err.el,
     el('div', { class: 'bm-stack' },

@@ -2,7 +2,7 @@
 import { el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { copyableId, statusPill } from '../../components/controls.js';
-import { bt } from './text.js';
+import { bt, enumLabel } from './text.js';
 import {
   confirmDelete,
   ctrlReq,
@@ -52,7 +52,7 @@ export function renderPeoplePage(ctx) {
           await ctx.reload();
         } catch (e) { err.show(e); ctx.rerender(); }
       },
-    }, ['ADMIN', 'EMPLOYEE'].map((r) => el('option', { value: r, selected: String(u.fields?.role || 'ADMIN').toUpperCase() === r }, r))) },
+    }, ['ADMIN', 'EMPLOYEE'].map((r) => el('option', { value: r, selected: String(u.fields?.role || 'ADMIN').toUpperCase() === r }, enumLabel('role', r)))) },
     { label: bt('common.actions'), num: true, render: (u) => el('button', {
       type: 'button',
       class: 'btn btn-danger btn-sm',
@@ -110,7 +110,7 @@ export function renderSystemUsersPage(ctx) {
           await ctx.reload();
         } catch (e) { err.show(e); }
       },
-    }, ['ADMIN', 'EMPLOYEE'].map((r) => el('option', { value: r, selected: String(u.fields?.role || 'ADMIN').toUpperCase() === r }, r))) },
+    }, ['ADMIN', 'EMPLOYEE'].map((r) => el('option', { value: r, selected: String(u.fields?.role || 'ADMIN').toUpperCase() === r }, enumLabel('role', r)))) },
     { label: bt('common.actions'), num: true, render: (u) => el('button', {
       type: 'button',
       class: 'btn btn-danger btn-sm',
@@ -157,7 +157,7 @@ export function renderPartnersPage(ctx) {
       const mkTable = (rows, edge) => rows.length ? makeDataTable([
         { label: bt('common.name'), render: (r) => el('span', { class: 'bm-cell-title' }, r.name || r.id) },
         { label: bt('common.id'), render: (r) => copyableId(r.id) },
-        { label: bt('common.status'), render: (r) => statusPill(r.verification_status || 'not_verified', undefined, { hideWhenOk: false }) },
+        { label: bt('common.status'), render: (r) => statusPill(r.verification_status || 'not_verified', enumLabel('verify', r.verification_status || 'not_verified'), { hideWhenOk: false }) },
         { label: bt('common.actions'), num: true, render: (r) => el('button', {
           type: 'button',
           class: 'btn btn-danger btn-sm',

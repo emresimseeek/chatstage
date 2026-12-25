@@ -328,6 +328,13 @@ export class SimStore {
     return (this.#db.prepare('SELECT id, name, secret, created FROM apps ORDER BY created ASC').all() as SqlRow[])
       .map((r) => ({ id: asStr(r, 'id'), name: asStr(r, 'name'), secret: asStr(r, 'secret'), created: asNum(r, 'created') }));
   }
+  deleteApp(id: string): boolean {
+    const deleted = Number(this.#db.prepare('DELETE FROM apps WHERE id = ?').run(id).changes) > 0;
+    this.#db.prepare('DELETE FROM tokens WHERE app_id = ?').run(id);
+    this.#db.prepare('DELETE FROM subscriptions WHERE app_id = ?').run(id);
+    this.#db.prepare('DELETE FROM subscribed_apps WHERE app_id = ?').run(id);
+    return deleted;
+  }
 
   putToken(token: TokenRecord): void {
     this.#db.prepare(

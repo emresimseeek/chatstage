@@ -1,32 +1,18 @@
-// Messenger profile settings editor with live Messenger welcome preview on the right.
+// Messenger profile settings with structured row editors (no raw JSON or pipe syntax)
+// and a palette-accurate live customer preview on the right.
 import { clear, el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { bt } from './text.js';
-import { editorSplit, errorSlot, fieldRow, parseLines, parsePairLines, section, toastOk } from './ui.js';
+import { createLocalizedMenuEditor, createLocalizedPairsEditor, createStringListEditor, showRequestFold } from './rows.js';
+import { editorSplit, errorSlot, fieldRow, section, toastOk } from './ui.js';
 
-function parseIceBreakersText(raw) {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) return [];
-  if (trimmed.startsWith('[')) return JSON.parse(trimmed);
-  return parsePairLines(trimmed, 'question', 'payload');
-}
-
-function parseCommandsText(raw) {
-  const lines = parseLines(raw);
-  if (lines.length === 0) return [];
-  return [{ locale: 'default', commands: parsePairLines(raw, 'name', 'description') }];
-}
-
-function renderMessengerPreview(pageName, draft) {
-  let ibList = [];
-  try { ibList = parseIceBreakersText(draft.iceBreakers); } catch { ibList = []; }
-  const ibItems = ibList.flatMap((x) => Array.isArray(x.call_to_actions) ? x.call_to_actions : [x]).slice(0, 4);
-
-  let menuItems = [];
-  try {
-    const parsed = draft.menu.trim() ? JSON.parse(draft.menu) : [];
-    menuItems = Array.isArray(parsed) ? parsed : [];
-  } catch { menuItems = []; }
+function renderMessengerPreview(pageName, state) {
+  const defIb = state.iceBreakers.find((x) => x.locale === 'default') || state.iceBreakers[0];
+  const ibItems = (defIb?.call_to_actions || []).filter((q) => q.question).slice(0, 4);
+  const defMenu = state.persistentMenu.find((m) => m.locale === 'default') || state.persistentMenu[0];
+  const menuItems = (defMenu?.call_to_actions || []).filter((m) => m.title).slice(0, 3);
+  const greeting = state.greeting.trim();
+  const getStarted = state.getStarted.trim();
 
   return el('div', { class: 'bm-msg-preview' },
     el('div', { class: 'bm-msg-preview-head' },
@@ -37,32 +23,60 @@ function renderMessengerPreview(pageName, draft) {
       ),
     ),
     el('div', { class: 'bm-msg-body' },
-      draft.greeting ? el('div', { class: 'bm-msg-greeting' }, draft.greeting) : el('div', { class: 'bm-msg-greeting muted' }, bt('pg.greeting')),
-      ibItems.length > 0 ? el('div', { class: 'bm-msg-ibs' }, ibItems.map((q) => el('div', { class: 'bm-msg-ib' }, q.question || q.title || ''))) : null,
+      greeting ? el('div', { class: 'bm-msg-greeting' }, greeting) : null,
+      ibItems.length > 0
+        ? el('div', { class: 'bm-msg-ibs' }, ibItems.map((q) => el('div', { class: 'bm-msg-ib' }, q.question)))
+        : null,
     ),
-    el('div', { class: 'bm-msg-foot' },
-      draft.getStarted ? el('div', { class: 'bm-msg-cta' }, `Get started · ${draft.getStarted}`) : null,
-      menuItems.length > 0 ? el('div', { class: 'bm-msg-menu' }, menuItems.slice(0, 3).map((m) => el('div', { class: 'bm-msg-menu-item' }, m.title || m.type || 'Item'))) : null,
-    ),
+    (getStarted || menuItems.length > 0) ? el('div', { class: 'bm-msg-foot' },
+      getStarted ? el('div', { class: 'bm-msg-cta' }, 'Get started') : null,
+      menuItems.length > 0 ? el('div', { class: 'bm-msg-menu' }, menuItems.map((m) => el('div', { class: 'bm-msg-menu-item' }, m.title))) : null,
+    ) : null,
   );
 }
 
 export function renderMessengerSettings(ctx, page, pageTok) {
   const err = errorSlot();
-  const draft = { greeting: '', getStarted: '', domains: '', iceBreakers: '', menu: '', commands: '' };
+  const state = { greeting: '', getStarted: '', domains: [], iceBreakers: [], persistentMenu: [], commands: [] };
   const previewHost = el('div', {});
   const sync = () => {
     clear(previewHost);
-    previewHost.appendChild(renderMessengerPreview(page.fields?.name || page.id, draft));
+    previewHost.appendChild(renderMessengerPreview(page.fields?.name || page.id, state));
   };
-  const touch = (k, v) => { draft[k] = v; ctx.setDirty(true); sync(); };
 
-  const greetIn = el('input', { type: 'text', class: 'input', onInput: () => touch('greeting', greetIn.value) });
-  const startIn = el('input', { type: 'text', class: 'input mono', placeholder: 'GET_STARTED', onInput: () => touch('getStarted', startIn.value) });
-  const domIn = el('textarea', { class: 'textarea mono', rows: 2, placeholder: 'https://example.com', onInput: () => touch('domains', domIn.value) });
-  const ibIn = el('textarea', { class: 'textarea mono', rows: 3, placeholder: 'Track my order|TRACK_ORDER', onInput: () => touch('iceBreakers', ibIn.value) });
-  const menuIn = el('textarea', { class: 'textarea mono', rows: 4, placeholder: '[{"type":"postback","title":"Help","payload":"HELP"}]', onInput: () => touch('menu', menuIn.value) });
-  const cmdIn = el('textarea', { class: 'textarea mono', rows: 3, placeholder: 'help|Show help menu', onInput: () => touch('commands', cmdIn.value) });
+  const greetIn = el('input', { type: 'text', class: 'input', placeholder: 'Hi, how can we help today?', onInput: () => { state.greeting = greetIn.value; ctx.setDirty(true); sync(); } });
+  const startIn = el('input', { type: 'text', class: 'input mono', placeholder: 'GET_STARTED', onInput: () => { state.getStarted = startIn.value; ctx.setDirty(true); sync(); } });
+
+  const ibEd = createLocalizedPairsEditor({
+    maxItems: 4, leftKey: 'question', rightKey: 'payload', wrapKey: 'call_to_actions',
+    leftPlaceholder: 'Question', rightPlaceholder: 'PAYLOAD', maxLeft: 80, maxRight: 1000,
+    onChange: (val) => { state.iceBreakers = val; ctx.setDirty(true); sync(); },
+  });
+  const menuEd = createLocalizedMenuEditor({
+    maxItems: 3, maxTitle: 30,
+    onChange: (val) => { state.persistentMenu = val; ctx.setDirty(true); sync(); },
+  });
+  const cmdEd = createLocalizedPairsEditor({
+    maxItems: 100, leftKey: 'name', rightKey: 'description', wrapKey: 'commands',
+    leftPlaceholder: 'command', rightPlaceholder: 'Description', maxLeft: 32, maxRight: 64, noLeadingSlash: true,
+    onChange: (val) => { state.commands = val; ctx.setDirty(true); },
+  });
+  const domEd = createStringListEditor({
+    items: [], placeholder: 'https://example.com', addLabel: '+ Add domain',
+    onChange: (vals) => { state.domains = vals; ctx.setDirty(true); },
+    validate: (v) => (v && !/^https:\/\//i.test(v) ? 'Must use https://' : ''),
+  });
+
+  const buildPayload = () => {
+    const payload = {};
+    if (state.greeting.trim()) payload.greeting = [{ locale: 'default', text: state.greeting.trim() }];
+    if (state.getStarted.trim()) payload.get_started = { payload: state.getStarted.trim() };
+    if (state.domains.length > 0) payload.whitelisted_domains = state.domains;
+    if (state.iceBreakers.length > 0) payload.ice_breakers = state.iceBreakers;
+    if (state.persistentMenu.length > 0) payload.persistent_menu = state.persistentMenu;
+    if (state.commands.length > 0) payload.commands = state.commands;
+    return payload;
+  };
 
   const load = async () => {
     try {
@@ -70,22 +84,16 @@ export function renderMessengerSettings(ctx, page, pageTok) {
         fields: 'greeting,get_started,whitelisted_domains,ice_breakers,persistent_menu,commands',
       }, pageTok);
       const d = res?.data?.[0] || {};
-      draft.greeting = d.greeting?.[0]?.text || '';
-      draft.getStarted = d.get_started?.payload || '';
-      draft.domains = Array.isArray(d.whitelisted_domains) ? d.whitelisted_domains.join('\n') : '';
-      draft.iceBreakers = Array.isArray(d.ice_breakers)
-        ? d.ice_breakers.map((x) => (x.question ? `${x.question}|${x.payload || ''}` : JSON.stringify(x))).join('\n')
-        : '';
-      const defMenu = Array.isArray(d.persistent_menu) ? d.persistent_menu.find((m) => m.locale === 'default') : null;
-      draft.menu = defMenu?.call_to_actions ? JSON.stringify(defMenu.call_to_actions, null, 2) : '';
-      const defCmd = Array.isArray(d.commands) ? d.commands.find((c) => c.locale === 'default') : null;
-      draft.commands = Array.isArray(defCmd?.commands) ? defCmd.commands.map((c) => `${c.name}|${c.description}`).join('\n') : '';
-      greetIn.value = draft.greeting;
-      startIn.value = draft.getStarted;
-      domIn.value = draft.domains;
-      ibIn.value = draft.iceBreakers;
-      menuIn.value = draft.menu;
-      cmdIn.value = draft.commands;
+      state.greeting = d.greeting?.[0]?.text || '';
+      state.getStarted = d.get_started?.payload || '';
+      greetIn.value = state.greeting;
+      startIn.value = state.getStarted;
+      domEd.setValues(Array.isArray(d.whitelisted_domains) ? d.whitelisted_domains : []);
+      state.domains = domEd.getValues();
+      ibEd.load(d.ice_breakers || []);
+      menuEd.load(d.persistent_menu || []);
+      cmdEd.load(d.commands || []);
+      ctx.setDirty(false);
       sync();
     } catch (e) { err.show(e); }
   };
@@ -94,38 +102,23 @@ export function renderMessengerSettings(ctx, page, pageTok) {
 
   const save = async () => {
     err.clear();
-    const payload = {};
-    if (draft.greeting.trim()) payload.greeting = [{ locale: 'default', text: draft.greeting.trim() }];
-    if (draft.getStarted.trim()) payload.get_started = { payload: draft.getStarted.trim() };
-    const doms = parseLines(draft.domains);
-    if (doms.length > 0) payload.whitelisted_domains = doms;
     try {
-      const ib = parseIceBreakersText(draft.iceBreakers);
-      if (ib.length > 0) payload.ice_breakers = ib;
-      if (draft.menu.trim()) {
-        const actions = JSON.parse(draft.menu);
-        payload.persistent_menu = [{ locale: 'default', composer_input_disabled: false, call_to_actions: actions }];
-      }
-      const cmds = parseCommandsText(draft.commands);
-      if (cmds.length > 0) payload.commands = cmds;
-      await graph.post(`/${page.id}/messenger_profile`, payload, pageTok);
+      await graph.post(`/${page.id}/messenger_profile`, buildPayload(), pageTok);
       ctx.setDirty(false);
-      toastOk(bt('common.saved'));
+      toastOk('Messenger profile saved');
     } catch (e) { err.show(e); }
   };
 
   return editorSplit([
     err.el,
-    section(bt('pg.tab.messenger'), [
-      fieldRow(bt('pg.greeting'), greetIn),
-      fieldRow(bt('pg.getStarted'), startIn),
-      fieldRow(bt('pg.iceBreakers'), ibIn),
-      fieldRow(bt('pg.menu'), menuIn),
-      fieldRow(bt('pg.commands'), cmdIn),
-      fieldRow(bt('pg.domains'), domIn),
-      el('div', { class: 'bm-btn-row' },
-        el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void save() }, bt('pg.saveProfile')),
-      ),
-    ]),
+    el('div', { class: 'bm-grid-2' }, fieldRow(bt('pg.greeting'), greetIn), fieldRow(bt('pg.getStarted'), startIn)),
+    section('Ice breakers', ibEd.el),
+    section('Persistent menu', menuEd.el),
+    section('Commands', cmdEd.el),
+    section('Whitelisted domains', domEd.el),
+    el('div', { class: 'bm-btn-row' },
+      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => void save() }, bt('pg.saveProfile')),
+      showRequestFold('Show request', buildPayload),
+    ),
   ], bt('common.preview'), previewHost);
 }

@@ -76,10 +76,13 @@ export function createBusinessView() {
     restrictions: new Map(),
     agencyRequests: [],
     webhooks: [],
+    webhookCatalog: null,
+    permissionsCatalog: null,
     objects: [],
     tokens: [],
     activeBizId: '',
     activeAdAccountId: '',
+    lastMintedToken: null,
     setDirty: (v) => { dirty = Boolean(v); },
     isDirty: () => dirty,
     reload: () => loadAll(),
@@ -167,6 +170,7 @@ export function createBusinessView() {
     }
     if (node) main.appendChild(node);
     renderHeader();
+    main.querySelector('.bm-tab.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
 
   async function loadAll() {
@@ -174,13 +178,15 @@ export function createBusinessView() {
     error = null;
     renderMain();
     try {
-      const [world, appsRes, pfRes, restRes, agencyRes, whRes] = await Promise.all([
+      const [world, appsRes, pfRes, restRes, agencyRes, whRes, whCat, permCat] = await Promise.all([
         loadWorld(true),
         ctrlReq('GET', '/_sim/business/apps').catch(() => ({ data: [] })),
         ctrlReq('GET', '/_sim/business/portfolios').catch(() => ({ data: [] })),
         ctrlReq('GET', '/_sim/business/restrictions').catch(() => ({ data: [] })),
         ctrlReq('GET', '/_sim/business/agency-requests').catch(() => ({ data: [] })),
         ctrlReq('GET', '/_sim/webhooks?limit=100').catch(() => ({ data: [] })),
+        ctrlReq('GET', '/_sim/login/webhook-catalog').catch(() => null),
+        ctrlReq('GET', '/_sim/login/permissions-catalog').catch(() => null),
       ]);
       ctx.objects = Array.isArray(world?.objects) ? world.objects : [];
       ctx.tokens = Array.isArray(world?.tokens) ? world.tokens : [];
@@ -189,6 +195,8 @@ export function createBusinessView() {
       ctx.restrictions = new Map((restRes?.data || []).map((r) => [r.object_id, r]));
       ctx.agencyRequests = Array.isArray(agencyRes?.data) ? agencyRes.data : [];
       ctx.webhooks = Array.isArray(whRes?.data) ? whRes.data : [];
+      ctx.webhookCatalog = whCat;
+      ctx.permissionsCatalog = permCat;
       if (!ctx.activeBizId && ctx.portfolios[0]) ctx.activeBizId = ctx.portfolios[0].id;
       const firstAct = ctx.objects.find((o) => o.type === 'AdAccount');
       if (!ctx.activeAdAccountId && firstAct) ctx.activeAdAccountId = firstAct.id;

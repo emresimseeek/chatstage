@@ -1,79 +1,61 @@
-// Application sub-tabs: Permissions (review state/access level), Webhooks per object, and Roles.
+// Application sub-tabs: Permissions (engine catalog, grouped & searchable), Webhooks (engine catalog, sample Test), and Roles.
 import { clear, el } from '../../lib/dom.js';
 import { formatDateTime } from '../../lib/format.js';
 import { graph } from '../../lib/graph.js';
 import { getLang } from '../../i18n/index.js';
 import { copyableId, statusPill, toggleSwitch } from '../../components/controls.js';
-import { bt } from './text.js';
+import { bt, enumLabel } from './text.js';
 import { ctrlReq, errorSlot, fieldRow, findAppToken, makeDataTable, section, toastErr, toastOk } from './ui.js';
-
-const WEBHOOK_OBJECTS = {
-  whatsapp_business_account: ['messages', 'message_template_status_update', 'account_update', 'phone_number_quality_update', 'phone_number_name_update', 'calls'],
-  page: ['messages', 'messaging_postbacks', 'messaging_seen', 'feed', 'leadgen', 'message_reactions'],
-  instagram: ['messages', 'comments', 'mentions', 'story_insights', 'messaging_postbacks'],
-  user: ['email', 'name', 'picture'],
-  application: ['business_integration_install', 'business_integration_uninstall', 'business_integration_update'],
-  ad_account: ['in_process_ad_objects', 'with_issues_ad_objects'],
-};
-
-const KNOWN_PERMS = [
-  'public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'pages_read_engagement',
-  'pages_manage_posts', 'pages_manage_engagement', 'pages_manage_ads', 'leads_retrieval',
-  'instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments', 'instagram_content_publish',
-  'whatsapp_business_management', 'whatsapp_business_messaging', 'business_management',
-  'ads_read', 'ads_management', 'catalog_management',
-];
 
 export function renderAppPermissions(ctx, app) {
   const err = errorSlot();
   const perms = Array.isArray(app.permissions) ? app.permissions : [];
-  const permIn = el('input', { type: 'text', class: 'input', list: `perms-list-${app.id}`, placeholder: 'e.g. pages_messaging' });
-  const datalist = el('datalist', { id: `perms-list-${app.id}` }, KNOWN_PERMS.map((p) => el('option', { value: p })));
-  const lvlSel = el('select', { class: 'select bm-inline-select' },
-    el('option', { value: 'standard' }, 'standard'),
-    el('option', { value: 'advanced' }, 'advanced'),
-  );
-  const stSel = el('select', { class: 'select bm-inline-select' },
-    ['live', 'in_review', 'rejected', 'not_submitted'].map((s) => el('option', { value: s }, s)),
-  );
+  const permMap = new Map(perms.map((p) => [p.permission, p]));
+  const groups = ctx.permissionsCatalog?.groups || [];
+  const searchIn = el('input', { type: 'search', class: 'input', placeholder: bt('common.search') });
+  const listHost = el('div', { class: 'bm-stack' });
 
   const upsert = async (permission, access_level, status) => {
     err.clear();
     try {
       await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(app.id)}/access-level`, { permission, access_level, status });
-      toastOk(bt('common.updated'));
+      toastOk(`${permission} updated`);
       await ctx.reload();
     } catch (e) { err.show(e); }
   };
 
-  const cols = [
-    { label: 'Permission', render: (p) => el('span', { class: 'mono' }, p.permission) },
-    { label: bt('apps.perms.level'), render: (p) => el('select', {
-      class: 'select bm-compact-select',
-      onChange: (ev) => void upsert(p.permission, ev.target.value, p.status),
-    }, ['standard', 'advanced'].map((l) => el('option', { value: l, selected: p.access_level === l }, l))) },
-    { label: bt('apps.perms.state'), render: (p) => el('select', {
-      class: 'select bm-compact-select',
-      onChange: (ev) => void upsert(p.permission, p.access_level, ev.target.value),
-    }, ['live', 'in_review', 'rejected', 'not_submitted'].map((s) => el('option', { value: s, selected: p.status === s }, s))) },
-  ];
+  function renderGroups() {
+    clear(listHost);
+    const q = searchIn.value.trim().toLowerCase();
+    for (const grp of groups) {
+      const names = grp.permissions.filter((n) => !q || n.toLowerCase().includes(q));
+      if (names.length === 0) continue;
+      const rows = names.map((name) => permMap.get(name) || { permission: name, access_level: 'standard', status: 'not_submitted' });
+      const cols = [
+        { label: 'Permission', render: (p) => el('span', { class: 'mono bm-xs' }, p.permission) },
+        { label: bt('apps.perms.level'), render: (p) => el('select', {
+          class: 'select bm-compact-select',
+          onChange: (ev) => void upsert(p.permission, ev.target.value, p.status === 'not_submitted' ? 'live' : p.status),
+        }, ['standard', 'advanced'].map((l) => el('option', { value: l, selected: p.access_level === l }, enumLabel('accessLevel', l)))) },
+        { label: bt('apps.perms.state'), render: (p) => el('select', {
+          class: 'select bm-compact-select',
+          onChange: (ev) => void upsert(p.permission, p.access_level, ev.target.value),
+        }, ['live', 'in_review', 'rejected', 'not_submitted'].map((s) => el('option', { value: s, selected: p.status === s }, enumLabel('permState', s)))) },
+      ];
+      listHost.appendChild(section(`${enumLabel('permGroup', grp.group)} (${rows.length})`, makeDataTable(cols, rows)));
+    }
+    if (!listHost.firstChild) listHost.appendChild(el('div', { class: 'empty-state' }, bt('common.empty')));
+  }
 
+  searchIn.addEventListener('input', renderGroups);
+  renderGroups();
   return el('div', { class: 'bm-stack' },
     err.el,
-    section(bt('apps.tab.permissions'), [
-      perms.length ? makeDataTable(cols, perms) : el('div', { class: 'inline-hint' }, bt('apps.perms.empty')),
-      el('div', { class: 'bm-inline-row' },
-        permIn, datalist, lvlSel, stSel,
-        el('button', {
-          type: 'button',
-          class: 'btn btn-primary btn-sm',
-          onClick: () => {
-            const name = permIn.value.trim();
-            if (name) void upsert(name, lvlSel.value, stSel.value);
-          },
-        }, bt('apps.perms.add')),
-      ),
-    ]),
+    el('div', { class: 'bm-toolbar-line' },
+      searchIn,
+      el('span', { class: 'muted bm-xs tabular' }, `${perms.length} configured · ${ctx.permissionsCatalog?.total || 0} total`),
+    ),
+    listHost,
   );
 }
 
@@ -81,54 +63,80 @@ export function renderAppWebhooks(ctx, app) {
   const err = errorSlot();
   const appTok = findAppToken(app);
   const subs = Array.isArray(app.subscriptions) ? app.subscriptions : [];
-  const objSel = el('select', { class: 'select' }, Object.keys(WEBHOOK_OBJECTS).map((o) => el('option', { value: o }, o)));
+  const catalog = ctx.webhookCatalog?.objects || [];
+  const defaultObj = catalog.find((o) => o.object === 'whatsapp_business_account') ? 'whatsapp_business_account' : (catalog[0]?.object || 'page');
+
+  const objSel = el('select', { class: 'select' },
+    catalog.map((o) => el('option', { value: o.object, selected: o.object === defaultObj }, `${o.object} (${o.fields.length})`)),
+  );
   const urlIn = el('input', { type: 'url', class: 'input mono', placeholder: 'http://127.0.0.1:9999/webhook' });
   const verifyIn = el('input', { type: 'text', class: 'input mono', value: 'sim-verify-token' });
+  const searchIn = el('input', { type: 'search', class: 'input', placeholder: 'Filter fields…' });
+  const onlySubChk = el('input', { type: 'checkbox' });
+  const countEl = el('span', { class: 'muted bm-xs tabular' });
   const fieldsHost = el('div', { class: 'bm-wh-fields' });
-  let selectedFields = new Set(['messages']);
+  let selectedFields = new Set();
 
-  function fillFields() {
-    clear(fieldsHost);
+  function loadObjectDefaults() {
     const obj = objSel.value;
     const existing = subs.find((s) => s.object === obj);
-    if (existing) {
-      urlIn.value = existing.callback_url || '';
-      verifyIn.value = existing.verify_token || '';
-      selectedFields = new Set((existing.fields || []).map((f) => f.name));
-    } else {
-      selectedFields = new Set((WEBHOOK_OBJECTS[obj] || []).slice(0, 1));
+    urlIn.value = existing?.callback_url || '';
+    verifyIn.value = existing?.verify_token || 'sim-verify-token';
+    selectedFields = new Set(existing ? (existing.fields || []).map((f) => f.name) : []);
+    renderFields();
+  }
+
+  function renderFields() {
+    clear(fieldsHost);
+    const obj = objSel.value;
+    const meta = catalog.find((o) => o.object === obj);
+    const q = searchIn.value.trim().toLowerCase();
+    const onlySub = onlySubChk.checked;
+    const allFields = meta?.fields || [];
+    const shown = allFields.filter((f) => (!q || f.name.toLowerCase().includes(q)) && (!onlySub || selectedFields.has(f.name)));
+    countEl.textContent = `${selectedFields.size} subscribed · ${meta?.with_sample ?? 0} testable / ${allFields.length} fields`;
+
+    if (shown.length === 0) {
+      fieldsHost.appendChild(el('div', { class: 'empty-state' }, allFields.length === 0 ? 'No documented field list for this object.' : bt('common.empty')));
+      return;
     }
-    for (const fname of WEBHOOK_OBJECTS[obj] || []) {
-      const row = el('div', { class: 'bm-wh-field-row' },
+    for (const f of shown) {
+      const testBtn = el('button', {
+        type: 'button',
+        class: 'btn btn-sm',
+        disabled: !f.has_sample,
+        title: f.has_sample ? `Send documented ${f.name} sample` : 'No documented sample payload for this field',
+        onClick: async () => {
+          err.clear();
+          try {
+            await ctrlReq('POST', '/_sim/login/webhooks/test', { app_id: app.id, object: obj, field: f.name });
+            toastOk(`Sample "${f.name}" sent`);
+            await ctx.reload();
+          } catch (e) { err.show(e); }
+        },
+      }, bt('apps.wh.test'));
+      fieldsHost.appendChild(el('div', { class: 'bm-wh-field-row' },
         el('div', { class: 'bm-wh-field-info' },
-          el('span', { class: 'mono' }, fname),
-          el('span', { class: 'muted bm-xs' }, 'v27.0'),
+          el('span', { class: 'mono bm-xs' }, f.name),
+          el('span', { class: 'muted bm-xs' }, f.version || ctx.webhookCatalog?.version || 'v27.0'),
+          !f.has_sample ? el('span', { class: 'muted bm-xs' }, '— no sample') : null,
         ),
         el('div', { class: 'bm-wh-field-actions' },
-          el('button', {
-            type: 'button',
-            class: 'btn btn-sm',
-            onClick: async () => {
-              err.clear();
-              try {
-                await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(app.id)}/webhooks/test`, { object: obj, field: fname });
-                toastOk(bt('apps.wh.tested', { field: fname }));
-                await ctx.reload();
-              } catch (e) { err.show(e); }
-            },
-          }, bt('apps.wh.test')),
-          toggleSwitch(selectedFields.has(fname), (on) => {
-            if (on) selectedFields.add(fname);
-            else selectedFields.delete(fname);
-            fillFields();
-          }, fname),
+          testBtn,
+          toggleSwitch(selectedFields.has(f.name), (on) => {
+            if (on) selectedFields.add(f.name);
+            else selectedFields.delete(f.name);
+            renderFields();
+          }, f.name),
         ),
-      );
-      fieldsHost.appendChild(row);
+      ));
     }
   }
-  objSel.addEventListener('change', fillFields);
-  fillFields();
+
+  objSel.addEventListener('change', loadObjectDefaults);
+  searchIn.addEventListener('input', renderFields);
+  onlySubChk.addEventListener('change', renderFields);
+  loadObjectDefaults();
 
   const subBtn = el('button', {
     type: 'button',
@@ -142,7 +150,7 @@ export function renderAppWebhooks(ctx, app) {
           verify_token: verifyIn.value.trim(),
           fields: [...selectedFields].join(','),
         }, appTok);
-        toastOk(bt('common.saved'));
+        toastOk(`${objSel.value} subscription saved`);
         await ctx.reload();
       } catch (e) { err.show(e); }
     },
@@ -155,7 +163,7 @@ export function renderAppWebhooks(ctx, app) {
       err.clear();
       try {
         await graph.del(`/${app.id}/subscriptions`, { object: objSel.value }, appTok);
-        toastOk(bt('common.deleted'));
+        toastOk(`${objSel.value} unsubscribed`);
         await ctx.reload();
       } catch (e) { err.show(e); }
     },
@@ -171,18 +179,16 @@ export function renderAppWebhooks(ctx, app) {
 
   return el('div', { class: 'bm-stack' },
     err.el,
-    section(bt('apps.tab.webhooks'), [
-      el('div', { class: 'inline-hint' }, bt('apps.wh.note')),
-      el('div', { class: 'bm-grid-2' }, fieldRow(bt('apps.wh.object'), objSel), fieldRow(bt('apps.wh.verify'), verifyIn)),
-      fieldRow(bt('apps.wh.callback'), urlIn),
-      fieldsHost,
-      el('div', { class: 'bm-btn-row' }, subBtn, unsubBtn),
-    ]),
-    subs.length > 0 ? section(bt('apps.wh.fields'), makeDataTable([
-      { label: bt('apps.wh.object'), render: (s) => el('span', { class: 'mono' }, s.object) },
-      { label: bt('apps.wh.callback'), render: (s) => el('span', { class: 'mono bm-xs' }, s.callback_url) },
-      { label: bt('apps.wh.fields'), render: (s) => el('div', { class: 'chip-list' }, (s.fields || []).map((f) => el('span', { class: 'chip mono' }, `${f.name} · ${f.version}`))) },
-    ], subs)) : null,
+    el('div', { class: 'inline-hint' }, bt('apps.wh.note')),
+    el('div', { class: 'bm-grid-2' }, fieldRow(bt('apps.wh.object'), objSel), fieldRow(bt('apps.wh.verify'), verifyIn)),
+    fieldRow(bt('apps.wh.callback'), urlIn),
+    el('div', { class: 'bm-toolbar-line' },
+      searchIn,
+      el('label', { class: 'check-row bm-xs' }, onlySubChk, el('span', {}, 'Only subscribed')),
+      countEl,
+    ),
+    fieldsHost,
+    el('div', { class: 'bm-btn-row' }, subBtn, unsubBtn),
     section(bt('apps.wh.recent'), appDeliveries.length ? makeDataTable(delivCols, appDeliveries) : el('div', { class: 'inline-hint' }, bt('apps.wh.noRecent'))),
   );
 }
@@ -195,36 +201,32 @@ export function renderAppRoles(ctx, app) {
     users.map((u) => el('option', { value: u.id }, `${u.fields?.name || u.id} (${u.id})`)),
   );
   const roleSel = el('select', { class: 'select bm-inline-select' },
-    ['administrators', 'developers', 'testers', 'analytics_users'].map((r) => el('option', { value: r }, r)),
+    ['administrators', 'developers', 'testers', 'analytics_users'].map((r) => el('option', { value: r }, enumLabel('role', r))),
   );
 
   const mutate = async (user_id, role, action) => {
     err.clear();
     try {
       await ctrlReq('POST', `/_sim/business/apps/${encodeURIComponent(app.id)}/roles`, { user_id, role, action });
-      toastOk(bt('common.updated'));
+      toastOk(`${enumLabel('role', role)} ${action === 'remove' ? 'removed' : 'added'}`);
       await ctx.reload();
     } catch (e) { toastErr(e); err.show(e); }
   };
 
   const cols = [
     { label: bt('apps.roles.user'), render: (r) => copyableId(r.user) },
-    { label: bt('apps.roles.role'), render: (r) => el('span', { class: 'mono' }, r.role) },
+    { label: bt('apps.roles.role'), render: (r) => el('span', {}, enumLabel('role', r.role)) },
     { label: bt('common.actions'), num: true, render: (r) => el('button', {
-      type: 'button',
-      class: 'btn btn-danger btn-sm',
-      onClick: () => void mutate(r.user, r.role, 'remove'),
+      type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void mutate(r.user, r.role, 'remove'),
     }, bt('common.remove')) },
   ];
 
   return el('div', { class: 'bm-stack' },
     err.el,
-    section(bt('apps.tab.roles'), [
-      roles.length ? makeDataTable(cols, roles) : el('div', { class: 'inline-hint' }, bt('common.empty')),
-      el('div', { class: 'bm-inline-row' },
-        userSel, roleSel,
-        el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void mutate(userSel.value, roleSel.value, 'add') }, bt('apps.roles.add')),
-      ),
-    ]),
+    roles.length ? makeDataTable(cols, roles) : el('div', { class: 'inline-hint' }, bt('common.empty')),
+    el('div', { class: 'bm-inline-row' },
+      userSel, roleSel,
+      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void mutate(userSel.value, roleSel.value, 'add') }, bt('apps.roles.add')),
+    ),
   );
 }

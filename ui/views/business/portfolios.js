@@ -1,7 +1,7 @@
 // Business portfolios list, detail view (verification, restriction, owned assets), and full-page editor.
 import { clear, el } from '../../lib/dom.js';
 import { copyableId, statusPill } from '../../components/controls.js';
-import { bt } from './text.js';
+import { bt, enumLabel } from './text.js';
 import {
   confirmDelete,
   ctrlReq,
@@ -37,7 +37,7 @@ function renderPortfolioPreview(draft, existing) {
       ),
     ),
     el('div', { class: 'bm-preview-rows' },
-      el('div', { class: 'bm-preview-row' }, el('span', {}, bt('pf.verification')), statusPill(draft.verification_status || 'not_verified', undefined, { hideWhenOk: false })),
+      el('div', { class: 'bm-preview-row' }, el('span', {}, bt('pf.verification')), statusPill(draft.verification_status || 'not_verified', enumLabel('verify', draft.verification_status || 'not_verified'), { hideWhenOk: false })),
       el('div', { class: 'bm-preview-row' }, el('span', {}, bt('pf.owned')), el('span', { class: 'tabular' }, String(assetCount))),
     ),
   );
@@ -46,12 +46,12 @@ function renderPortfolioPreview(draft, existing) {
 export function renderPortfoliosList(ctx) {
   const list = ctx.portfolios || [];
   const head = pageHead(bt('pf.title'), null, [
-    el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go('portfolios/new') }, bt('pf.new')),
+    el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('portfolios/new') }, bt('pf.new')),
   ]);
   const cols = [
     { label: bt('common.name'), render: (p) => el('span', { class: 'bm-cell-title' }, p.name || p.id) },
     { label: bt('common.id'), render: (p) => copyableId(p.id) },
-    { label: bt('pf.verification'), render: (p) => statusPill(p.verification_status || 'not_verified', undefined, { hideWhenOk: false }) },
+    { label: bt('pf.verification'), render: (p) => statusPill(p.verification_status || 'not_verified', enumLabel('verify', p.verification_status || 'not_verified'), { hideWhenOk: false }) },
     { label: bt('pf.restriction'), render: (p) => statusPill(p.restriction?.restricted ? 'RESTRICTED' : 'ACTIVE', p.restriction?.restricted ? bt('pf.restricted') : bt('pf.active'), { hideWhenOk: true }) || el('span', { class: 'status-quiet' }, bt('pf.active')) },
     { label: bt('common.actions'), num: true, render: (p) => el('button', {
       type: 'button',
@@ -67,6 +67,8 @@ export function renderPortfolioEditor(ctx, existing) {
   const obj = existing ? (ctx.objects || []).find((o) => o.id === existing.id) : null;
   const draft = {
     name: existing?.name || '',
+    legal_name: String(obj?.fields?.legal_name || ''),
+    link: String(obj?.fields?.link || ''),
     vertical: String(obj?.fields?.vertical || 'OTHER'),
     verification_status: existing?.verification_status || 'not_verified',
   };
@@ -76,9 +78,11 @@ export function renderPortfolioEditor(ctx, existing) {
   const touch = (k, v) => { draft[k] = v; ctx.setDirty(true); sync(); };
 
   const nameIn = el('input', { type: 'text', class: 'input', value: draft.name, onInput: () => touch('name', nameIn.value) });
+  const legalIn = el('input', { type: 'text', class: 'input', value: draft.legal_name, onInput: () => touch('legal_name', legalIn.value) });
+  const linkIn = el('input', { type: 'url', class: 'input', value: draft.link, placeholder: 'https://…', onInput: () => touch('link', linkIn.value) });
   const vertIn = el('input', { type: 'text', class: 'input', value: draft.vertical, onInput: () => touch('vertical', vertIn.value) });
   const verSel = el('select', { class: 'select', onChange: () => touch('verification_status', verSel.value) },
-    VERIFY_STATES.map((s) => el('option', { value: s, selected: draft.verification_status === s }, s)),
+    VERIFY_STATES.map((s) => el('option', { value: s, selected: draft.verification_status === s }, enumLabel('verify', s))),
   );
 
   const saveBtn = el('button', {
@@ -95,12 +99,12 @@ export function renderPortfolioEditor(ctx, existing) {
           await ctx.reload();
           ctx.go(`portfolios/${created.id}`);
         } else {
-          await ctrlReq('POST', `/_sim/business/portfolios/${encodeURIComponent(existing.id)}`, { name: draft.name.trim(), vertical: draft.vertical.trim() });
+          await ctrlReq('POST', `/_sim/business/portfolios/${encodeURIComponent(existing.id)}`, { name: draft.name.trim(), legal_name: draft.legal_name.trim(), link: draft.link.trim(), vertical: draft.vertical.trim() });
           if (draft.verification_status !== existing.verification_status) {
             await ctrlReq('POST', `/_sim/business/portfolios/${encodeURIComponent(existing.id)}/verification`, { status: draft.verification_status });
           }
           ctx.setDirty(false);
-          toastOk(bt('common.saved'));
+          toastOk(`${draft.name} saved`);
           await ctx.reload();
           ctx.go(`portfolios/${existing.id}`);
         }
@@ -114,14 +118,13 @@ export function renderPortfolioEditor(ctx, existing) {
   sync();
   const form = [
     err.el,
-    section(isNew ? bt('pf.new') : bt('common.edit'), [
-      fieldRow(bt('common.name'), nameIn),
-      el('div', { class: 'bm-grid-2' }, fieldRow(bt('pf.vertical'), vertIn), fieldRow(bt('pf.verification'), verSel)),
-    ]),
+    fieldRow(bt('common.name'), nameIn),
+    el('div', { class: 'bm-grid-2' }, fieldRow('Legal name', legalIn), fieldRow('Website', linkIn)),
+    el('div', { class: 'bm-grid-2' }, fieldRow(bt('pf.vertical'), vertIn), fieldRow(bt('pf.verification'), verSel)),
   ];
   return el('div', { class: 'bm-page' },
     pageHead(isNew ? bt('pf.new') : existing.name, isNew ? null : copyableId(existing.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(isNew ? 'portfolios' : `portfolios/${existing.id}`) }, bt('common.cancel')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(isNew ? 'portfolios' : `portfolios/${existing.id}`) }, bt('common.cancel')),
       saveBtn,
     ]),
     editorSplit(form, bt('common.preview'), previewHost),
@@ -149,7 +152,7 @@ export function renderPortfolioDetail(ctx, bizId) {
         await ctx.reload();
       } catch (e) { err.show(e); }
     },
-  }, VERIFY_STATES.map((s) => el('option', { value: s, selected: (pf.verification_status || 'not_verified') === s }, s)));
+  }, VERIFY_STATES.map((s) => el('option', { value: s, selected: (pf.verification_status || 'not_verified') === s }, enumLabel('verify', s))));
 
   const reasonIn = el('input', { type: 'text', class: 'input', value: restriction?.reason || '', placeholder: bt('common.reason') });
   const blockChk = el('input', { type: 'checkbox', checked: Boolean(restriction?.block_api) });
@@ -178,11 +181,11 @@ export function renderPortfolioDetail(ctx, bizId) {
 
   return el('div', { class: 'bm-page' },
     pageHead(pf.name || pf.id, el('div', { class: 'bm-sub-inline' }, copyableId(pf.id), statusPill(pf.verification_status || 'not_verified', undefined, { hideWhenOk: false })), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('portfolios') }, bt('common.back')),
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`portfolios/${pf.id}/edit`) }, bt('common.edit')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('portfolios') }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(`portfolios/${pf.id}/edit`) }, bt('common.edit')),
       el('button', {
         type: 'button',
-        class: 'btn btn-danger btn-sm',
+        class: 'btn btn-danger',
         onClick: () => confirmDelete(pf.name, bt('pf.deleteWarn', { name: pf.name }), async () => {
           await ctrlReq('DELETE', `/_sim/business/portfolios/${encodeURIComponent(pf.id)}`);
           toastOk(bt('common.deleted'));

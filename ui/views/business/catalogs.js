@@ -2,7 +2,7 @@
 import { clear, el, safeUrl } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { copyableId, statusPill } from '../../components/controls.js';
-import { bt } from './text.js';
+import { bt, enumLabel } from './text.js';
 import {
   confirmDelete,
   ctrlReq,
@@ -26,7 +26,7 @@ export function renderCatalogsList(ctx) {
   ];
   return el('div', { class: 'bm-page' },
     pageHead(bt('cat.title'), null, [
-      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go('assets/catalogs/new') }, bt('ast.new')),
+      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('assets/catalogs/new') }, bt('ast.new')),
     ]),
     catalogs.length ? makeDataTable(cols, catalogs, (c) => ctx.go(`catalogs/${c.id}`)) : el('div', { class: 'empty-state' }, bt('common.empty')),
   );
@@ -36,7 +36,7 @@ export function renderCatalogDetail(ctx, catalogId, tab = 'products', extraId = 
   const catalog = (ctx.objects || []).find((o) => o.type === 'ProductCatalog' && o.id === catalogId);
   if (!catalog) {
     return el('div', { class: 'bm-page' },
-      pageHead(bt('cat.title'), null, [el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('catalogs') }, bt('common.back'))]),
+      pageHead(bt('cat.title'), null, [el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('catalogs') }, bt('common.back'))]),
       el('div', { class: 'empty-state' }, bt('common.empty')),
     );
   }
@@ -62,8 +62,8 @@ export function renderCatalogDetail(ctx, catalogId, tab = 'products', extraId = 
 
   return el('div', { class: 'bm-page' },
     pageHead(catalog.fields?.name || catalog.id, copyableId(catalog.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('catalogs') }, bt('common.back')),
-      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go(`catalogs/${catalog.id}/new-product`) }, bt('cat.newProduct')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('catalogs') }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go(`catalogs/${catalog.id}/new-product`) }, bt('cat.newProduct')),
     ]),
     subTabs(tabs, activeTab, (k) => ctx.go(`catalogs/${catalog.id}/${k}`)),
     body,
@@ -88,8 +88,8 @@ function renderCatalogProducts(ctx, catalog) {
         } },
         { label: 'SKU', render: (p) => el('span', { class: 'mono bm-xs' }, p.retailer_id || p.id) },
         { label: bt('cat.titleField'), render: (p) => el('span', { class: 'bm-cell-title' }, p.title || p.name || '—') },
-        { label: bt('cat.availability'), render: (p) => statusPill(p.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', p.availability || '—', { hideWhenOk: false }) },
-        { label: bt('cat.review'), render: (p) => statusPill(p.review_status || 'approved', undefined, { hideWhenOk: true }) || el('span', { class: 'status-quiet' }, 'approved') },
+        { label: bt('cat.availability'), render: (p) => statusPill(p.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', enumLabel('availability', p.availability || 'in stock'), { hideWhenOk: false }) },
+        { label: bt('cat.review'), render: (p) => statusPill(p.review_status || 'approved', enumLabel('review', p.review_status || 'approved'), { hideWhenOk: true }) || el('span', { class: 'status-quiet' }, enumLabel('review', 'approved')) },
         { label: bt('cat.price').split('(')[0].trim(), num: true, render: (p) => el('span', { class: 'tabular' }, p.price || '—') },
         { label: bt('common.actions'), num: true, render: (p) => el('div', { class: 'biz-row-actions' },
           el('button', { type: 'button', class: 'btn btn-sm', onClick: (ev) => { ev.stopPropagation(); ctx.go(`catalogs/${catalog.id}/edit-product/${p.id}`); } }, bt('common.edit')),
@@ -104,7 +104,7 @@ function renderCatalogProducts(ctx, catalog) {
                   item_type: 'PRODUCT_ITEM',
                   requests: [{ method: 'DELETE', data: { id: p.retailer_id || p.id } }],
                 });
-                toastOk(bt('common.deleted'));
+                toastOk(`${nm} deleted`);
                 await ctx.reload();
                 void load();
               });
@@ -121,14 +121,10 @@ function renderCatalogProducts(ctx, catalog) {
 
 function renderProductPreview(draft) {
   const src = safeUrl(draft.image_link);
+  const blank = () => el('div', { class: 'bm-product-img bm-media-blank' }, 'No image');
   const imgNode = src
-    ? el('img', {
-        class: 'bm-product-img',
-        src,
-        alt: draft.title || 'Product',
-        onError: () => imgNode.replaceWith(el('div', { class: 'bm-product-img bm-media-blank' }, bt('cat.image'))),
-      })
-    : el('div', { class: 'bm-product-img bm-media-blank' }, bt('cat.image'));
+    ? el('img', { class: 'bm-product-img', src, alt: draft.title || 'Product', onError: () => imgNode.replaceWith(blank()) })
+    : blank();
   return el('div', { class: 'bm-product-preview' },
     imgNode,
     el('div', { class: 'bm-product-body' },
@@ -136,8 +132,8 @@ function renderProductPreview(draft) {
       el('div', { class: 'bm-product-title' }, draft.title || bt('cat.newProduct')),
       el('div', { class: 'bm-product-price tabular' }, draft.price || '0.00 USD'),
       el('div', { class: 'bm-sub-inline' },
-        statusPill(draft.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', draft.availability, { hideWhenOk: false }),
-        el('span', { class: 'muted bm-xs' }, draft.condition),
+        statusPill(draft.availability === 'in stock' ? 'AVAILABLE' : 'LIMITED', enumLabel('availability', draft.availability), { hideWhenOk: false }),
+        el('span', { class: 'muted bm-xs' }, enumLabel('condition', draft.condition)),
       ),
       draft.description ? el('div', { class: 'bm-product-desc' }, draft.description) : null,
     ),
@@ -169,10 +165,10 @@ function renderProductEditor(ctx, catalog, existing) {
   };
   const descIn = el('textarea', { class: 'textarea', rows: 3, value: draft.description, onInput: () => touch('description', descIn.value) });
   const avSel = el('select', { class: 'select', onChange: () => touch('availability', avSel.value) },
-    ['in stock', 'out of stock', 'available for order', 'discontinued', 'preorder'].map((v) => el('option', { value: v, selected: draft.availability === v }, v)),
+    ['in stock', 'out of stock', 'available for order', 'discontinued', 'preorder'].map((v) => el('option', { value: v, selected: draft.availability === v }, enumLabel('availability', v))),
   );
   const condSel = el('select', { class: 'select', onChange: () => touch('condition', condSel.value) },
-    ['new', 'refurbished', 'used'].map((v) => el('option', { value: v, selected: draft.condition === v }, v)),
+    ['new', 'refurbished', 'used'].map((v) => el('option', { value: v, selected: draft.condition === v }, enumLabel('condition', v))),
   );
 
   const saveBtn = el('button', {
@@ -194,7 +190,7 @@ function renderProductEditor(ctx, catalog, existing) {
           return;
         }
         ctx.setDirty(false);
-        toastOk(bt('common.saved'));
+        toastOk(`${draft.title || draft.id} saved`);
         await ctx.reload();
         ctx.go(`catalogs/${catalog.id}/products`);
       } catch (e) { saveBtn.disabled = false; err.show(e); }
@@ -206,7 +202,7 @@ function renderProductEditor(ctx, catalog, existing) {
     err.clear();
     try {
       await ctrlReq('POST', `/_sim/catalog/products/${encodeURIComponent(existing.id)}/review`, { status });
-      toastOk(bt('common.updated'));
+      toastOk(`Review set to ${enumLabel('review', status)}`);
       await ctx.reload();
     } catch (e) { err.show(e); }
   };
@@ -214,16 +210,14 @@ function renderProductEditor(ctx, catalog, existing) {
   sync();
   const form = [
     err.el,
-    section(isNew ? bt('cat.newProduct') : bt('common.edit'), [
-      el('div', { class: 'bm-grid-2' }, fieldRow(bt('cat.sku'), mkIn('id', 'text', 'input mono')), fieldRow(bt('cat.brand'), mkIn('brand'))),
-      fieldRow(bt('cat.titleField'), mkIn('title')),
-      fieldRow(bt('cat.description'), descIn),
-      el('div', { class: 'bm-grid-3' }, fieldRow(bt('cat.price'), mkIn('price', 'text', 'input mono')), fieldRow(bt('cat.availability'), avSel), fieldRow(bt('cat.condition'), condSel)),
-      fieldRow(bt('cat.link'), mkIn('link', 'url')),
-      fieldRow(bt('cat.image'), mkIn('image_link', 'url')),
-    ]),
+    el('div', { class: 'bm-grid-2' }, fieldRow(bt('cat.sku'), mkIn('id', 'text', 'input mono')), fieldRow(bt('cat.brand'), mkIn('brand'))),
+    fieldRow(bt('cat.titleField'), mkIn('title')),
+    fieldRow(bt('cat.description'), descIn),
+    el('div', { class: 'bm-grid-3' }, fieldRow(bt('cat.price'), mkIn('price', 'text', 'input mono')), fieldRow(bt('cat.availability'), avSel), fieldRow(bt('cat.condition'), condSel)),
+    fieldRow(bt('cat.link'), mkIn('link', 'url')),
+    fieldRow(bt('cat.image'), mkIn('image_link', 'url')),
     !isNew ? section(bt('cat.review'), el('div', { class: 'bm-btn-row' },
-      statusPill(f.review_status || 'approved', undefined, { hideWhenOk: false }),
+      statusPill(f.review_status || 'approved', enumLabel('review', f.review_status || 'approved'), { hideWhenOk: false }),
       el('button', { type: 'button', class: 'btn btn-sm btn-primary', onClick: () => void setReview('approved') }, bt('cat.approve')),
       el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void setReview('pending') }, bt('cat.pending')),
       el('button', { type: 'button', class: 'btn btn-sm btn-danger', onClick: () => void setReview('rejected') }, bt('cat.reject')),
@@ -232,7 +226,7 @@ function renderProductEditor(ctx, catalog, existing) {
 
   return el('div', { class: 'bm-page' },
     pageHead(isNew ? bt('cat.newProduct') : (f.title || f.name || existing.id), isNew ? null : copyableId(existing.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`catalogs/${catalog.id}/products`) }, bt('common.cancel')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(`catalogs/${catalog.id}/products`) }, bt('common.cancel')),
       saveBtn,
     ]),
     editorSplit(form, bt('common.preview'), previewHost),

@@ -25,6 +25,7 @@ import {
   VALID_SUBSCRIPTION_OBJECTS,
   wabaSubscribedAppsDeniedError,
 } from './subscriptions.ts';
+import { buildLoginManageControlRoutes } from './manage-control.ts';
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
@@ -442,6 +443,7 @@ const loginModule: SimModule = {
       defaultFields: ['id', 'link', 'name'],
     },
   },
+  control: buildLoginManageControlRoutes(),
   seed(ctx: SimContext): void {
     // Observed on real API: the owning app is subscribed to the seeded WABA by default.
     const app = ctx.store.listApps()[0];

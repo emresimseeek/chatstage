@@ -30,7 +30,7 @@ export function renderPagesList(ctx) {
   ];
   return el('div', { class: 'bm-page' },
     pageHead(bt('pg.title'), null, [
-      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go('assets/pages/new') }, bt('ast.new')),
+      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('assets/pages/new') }, bt('ast.new')),
     ]),
     pages.length ? makeDataTable(cols, pages, (p) => ctx.go(`pages/${p.id}`)) : el('div', { class: 'empty-state' }, bt('common.empty')),
   );
@@ -63,7 +63,7 @@ export function renderPageDetail(ctx, pageId, tab = 'profile') {
 
   return el('div', { class: 'bm-page' },
     pageHead(page.fields?.name || page.id, copyableId(page.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('pages') }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('pages') }, bt('common.back')),
     ]),
     subTabs(tabs, activeTab, (k) => ctx.go(`pages/${page.id}/${k}`)),
     body,
@@ -78,14 +78,16 @@ function renderPageProfile(ctx, page, pageTok) {
   const aboutIn = el('textarea', { class: 'textarea', rows: 2, value: f.about || '' });
   const webIn = el('input', { type: 'url', class: 'input', value: f.website || '' });
   const phoneIn = el('input', { type: 'text', class: 'input', value: f.phone || '' });
+  const emailIn = el('input', { type: 'email', class: 'input', value: Array.isArray(f.emails) ? (f.emails[0] || '') : '' });
   const saveProfile = async () => {
     err.clear();
     try {
       await ctrlReq('POST', `/_sim/business/assets/pages/${encodeURIComponent(page.id)}`, {
         name: nameIn.value.trim(), category: catIn.value.trim(), about: aboutIn.value.trim(),
         website: webIn.value.trim(), phone: phoneIn.value.trim(),
+        emails: emailIn.value.trim() ? [emailIn.value.trim()] : [],
       });
-      toastOk(bt('common.saved'));
+      toastOk(`${nameIn.value.trim() || page.id} saved`);
       await ctx.reload();
     } catch (e) { err.show(e); }
   };
@@ -121,6 +123,7 @@ function renderPageProfile(ctx, page, pageTok) {
       el('div', { class: 'bm-grid-2' }, fieldRow(bt('common.name'), nameIn), fieldRow(bt('ast.category'), catIn)),
       fieldRow(bt('pg.about'), aboutIn),
       el('div', { class: 'bm-grid-2' }, fieldRow(bt('pg.website'), webIn), fieldRow(bt('pg.phone'), phoneIn)),
+      fieldRow('Email', emailIn),
       el('div', { class: 'bm-btn-row' }, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void saveProfile() }, bt('common.save'))),
     ]),
     section(bt('pg.settings'), settingsHost),

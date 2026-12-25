@@ -24,7 +24,7 @@ export function renderIgList(ctx) {
   ];
   return el('div', { class: 'bm-page' },
     pageHead(bt('ig.title'), null, [
-      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go('assets/instagram/new') }, bt('ast.new')),
+      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('assets/instagram/new') }, bt('ast.new')),
     ]),
     accounts.length ? makeDataTable(cols, accounts, (a) => ctx.go(`instagram/${a.id}`)) : el('div', { class: 'empty-state' }, bt('common.empty')),
   );
@@ -56,7 +56,7 @@ export function renderIgDetail(ctx, igId, tab = 'profile') {
 
   return el('div', { class: 'bm-page' },
     pageHead(ig.fields?.name || ig.fields?.username || ig.id, el('div', { class: 'bm-sub-inline' }, copyableId(ig.id), ig.fields?.username ? el('span', { class: 'mono muted' }, `@${ig.fields.username}`) : null), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('instagram') }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('instagram') }, bt('common.back')),
     ]),
     subTabs(tabs, activeTab, (k) => ctx.go(`instagram/${ig.id}/${k}`)),
     body,

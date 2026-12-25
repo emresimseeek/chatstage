@@ -1,13 +1,14 @@
-// Instagram Comments moderation, Mentions simulator/history, and Ice breakers & Persistent menu.
+// Instagram Comments moderation, Mentions simulator/history, and structured Ice breakers & Persistent menu.
 import { clear, el } from '../../lib/dom.js';
 import { formatDateTime } from '../../lib/format.js';
 import { graph } from '../../lib/graph.js';
 import { getLang } from '../../i18n/index.js';
 import { copyableId, statusPill } from '../../components/controls.js';
+import { createLocalizedMenuEditor, createLocalizedPairsEditor, showRequestFold } from './rows.js';
 import { bt } from './text.js';
-import { ctrlReq, editorSplit, errorSlot, fieldRow, makeDataTable, parsePairLines, section, toastOk } from './ui.js';
+import { ctrlReq, editorSplit, errorSlot, makeDataTable, section, toastOk } from './ui.js';
 
-export function renderIgComments(ctx, ig) {
+export function renderIgComments(_ctx, ig) {
   const err = errorSlot();
   const listHost = el('div', { class: 'bm-stack' });
 
@@ -33,6 +34,7 @@ export function renderIgComments(ctx, ig) {
                   onClick: async () => {
                     try {
                       await graph.post(`/${c.id}`, { hide: !c.hidden });
+                      toastOk(c.hidden ? 'Comment visible' : 'Comment hidden');
                       void loadComments();
                     } catch (e) { err.show(e); }
                   },
@@ -78,7 +80,6 @@ export function renderIgComments(ctx, ig) {
   void load();
 
   return el('div', { class: 'bm-stack' }, err.el, listHost);
-  void ctx;
 }
 
 export function renderIgMentions(ctx, ig) {
@@ -97,7 +98,7 @@ export function renderIgMentions(ctx, ig) {
           err.clear();
           try {
             await ctrlReq('POST', '/_sim/instagram/mentions', { business: ig.id, text: textIn.value.trim() });
-            toastOk(bt('common.created'));
+            toastOk('Mention simulated');
             await ctx.reload();
           } catch (e) { err.show(e); }
         },
@@ -113,12 +114,14 @@ export function renderIgMentions(ctx, ig) {
 
 export function renderIgMessenger(ctx, ig) {
   const err = errorSlot();
-  const ibIn = el('textarea', { class: 'textarea mono', rows: 4, placeholder: 'Store hours?|HOURS' });
-  const menuIn = el('textarea', { class: 'textarea mono', rows: 4, placeholder: '[{"type":"postback","title":"Help","payload":"HELP"}]' });
+  const state = { iceBreakers: [], persistentMenu: [] };
   const previewHost = el('div', {});
 
   const sync = () => {
-    const items = parsePairLines(ibIn.value, 'question', 'payload').slice(0, 4);
+    const defIb = state.iceBreakers.find((x) => x.locale === 'default') || state.iceBreakers[0];
+    const ibItems = (defIb?.call_to_actions || []).filter((q) => q.question).slice(0, 4);
+    const defMenu = state.persistentMenu.find((m) => m.locale === 'default') || state.persistentMenu[0];
+    const menuItems = (defMenu?.call_to_actions || []).filter((m) => m.title).slice(0, 3);
     clear(previewHost);
     previewHost.appendChild(el('div', { class: 'bm-msg-preview' },
       el('div', { class: 'bm-msg-preview-head' },
@@ -126,24 +129,39 @@ export function renderIgMessenger(ctx, ig) {
         el('div', {}, el('div', { class: 'bm-msg-name' }, `@${ig.fields?.username || ig.id}`), el('div', { class: 'bm-msg-sub' }, 'Instagram DM')),
       ),
       el('div', { class: 'bm-msg-body' },
-        items.length > 0 ? el('div', { class: 'bm-msg-ibs' }, items.map((q) => el('div', { class: 'bm-msg-ib' }, q.question))) : el('div', { class: 'inline-hint' }, bt('pg.iceBreakers')),
+        ibItems.length > 0 ? el('div', { class: 'bm-msg-ibs' }, ibItems.map((q) => el('div', { class: 'bm-msg-ib' }, q.question))) : null,
       ),
+      menuItems.length > 0 ? el('div', { class: 'bm-msg-foot' },
+        el('div', { class: 'bm-msg-menu' }, menuItems.map((m) => el('div', { class: 'bm-msg-menu-item' }, m.title))),
+      ) : null,
     ));
   };
-  ibIn.addEventListener('input', () => { ctx.setDirty(true); sync(); });
-  menuIn.addEventListener('input', () => { ctx.setDirty(true); });
+
+  const ibEd = createLocalizedPairsEditor({
+    maxItems: 4, leftKey: 'question', rightKey: 'payload', wrapKey: 'call_to_actions',
+    leftPlaceholder: 'Question', rightPlaceholder: 'PAYLOAD', maxLeft: 80, maxRight: 1000,
+    onChange: (val) => { state.iceBreakers = val; ctx.setDirty(true); sync(); },
+  });
+  const menuEd = createLocalizedMenuEditor({
+    maxItems: 3, maxTitle: 30,
+    onChange: (val) => { state.persistentMenu = val; ctx.setDirty(true); sync(); },
+  });
+
+  const buildPayload = () => {
+    const body = {};
+    if (state.iceBreakers.length > 0) body.ice_breakers = state.iceBreakers;
+    if (state.persistentMenu.length > 0) body.persistent_menu = state.persistentMenu;
+    return body;
+  };
 
   const load = async () => {
     try {
       const res = await graph.get(`/${ig.id}/messenger_profile`, { fields: 'ice_breakers,persistent_menu' });
       const data = res?.data || [];
-      const ibEntry = data.find((d) => Array.isArray(d.call_to_actions));
-      if (ibEntry) ibIn.value = ibEntry.call_to_actions.map((x) => `${x.question || ''}|${x.payload || ''}`).join('\n');
+      ibEd.load(data.filter((d) => Array.isArray(d.call_to_actions)));
       const menuEntry = data.find((d) => Array.isArray(d.persistent_menu));
-      if (menuEntry) {
-        const def = menuEntry.persistent_menu.find((m) => m.locale === 'default');
-        if (def?.call_to_actions) menuIn.value = JSON.stringify(def.call_to_actions, null, 2);
-      }
+      menuEd.load(menuEntry?.persistent_menu || []);
+      ctx.setDirty(false);
       sync();
     } catch (e) { err.show(e); }
   };
@@ -152,25 +170,22 @@ export function renderIgMessenger(ctx, ig) {
 
   return editorSplit([
     err.el,
-    section(bt('ig.tab.messenger'), [
-      fieldRow(bt('pg.iceBreakers'), ibIn),
-      fieldRow(bt('pg.menu'), menuIn),
-      el('div', { class: 'bm-btn-row' }, el('button', {
+    section('Ice breakers', ibEd.el),
+    section('Persistent menu', menuEd.el),
+    el('div', { class: 'bm-btn-row' },
+      el('button', {
         type: 'button',
-        class: 'btn btn-primary btn-sm',
+        class: 'btn btn-primary',
         onClick: async () => {
           err.clear();
-          const body = {};
-          const pairs = parsePairLines(ibIn.value, 'question', 'payload');
-          if (pairs.length > 0) body.ice_breakers = [{ locale: 'default', call_to_actions: pairs }];
           try {
-            if (menuIn.value.trim()) body.persistent_menu = [{ locale: 'default', call_to_actions: JSON.parse(menuIn.value) }];
-            await graph.post(`/${ig.id}/messenger_profile`, body);
+            await graph.post(`/${ig.id}/messenger_profile`, buildPayload());
             ctx.setDirty(false);
-            toastOk(bt('common.saved'));
+            toastOk('Instagram profile saved');
           } catch (e) { err.show(e); }
         },
-      }, bt('common.save'))),
-    ]),
+      }, bt('common.save')),
+      showRequestFold('Show request', buildPayload),
+    ),
   ], bt('common.preview'), previewHost);
 }

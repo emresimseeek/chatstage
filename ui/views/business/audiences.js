@@ -51,7 +51,7 @@ export function renderAudiencesPage(ctx, sub = '', audId = '') {
 
   return el('div', { class: 'bm-page' },
     pageHead(bt('aud.title'), act ? copyableId(act.id) : null, [
-      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => ctx.go('audiences/new') }, bt('aud.new')),
+      el('button', { type: 'button', class: 'btn btn-primary', onClick: () => ctx.go('audiences/new') }, bt('aud.new')),
     ]),
     err.el,
     host,
@@ -113,7 +113,7 @@ function renderAudienceEditor(ctx, act, existing) {
   sync();
   return el('div', { class: 'bm-page' },
     pageHead(isNew ? bt('aud.new') : (existing.fields?.name || existing.id), isNew ? null : copyableId(existing.id), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(isNew ? 'audiences' : `audiences/${existing.id}`) }, bt('common.cancel')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(isNew ? 'audiences' : `audiences/${existing.id}`) }, bt('common.cancel')),
       saveBtn,
     ]),
     editorSplit([err.el, section(bt('aud.title'), [
@@ -193,8 +193,8 @@ function renderAudienceDetail(ctx, audId) {
 
   return el('div', { class: 'bm-page' },
     pageHead(bt('aud.title'), copyableId(audId), [
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go('audiences') }, bt('common.back')),
-      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => ctx.go(`audiences/${audId}/edit`) }, bt('common.edit')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go('audiences') }, bt('common.back')),
+      el('button', { type: 'button', class: 'btn', onClick: () => ctx.go(`audiences/${audId}/edit`) }, bt('common.edit')),
     ]),
     err.el, host,
   );
