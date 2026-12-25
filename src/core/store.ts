@@ -59,7 +59,7 @@ function parseStringArray(raw: string): string[] {
 }
 
 function toTokenType(raw: string): TokenType {
-  if (raw === 'app' || raw === 'user' || raw === 'page' || raw === 'system_user') {
+  if (raw === 'app' || raw === 'user' || raw === 'page' || raw === 'system_user' || raw === 'instagram_user') {
     return raw;
   }
   return 'user';

@@ -32,7 +32,12 @@ function seedObjects(ctx: SimContext, now: number): void {
   putSeedNode(ctx, SEED_IDS.userId, 'User', { name: 'Ada Example' }, now);
   putSeedNode(ctx, SEED_IDS.igUserId, 'IGUser', { username: 'example_retail', name: 'Example Retail' }, now);
   putSeedNode(ctx, SEED_IDS.pageId, 'Page', {
-    name: 'Example Retail Page', category: 'Retail Company', access_token: SEED_SECRETS.pageToken, instagram_business_account: SEED_IDS.igUserId,
+    name: 'Example Retail Page',
+    category: 'Retail Company',
+    category_list: [{ id: '2201', name: 'Retail Company' }],
+    tasks: ['ANALYZE', 'ADVERTISE', 'MODERATE', 'CREATE_CONTENT', 'MANAGE'],
+    access_token: SEED_SECRETS.pageToken,
+    instagram_business_account: SEED_IDS.igUserId,
   }, now);
   putSeedNode(ctx, SEED_IDS.wabaId, 'WhatsAppBusinessAccount', {
     name: 'Example Retail Messaging', currency: 'USD', timezone_id: '0', message_template_namespace: 'sim_ns_0001',

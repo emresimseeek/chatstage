@@ -140,6 +140,24 @@ function handleDebugToken(ctx: RequestContext): { status: number; body: Record<s
 }
 
 function resolveMeObject(ctx: RequestContext) {
+  // docs: instagram-platform/instagram-api-with-instagram-login.md
+  if (ctx.req.host === 'graph.instagram.com' || ctx.token?.type === 'instagram_user') {
+    if (ctx.token?.userId) {
+      const direct = ctx.store.getObject(ctx.token.userId);
+      if (direct?.type === 'IGUser') return direct;
+    }
+    if (ctx.token?.pageId) {
+      const page = ctx.store.getObject(ctx.token.pageId);
+      const igId = page?.fields.instagram_business_account;
+      if (typeof igId === 'string') return ctx.store.getObject(igId);
+    }
+    if (ctx.token?.userId) {
+      const pages = ctx.store.listConnected(ctx.token.userId, 'accounts');
+      const igId = pages[0]?.fields.instagram_business_account;
+      if (typeof igId === 'string') return ctx.store.getObject(igId);
+    }
+    return null;
+  }
   if (ctx.token?.type === 'page' && ctx.token.pageId) {
     return ctx.store.getObject(ctx.token.pageId);
   }
@@ -203,12 +221,15 @@ function handleMeAccounts(ctx: RequestContext): { status: number; body: unknown 
   const selections = parseFields(rawFields);
 
   const items = pages.map((page) => {
+    // docs: pages-api/manage-pages.md
     if (selections.length === 0) {
       return {
         id: page.id,
         name: page.fields.name,
         category: page.fields.category,
+        category_list: page.fields.category_list ?? [],
         access_token: page.fields.access_token,
+        tasks: page.fields.tasks ?? ['ANALYZE', 'ADVERTISE', 'MODERATE', 'CREATE_CONTENT', 'MANAGE'],
       };
     }
     return serializeMeFields(ctx, page);
