@@ -137,6 +137,48 @@
   gap: 4px;
 }
 
+.secret-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.secret-section-ids {
+  padding: var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+}
+
+.secret-section-title {
+  font-size: var(--t-12);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.secret-section-hint {
+  margin: -6px 0 0;
+  font-size: var(--t-12);
+  color: var(--text-muted);
+}
+
+.secret-label-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.secret-label-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .secret-value-row {
   display: flex;
   align-items: center;
