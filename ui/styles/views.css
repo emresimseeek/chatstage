@@ -1,0 +1,59 @@
+/* Webhooks, Faults, and honest placeholder views. */
+.full-view {
+  display: flex; flex-direction: column; width: 100%; height: 100%;
+  min-width: 0; min-height: 0; overflow: hidden; background: var(--bg-canvas);
+}
+
+.toolbar {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border); background: var(--bg-surface); flex-shrink: 0;
+}
+.toolbar .input { max-width: 280px; }
+.toolbar .select { width: auto; min-width: 140px; }
+
+.split-view { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.95fr); overflow: hidden; }
+.table-scroll { min-height: 0; overflow: auto; background: var(--bg-surface); border-right: 1px solid var(--border); }
+
+.data-table { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
+.data-table th {
+  position: sticky; top: 0; z-index: 2; background: var(--bg-subtle);
+  color: var(--text-secondary); font-weight: 600; font-size: var(--t-12);
+  text-align: left; padding: 9px var(--sp-3); border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.data-table td { padding: 9px var(--sp-3); border-bottom: 1px solid var(--border); vertical-align: middle; font-variant-numeric: tabular-nums; }
+.data-table tr.clickable { cursor: pointer; }
+.data-table tr.clickable:hover td { background: var(--bg-hover); }
+.data-table tr.selected td { background: var(--bg-active); }
+
+.pill {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--r-full);
+  font-size: var(--t-12); font-weight: 600; white-space: nowrap;
+  background: var(--bg-subtle); color: var(--text-secondary); border: 1px solid var(--border);
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.pill.danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+
+.detail-pane { min-height: 0; overflow-y: auto; padding: var(--sp-4); background: var(--bg-surface); display: flex; flex-direction: column; gap: var(--sp-4); }
+.detail-pane .code-block { max-height: 360px; }
+
+.faults-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-4);
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr); gap: var(--sp-4); align-content: start;
+}
+
+.panel-section { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; display: flex; flex-direction: column; }
+.panel-section-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--t-13); font-weight: 600; }
+.panel-section-body { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: var(--t-13); color: var(--text-primary); }
+.restricted-list { display: flex; flex-direction: column; gap: 6px; }
+.restricted-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-subtle); font-size: var(--t-13); }
+
+.placeholder-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); }
+.placeholder-box { max-width: 440px; width: 100%; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-3); }
+.placeholder-box h2 { margin: 0; font-size: var(--t-17); font-weight: 600; }
+.placeholder-box p { margin: 0; color: var(--text-secondary); font-size: var(--t-13); line-height: 1.5; }
+.placeholder-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
+.empty-state { padding: var(--sp-6) var(--sp-4); text-align: center; color: var(--text-muted); font-size: var(--t-13); }

@@ -1,0 +1,137 @@
+// Application bootstrap: theme, i18n, hash router, SSE stream, and views.
+import { api } from './lib/api.js';
+import { clear, el } from './lib/dom.js';
+import { SimEventStream } from './lib/events.js';
+import { getLang, onLangChange, t } from './i18n/index.js';
+import { navigate, parseRoute } from './lib/router.js';
+import { createNavRail } from './components/nav.js';
+import { closeModal } from './components/modals.js';
+import { createFaultsView } from './views/faults.js';
+import { createPhoneView } from './views/phone.js';
+import { createPlaceholderView } from './views/placeholder.js';
+import { createWebhooksView } from './views/webhooks.js';
+
+const THEME_KEY = 'meta-sim.theme';
+
+function loadInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch { /* ignore */ }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+let theme = loadInitialTheme();
+let simClockOffsetMs = 0;
+
+function applyTheme(next) {
+  theme = next;
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+}
+
+function getSimNowMs() {
+  return Date.now() + simClockOffsetMs;
+}
+
+async function syncClock() {
+  try {
+    const h = await api.health();
+    if (typeof h?.nowMs === 'number') {
+      simClockOffsetMs = h.nowMs - Date.now();
+    }
+  } catch { /* fallback to system clock */ }
+}
+
+function bootstrap() {
+  applyTheme(theme);
+  document.documentElement.lang = getLang();
+  const appEl = document.getElementById('app');
+  if (!appEl) return;
+
+  const stream = new SimEventStream('/_sim/events?stream=1');
+  const nav = createNavRail({
+    getTheme: () => theme,
+    onThemeToggle: () => {
+      applyTheme(theme === 'dark' ? 'light' : 'dark');
+      nav.rerender();
+    },
+  });
+
+  const connBanner = el('div', { class: 'conn-banner', hidden: true, role: 'alert' });
+  const viewHost = el('main', { class: 'view-host' });
+  const workspace = el('div', { class: 'workspace' }, connBanner, viewHost);
+  appEl.append(nav.el, workspace);
+
+  const views = {
+    phone: createPhoneView({
+      getSimNowMs,
+      onRouteChange: (next) => navigate(next, true),
+    }),
+    webhooks: createWebhooksView(),
+    faults: createFaultsView(),
+    business: createPlaceholderView('business'),
+    ads: createPlaceholderView('ads'),
+  };
+
+  let activeViewKey = '';
+
+  function renderBanner(status) {
+    clear(connBanner);
+    if (status === 'lost') {
+      connBanner.hidden = false;
+      connBanner.append(
+        el('span', {}, t('conn.lost')),
+        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => stream.reconnectNow() }, t('conn.retry')),
+      );
+    } else {
+      connBanner.hidden = true;
+    }
+  }
+
+  function applyRoute() {
+    const route = parseRoute(location.hash);
+    nav.update({ view: route.view });
+    if (activeViewKey !== route.view) {
+      activeViewKey = route.view;
+      clear(viewHost);
+      viewHost.appendChild(views[route.view].el);
+      views[route.view].mount(route);
+    }
+  }
+
+  stream.onStatus((status) => {
+    nav.update({ status });
+    renderBanner(status);
+  });
+
+  stream.onEvent((ev) => {
+    if (ev.type === '_reconnected') void syncClock();
+    views[activeViewKey]?.handleEvent?.(ev);
+  });
+
+  onLangChange(() => {
+    nav.rerender();
+    renderBanner(stream.status);
+    for (const v of Object.values(views)) v.refreshLabels?.();
+  });
+
+  window.addEventListener('hashchange', applyRoute);
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      closeModal();
+      views.phone.closeOverlays();
+    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && activeViewKey === 'phone') {
+      ev.preventDefault();
+      views.phone.focusSearch();
+    }
+  });
+
+  void syncClock().then(() => views.phone.refreshClock());
+  setInterval(() => views.phone.refreshClock(), 30_000);
+  if (!location.hash) navigate({ view: 'phone', channel: 'whatsapp' }, true);
+  applyRoute();
+  stream.start();
+}
+
+bootstrap();

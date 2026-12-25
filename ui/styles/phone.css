@@ -1,0 +1,293 @@
+/* Phone view: desktop messenger list, hero phone body with status bar & home bar,
+   channel-authentic headers, grouping radii, WhatsApp SVG tails, and composer. */
+.phone-layout {
+  display: grid;
+  grid-template-columns: var(--list-w) minmax(0, 1fr) var(--inspector-w);
+  grid-template-rows: minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.phone-layout.inspector-collapsed { grid-template-columns: var(--list-w) minmax(0, 1fr); }
+.phone-layout.inspector-collapsed .inspector-pane { display: none; }
+
+/* Left desktop-messenger chat list */
+.chatlist-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.channel-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 6px var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+.channel-tab {
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--t-12);
+  font-weight: 500;
+  transition: background 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.channel-tab:hover { color: var(--text-primary); background: var(--bg-hover); }
+.channel-tab.active { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+
+.chatlist-controls { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.business-bar { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--t-12); color: var(--text-secondary); }
+.chatlist-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+
+.chat-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 11px var(--sp-3);
+  position: relative;
+  transition: background 120ms var(--ease-out);
+}
+.chat-row::after {
+  content: '';
+  position: absolute;
+  left: 66px;
+  right: 12px;
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
+}
+.chat-row:last-child::after, .chat-row.active::after { display: none; }
+.chat-row:hover { background: var(--bg-hover); }
+.chat-row.active { background: var(--bg-subtle); }
+
+.avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--t-13);
+  font-weight: 600;
+  color: #fff;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.avatar svg, .avatar img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.avatar-sm { width: 36px; height: 36px; font-size: var(--t-12); }
+.avatar-xs { width: 24px; height: 24px; font-size: 10px; }
+.avatar-seen { width: 15px; height: 15px; font-size: 8px; }
+
+.chat-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.chat-row-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.chat-row-name { font-size: var(--t-13); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-row-time { font-size: var(--t-12); color: var(--text-muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.chat-row-bottom { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.chat-row-preview { font-size: var(--t-12); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.unread-badge {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--wa-action-bg);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.chatlist-pane[data-channel="messenger"] .unread-badge { background: var(--msg-accent); }
+.chatlist-pane[data-channel="instagram"] .unread-badge { background: var(--ig-accent); }
+
+.chatlist-empty { padding: var(--sp-6) var(--sp-4); display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; color: var(--text-muted); font-size: var(--t-13); }
+
+/* Center stage: quiet tinted ground with floating inspector toggle and hero phone */
+.phone-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 24px;
+  background: var(--bg-stage);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.stage-tools {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Finely drawn modern phone device body */
+.phone-device {
+  width: 396px;
+  max-width: 100%;
+  height: 100%;
+  max-height: 852px;
+  padding: 9px;
+  border-radius: 44px;
+  background: var(--device-bezel);
+  box-shadow: 0 0 0 1px var(--device-rim), var(--shadow-phone);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.phone-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 36px;
+  overflow: hidden;
+  position: relative;
+  background: var(--wall-bg);
+}
+
+/* Realistic phone status bar */
+.phone-statusbar {
+  height: 36px;
+  padding: 4px 22px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ch-header);
+  color: var(--ch-header-text);
+  font-size: var(--t-12);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  position: relative;
+}
+.phone-island {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  width: 82px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: #0a0a0c;
+}
+.phone-status-icons { display: flex; align-items: center; gap: 5px; }
+.phone-status-icons svg { display: block; }
+
+/* Home indicator bar */
+.phone-homebar {
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ch-composer-bg);
+  flex-shrink: 0;
+}
+.phone-homebar-pill { width: 118px; height: 4px; border-radius: var(--r-full); background: var(--ch-header-text); opacity: 0.24; }
+
+/* Channel theme bindings */
+.phone-frame[data-channel="whatsapp"] {
+  --ch-header: var(--wa-header);
+  --ch-header-text: var(--wa-header-text);
+  --ch-header-sub: var(--wa-header-sub);
+  --wall-bg: var(--wa-wall);
+  --b-in-bg: var(--wa-in-bg);
+  --b-in-text: var(--wa-in-text);
+  --b-out-bg: var(--wa-out-bg);
+  --b-out-text: var(--wa-out-text);
+  --b-meta: var(--wa-meta);
+  --b-tick: var(--wa-tick);
+  --b-tick-read: var(--wa-tick-read);
+  --ch-composer-bg: var(--wa-composer-bg);
+  --ch-accent: var(--wa-action-bg);
+}
+.phone-frame[data-channel="messenger"] {
+  --ch-header: var(--msg-header);
+  --ch-header-text: var(--msg-header-text);
+  --ch-header-sub: var(--msg-header-sub);
+  --wall-bg: var(--msg-wall);
+  --b-in-bg: var(--msg-in-solid);
+  --b-in-text: var(--msg-in-text);
+  --b-out-bg: var(--msg-out-bg);
+  --b-out-text: var(--msg-out-text);
+  --b-meta: var(--msg-meta);
+  --b-tick: var(--msg-meta);
+  --b-tick-read: var(--msg-accent);
+  --ch-composer-bg: var(--msg-composer-bg);
+  --ch-accent: var(--msg-accent);
+}
+.phone-frame[data-channel="instagram"] {
+  --ch-header: var(--ig-header);
+  --ch-header-text: var(--ig-header-text);
+  --ch-header-sub: var(--ig-header-sub);
+  --wall-bg: var(--ig-wall);
+  --b-in-bg: var(--ig-in-solid);
+  --b-in-text: var(--ig-in-text);
+  --b-out-bg: var(--ig-out-bg);
+  --b-out-text: var(--ig-out-text);
+  --b-meta: var(--ig-meta);
+  --b-tick: var(--ig-meta);
+  --b-tick-read: var(--ig-accent);
+  --ch-composer-bg: var(--ig-composer-bg);
+  --ch-accent: var(--ig-accent);
+}
+
+.phone-header {
+  height: var(--header-h);
+  min-height: var(--header-h);
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--ch-header);
+  color: var(--ch-header-text);
+  border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 5;
+}
+.phone-header-id { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.phone-header-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.22; }
+.phone-header-name { font-size: var(--t-15); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+.phone-header-sub { font-size: var(--t-12); color: var(--ch-header-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-header-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.phone-header .icon-btn { color: var(--ch-header-text); opacity: 0.85; }
+.phone-header .icon-btn:hover { background: rgba(128, 128, 128, 0.16); opacity: 1; }
+
+.phone-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  padding: var(--sp-6);
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+}

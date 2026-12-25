@@ -1,0 +1,197 @@
+/* Design tokens: warm-grey tool chrome, single accent, type scale (12/13/15/17/22),
+   hand-built light & dark palettes per channel. */
+:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Type scale */
+  --t-12: 12px;
+  --t-13: 13px;
+  --t-15: 15px;
+  --t-17: 17px;
+  --t-22: 22px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+
+  --header-h: 56px;
+  --nav-w: 76px;
+  --list-w: 304px;
+  --inspector-w: 344px;
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-full: 999px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Light warm-grey chrome */
+  --bg-canvas: #f1f0ec;
+  --bg-stage: #e9e7e1;
+  --bg-surface: #fbfbfa;
+  --bg-subtle: #f4f3ef;
+  --bg-hover: #eae8e2;
+  --bg-active: #e2edea;
+
+  --border: #e1dfd8;
+  --border-strong: #cfccc3;
+
+  --text-primary: #1a1917;
+  --text-secondary: #56534d;
+  --text-muted: #7c7870;
+
+  --accent: #0f766e;
+  --accent-hover: #0d625b;
+  --accent-soft: #e3f1ef;
+  --accent-text: #ffffff;
+
+  --ok: #15803d;
+  --ok-soft: #e7f4ec;
+  --warn: #a16207;
+  --warn-soft: #f9f1df;
+  --danger: #b42318;
+  --danger-soft: #fcebe9;
+
+  --code-bg: #f4f3ef;
+  --code-text: #22201d;
+  --shadow-phone: 0 24px 56px rgba(26, 25, 23, 0.16), 0 4px 14px rgba(26, 25, 23, 0.08);
+  --shadow-pop: 0 10px 30px rgba(26, 25, 23, 0.14);
+  --backdrop: rgba(20, 19, 17, 0.44);
+  --device-bezel: #18181b;
+  --device-rim: #35353a;
+
+  /* WhatsApp light */
+  --wa-header: #f0f2f5;
+  --wa-header-text: #111b21;
+  --wa-header-sub: #667781;
+  --wa-wall: #efeae2;
+  --wa-pattern-stroke: rgba(114, 101, 84, 0.11);
+  --wa-in-bg: #d9fdd3;
+  --wa-in-text: #111b21;
+  --wa-out-bg: #ffffff;
+  --wa-out-text: #111b21;
+  --wa-meta: #667781;
+  --wa-tick: #8696a0;
+  --wa-tick-read: #34a7e4;
+  --wa-chip-bg: rgba(255, 255, 255, 0.88);
+  --wa-chip-text: #54656f;
+  --wa-composer-bg: #f0f2f5;
+  --wa-action-bg: #00a884;
+  --wa-action-fg: #ffffff;
+
+  /* Messenger light */
+  --msg-header: #ffffff;
+  --msg-header-text: #050505;
+  --msg-header-sub: #65676b;
+  --msg-wall: #ffffff;
+  --msg-in-bg: linear-gradient(180deg, #0b84ff 0%, #5b52f0 100%);
+  --msg-in-solid: #4264f4;
+  --msg-in-text: #ffffff;
+  --msg-out-bg: #f0f0f0;
+  --msg-out-text: #050505;
+  --msg-meta: #65676b;
+  --msg-accent: #0084ff;
+  --msg-composer-bg: #ffffff;
+
+  /* Instagram light */
+  --ig-header: #ffffff;
+  --ig-header-text: #0c0d0e;
+  --ig-header-sub: #737373;
+  --ig-wall: #ffffff;
+  --ig-in-bg: linear-gradient(135deg, #6d28d9 0%, #3b5bfd 55%, #1d7ff3 100%);
+  --ig-in-solid: #4f46e5;
+  --ig-in-text: #ffffff;
+  --ig-out-bg: #efefef;
+  --ig-out-text: #0c0d0e;
+  --ig-meta: #737373;
+  --ig-accent: #5b4cf0;
+  --ig-composer-bg: #ffffff;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #121210;
+  --bg-stage: #0d0d0c;
+  --bg-surface: #181816;
+  --bg-subtle: #1f1f1c;
+  --bg-hover: #282824;
+  --bg-active: #18302d;
+
+  --border: #2b2a26;
+  --border-strong: #3b3933;
+
+  --text-primary: #ecebe7;
+  --text-secondary: #a8a49b;
+  --text-muted: #7f7b72;
+
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-soft: #13322f;
+  --accent-text: #07221e;
+
+  --ok: #4ade80;
+  --ok-soft: #142a1d;
+  --warn: #fbbf24;
+  --warn-soft: #2c2311;
+  --danger: #f87171;
+  --danger-soft: #311716;
+
+  --code-bg: #121210;
+  --code-text: #dedcd5;
+  --shadow-phone: 0 28px 64px rgba(0, 0, 0, 0.62), 0 6px 18px rgba(0, 0, 0, 0.45);
+  --shadow-pop: 0 12px 34px rgba(0, 0, 0, 0.56);
+  --backdrop: rgba(0, 0, 0, 0.68);
+  --device-bezel: #09090b;
+  --device-rim: #3a3a40;
+
+  /* WhatsApp dark (distinct palette, not inverted) */
+  --wa-header: #202c33;
+  --wa-header-text: #e9edef;
+  --wa-header-sub: #8696a0;
+  --wa-wall: #0b141a;
+  --wa-pattern-stroke: rgba(233, 237, 239, 0.055);
+  --wa-in-bg: #005c4b;
+  --wa-in-text: #e9edef;
+  --wa-out-bg: #202c33;
+  --wa-out-text: #e9edef;
+  --wa-meta: rgba(233, 237, 239, 0.62);
+  --wa-tick: #8696a0;
+  --wa-tick-read: #53bdeb;
+  --wa-chip-bg: #182229;
+  --wa-chip-text: #8696a0;
+  --wa-composer-bg: #202c33;
+  --wa-action-bg: #00a884;
+  --wa-action-fg: #111b21;
+
+  /* Messenger dark */
+  --msg-header: #16171a;
+  --msg-header-text: #e4e6eb;
+  --msg-header-sub: #9a9da3;
+  --msg-wall: #111215;
+  --msg-in-bg: linear-gradient(180deg, #1b74e4 0%, #6545e8 100%);
+  --msg-in-solid: #475be6;
+  --msg-in-text: #f3f4f6;
+  --msg-out-bg: #26282e;
+  --msg-out-text: #e4e6eb;
+  --msg-meta: #9a9da3;
+  --msg-accent: #4c9aff;
+  --msg-composer-bg: #16171a;
+
+  /* Instagram dark */
+  --ig-header: #121212;
+  --ig-header-text: #f5f5f5;
+  --ig-header-sub: #9a9a9a;
+  --ig-wall: #0c0c0e;
+  --ig-in-bg: linear-gradient(135deg, #6d33d9 0%, #3b4fe4 55%, #1d6fe0 100%);
+  --ig-in-solid: #4f46e5;
+  --ig-in-text: #f5f5f5;
+  --ig-out-bg: #232326;
+  --ig-out-text: #f5f5f5;
+  --ig-meta: #9a9a9a;
+  --ig-accent: #8b7ff5;
+  --ig-composer-bg: #121212;
+}

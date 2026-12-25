@@ -1,0 +1,38 @@
+/* Modals, lightbox, toasts, and shared motion keyframes. */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 60; background: var(--backdrop);
+  display: flex; align-items: center; justify-content: center; padding: var(--sp-4);
+  animation: fadeIn 150ms var(--ease-out);
+}
+.modal-panel {
+  width: 100%; max-width: 400px; background: var(--bg-surface); border: 1px solid var(--border);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-pop); overflow: hidden;
+  display: flex; flex-direction: column; animation: popIn 180ms var(--ease-out);
+}
+.modal-header { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+.modal-title { margin: 0; font-size: var(--t-15); font-weight: 600; }
+.modal-body { padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.modal-footer { display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border); background: var(--bg-subtle); }
+.field-label { display: flex; flex-direction: column; gap: 5px; font-size: var(--t-12); font-weight: 500; color: var(--text-secondary); }
+
+.lightbox-content { max-width: min(92vw, 1080px); max-height: 90vh; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); animation: growFrom 200ms var(--ease-out); }
+.lightbox-img { max-width: 100%; max-height: 82vh; border-radius: var(--r-md); object-fit: contain; background: #000; box-shadow: var(--shadow-pop); }
+.lightbox-caption { color: #f5f4f0; font-size: var(--t-13); text-align: center; max-width: 720px; }
+
+.toast-root { position: fixed; right: var(--sp-4); bottom: var(--sp-4); z-index: 90; display: flex; flex-direction: column; gap: var(--sp-2); pointer-events: none; }
+.toast { padding: 9px 14px; border-radius: var(--r-sm); background: var(--text-primary); color: var(--bg-surface); font-size: var(--t-13); box-shadow: var(--shadow-pop); max-width: 340px; animation: bubbleRise 170ms var(--ease-out); }
+.toast.error { background: var(--danger); color: #fff; }
+.toast.ok { background: var(--ok); color: #fff; }
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes popIn { from { opacity: 0; transform: scale(0.96) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes growFrom { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
+@keyframes bubbleRise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
