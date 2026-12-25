@@ -1,15 +1,16 @@
-// WhatsApp Manager view orchestrator: Templates, Numbers, Accounts, Flows with sub-routes & unsaved guard.
+// WhatsApp Manager view orchestrator: Templates, Numbers, Accounts, Flows.
 import { api } from '../lib/api.js';
 import { clear, el } from '../lib/dom.js';
 import { graph, loadWorld } from '../lib/graph.js';
 import { navigate } from '../lib/router.js';
 import { t } from '../i18n/index.js';
 import { graphErrorBox } from '../components/controls.js';
+import { panel, select, skeleton, tabs } from '../components/kit.js';
 import { renderAccountsView } from './whatsapp/accounts.js';
 import { renderFlowsView } from './whatsapp/flows.js';
 import { openUnsavedModal, waCtrl } from './whatsapp/helpers.js';
 import { renderNumbersView } from './whatsapp/numbers.js';
-import { renderSendTemplatePage, renderTemplateLibrary, renderTemplateReviewPage } from './whatsapp/template-actions.js';
+import { renderSendTemplatePage, renderTemplateLibrary } from './whatsapp/template-actions.js';
 import { createTemplateEditor } from './whatsapp/template-editor.js';
 import { renderTemplatesList } from './whatsapp/templates-list.js';
 
@@ -17,9 +18,9 @@ const TABS = ['templates', 'numbers', 'accounts', 'flows'];
 
 export function createWhatsappView() {
   const root = el('div', { class: 'wa-mgr' });
-  const header = el('div', { class: 'pane-header' });
-  const body = el('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' } });
-  root.append(header, body);
+  const topPanel = panel({ className: 'wa-top-panel' });
+  const body = el('div', { class: 'wa-body' });
+  root.append(topPanel, body);
 
   let dirty = false;
   let routeParts = [];
@@ -34,6 +35,7 @@ export function createWhatsappView() {
   let contacts = [];
   let statsMap = new Map();
   let autoApprove = false;
+  let selectedTemplateId = '';
   let loading = false;
   let error = null;
 
@@ -53,34 +55,42 @@ export function createWhatsappView() {
   });
 
   function renderHeader() {
-    clear(header);
-    const tabs = el('div', { class: 'wa-tabs' }, TABS.map((k) => el('button', {
-      type: 'button',
-      class: `wa-tab${activeTab === k ? ' active' : ''}`,
-      onClick: () => go([k]),
-    }, t(`wa.tab.${k}`))));
+    clear(topPanel);
+    const tabBar = tabs({
+      items: TABS.map((k) => ({ id: k, label: t(`wa.tab.${k}`) })),
+      active: activeTab,
+      onChange: (id) => { selectedTemplateId = ''; go([id]); },
+    });
 
-    const wabaSel = wabas.length > 0
-      ? el('select', {
-        class: 'select wa-waba-pick',
-        'aria-label': t('wa.tab.accounts'),
-        onChange: () => { wabaId = wabaSel.value; go([activeTab], wabaId); void loadData(); },
-      }, wabas.map((w) => el('option', { value: w.id, selected: w.id === wabaId }, w.fields?.name || w.id)))
-      : null;
+    const right = el('div', { class: 'wa-top-right' });
+    if (wabas.length > 1) {
+      const wabaSel = select({
+        options: wabas.map((w) => ({ value: w.id, label: w.fields?.name || w.id })),
+        value: wabaId,
+        ariaLabel: t('wa.tab.accounts'),
+        onChange: () => { wabaId = wabaSel.value; selectedTemplateId = ''; go([activeTab], wabaId); void loadData(); },
+      });
+      wabaSel.classList.add('wa-waba-pick');
+      right.appendChild(wabaSel);
+    }
 
-    header.append(
-      el('div', { class: 'wa-header-left' }, el('h2', { class: 'pane-title' }, t('wa.title')), tabs),
-      el('div', { class: 'wa-header-right' },
-        ...(wabaSel ? [wabaSel] : []),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void loadData() }, t('chat.refresh')),
-      ),
+    topPanel.append(
+      el('h1', { class: 'wa-top-title' }, t('wa.title')),
+      tabBar.el,
     );
+    if (right.childElementCount > 0) topPanel.append(right);
   }
 
   function renderContent() {
     clear(body);
-    if (loading) { body.appendChild(el('div', { class: 'empty-state' }, t('wa.loading'))); return; }
-    if (error) { body.appendChild(el('div', { style: { padding: '20px' } }, graphErrorBox(error))); return; }
+    if (loading) {
+      body.appendChild(panel({ className: 'wa-fill' }, el('div', { class: 'wa-scroll' }, skeleton(6))));
+      return;
+    }
+    if (error) {
+      body.appendChild(panel({ className: 'wa-fill' }, el('div', { class: 'wa-scroll' }, graphErrorBox(error))));
+      return;
+    }
 
     if (activeTab === 'accounts') {
       body.appendChild(renderAccountsView({
@@ -93,7 +103,9 @@ export function createWhatsappView() {
     }
 
     if (!wabaId) {
-      body.appendChild(el('div', { class: 'empty-state' }, t('wa.noAccount')));
+      body.appendChild(panel({ className: 'wa-fill' },
+        el('div', { class: 'k-empty' }, el('p', { style: { margin: 0 } }, t('wa.noAccount'))),
+      ));
       return;
     }
 
@@ -118,7 +130,6 @@ export function createWhatsappView() {
       return;
     }
 
-    // Templates sub-routes
     const sub = routeParts[1] || '';
     const subId = routeParts[2] || '';
     if (sub === 'new') {
@@ -157,36 +168,31 @@ export function createWhatsappView() {
       const tpl = templates.find((x) => x.id === subId);
       if (tpl) body.appendChild(renderSendTemplatePage({ template: tpl, phones, contacts, onBack: () => go(['templates']) }));
       else go(['templates']);
-    } else if (sub === 'review' && subId) {
-      const tpl = templates.find((x) => x.id === subId);
-      if (tpl) {
-        body.appendChild(renderTemplateReviewPage({
-          wabaId, template: tpl, stats: statsMap.get(tpl.id),
-          onBack: () => go(['templates']),
-          onChanged: () => loadData(),
-        }));
-      } else go(['templates']);
     } else {
+      if (sub === 'review' && subId) selectedTemplateId = subId;
       body.appendChild(renderTemplatesList({
         wabaId, templates, statsMap, autoApprove,
+        selectedId: selectedTemplateId,
+        onSelectDetail: (tpl) => {
+          selectedTemplateId = tpl ? tpl.id : '';
+          navigate({ view: 'whatsapp', parts: tpl ? ['templates', 'review', tpl.id] : ['templates'], waba: wabaId }, true);
+        },
         onToggleAuto: async (next) => {
           autoApprove = next;
           await waCtrl.saveReviewSettings({ auto_approve_templates: next }).catch(() => {});
-          renderContent();
         },
         onNew: () => go(['templates', 'new']),
         onLibrary: () => go(['templates', 'library']),
         onEdit: (tpl) => go(['templates', 'edit', tpl.id]),
         onAddLang: (tpl) => go(['templates', 'add-lang', tpl.id]),
         onSend: (tpl) => go(['templates', 'send', tpl.id]),
-        onReview: (tpl) => go(['templates', 'review', tpl.id]),
         onReload: () => loadData(),
       }));
     }
   }
 
-  async function loadData() {
-    loading = true; error = null; renderContent();
+  async function loadData(silent = false) {
+    if (!silent) { loading = true; error = null; renderContent(); }
     try {
       const [world, revSet, ctRes] = await Promise.all([
         loadWorld(true),
@@ -223,6 +229,9 @@ export function createWhatsappView() {
       } else {
         phones = []; templates = []; flows = []; statsMap = new Map();
       }
+      if (selectedTemplateId && !templates.some((x) => x.id === selectedTemplateId)) {
+        selectedTemplateId = '';
+      }
       loading = false;
       renderHeader();
       renderContent();
@@ -241,6 +250,11 @@ export function createWhatsappView() {
     mount(route) {
       routeParts = Array.isArray(route?.parts) && route.parts.length > 0 ? route.parts : ['templates'];
       activeTab = TABS.includes(routeParts[0]) ? routeParts[0] : 'templates';
+      if (routeParts[0] === 'templates' && routeParts[1] === 'review' && routeParts[2]) {
+        selectedTemplateId = routeParts[2];
+      } else if (routeParts[0] !== 'templates') {
+        selectedTemplateId = '';
+      }
       if (route?.waba) wabaId = route.waba;
       renderHeader();
       void loadData();
@@ -248,7 +262,7 @@ export function createWhatsappView() {
     handleEvent(ev) {
       if (dirty) return;
       if (ev.type.startsWith('template.') || ev.type === 'business.updated' || ev.type === 'chat.status' || ev.type === '_reconnected') {
-        void loadData();
+        void loadData(true);
       }
     },
     refreshLabels() { renderHeader(); renderContent(); },

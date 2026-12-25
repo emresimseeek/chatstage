@@ -1,4 +1,4 @@
-// Reusable searchable comboboxes (languages, timezones) and row action menu popover.
+// Reusable searchable comboboxes (languages, timezones) and popover anchor helper.
 import { clear, el } from '../../lib/dom.js';
 import { t } from '../../i18n/index.js';
 import { waLanguageLabel, WA_TIMEZONES } from './labels.js';
@@ -25,7 +25,7 @@ export function attachPopover(anchorBtn, buildContent) {
     if (pop && !pop.contains(ev.target) && !anchorBtn.contains(ev.target)) cleanup();
   };
   const onKey = (ev) => {
-    if (ev.key === 'Escape') cleanup();
+    if (ev.key === 'Escape') { cleanup(); anchorBtn?.focus?.(); }
   };
   if (openPopoverCleanup && openPopoverCleanup === cleanup) {
     closeActivePopover();
@@ -33,12 +33,18 @@ export function attachPopover(anchorBtn, buildContent) {
   }
   closeActivePopover();
   pop = buildContent(cleanup);
+  document.body.appendChild(pop);
   const rect = anchorBtn.getBoundingClientRect();
+  const pr = pop.getBoundingClientRect();
   pop.style.position = 'fixed';
   pop.style.zIndex = '80';
-  pop.style.top = `${Math.min(rect.bottom + 4, window.innerHeight - 280)}px`;
-  pop.style.left = `${Math.max(8, Math.min(rect.right - 220, window.innerWidth - 248))}px`;
-  document.body.appendChild(pop);
+  let left = rect.left;
+  if (left + pr.width > window.innerWidth - 8) left = rect.right - pr.width;
+  left = Math.max(8, Math.min(left, window.innerWidth - pr.width - 8));
+  let top = rect.bottom + 6;
+  if (top + pr.height > window.innerHeight - 8) top = Math.max(8, rect.top - pr.height - 6);
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
   openPopoverCleanup = cleanup;
   setTimeout(() => {
     document.addEventListener('click', onDocClick);
@@ -46,29 +52,18 @@ export function attachPopover(anchorBtn, buildContent) {
   }, 0);
 }
 
-export function openRowMenu(anchorBtn, items) {
-  attachPopover(anchorBtn, (close) => el('div', { class: 'wa-menu-pop', role: 'menu' },
-    items.filter(Boolean).map((it) => el('button', {
-      type: 'button',
-      role: 'menuitem',
-      class: `wa-menu-item${it.danger ? ' danger' : ''}`,
-      onClick: (ev) => { ev.stopPropagation(); close(); it.onClick(); },
-    }, it.label)),
-  ));
-}
-
 export function createSearchablePicker({ items, value, placeholder, onSelect, buttonLabel }) {
-  const wrap = el('button', { type: 'button', class: 'btn btn-sm wa-picker-btn' }, buttonLabel || value || placeholder);
+  const wrap = el('button', { type: 'button', class: 'k-btn k-sm' }, buttonLabel || value || placeholder);
   wrap.addEventListener('click', (ev) => {
     ev.stopPropagation();
     attachPopover(wrap, (close) => {
-      const searchIn = el('input', { type: 'search', class: 'input', placeholder: placeholder || 'Search…' });
+      const searchIn = el('input', { type: 'search', class: 'k-input', placeholder: placeholder || 'Search…', style: { minHeight: '36px' } });
       const listEl = el('div', { class: 'wa-picker-list', role: 'listbox' });
       const draw = () => {
         clear(listEl);
         const q = searchIn.value.trim().toLowerCase();
         const matches = items.filter((it) => !q || `${it.label} ${it.sub || ''} ${it.value}`.toLowerCase().includes(q)).slice(0, 60);
-        if (matches.length === 0) { listEl.appendChild(el('div', { class: 'empty-state', style: { padding: '12px' } }, '—')); return; }
+        if (matches.length === 0) { listEl.appendChild(el('div', { class: 'k-empty', style: { padding: '12px' } }, '—')); return; }
         for (const it of matches) {
           listEl.appendChild(el('button', {
             type: 'button', role: 'option',
@@ -76,7 +71,7 @@ export function createSearchablePicker({ items, value, placeholder, onSelect, bu
             onClick: () => { close(); onSelect(it.value); },
           },
             el('span', {}, it.label),
-            it.sub ? el('span', { class: 'muted mono', style: { fontSize: '11px', marginLeft: 'auto' } }, it.sub) : null,
+            it.sub ? el('span', { class: 'k-muted k-mono', style: { fontSize: '11px', marginLeft: 'auto' } }, it.sub) : null,
           ));
         }
       };
@@ -118,6 +113,6 @@ export function createTimezonePicker({ value, onSelect }) {
       onSelect(id);
     },
   });
-  btn.className = 'select wa-tz-btn';
+  btn.className = 'k-select wa-tz-btn';
   return btn;
 }

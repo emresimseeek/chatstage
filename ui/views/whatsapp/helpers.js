@@ -3,7 +3,7 @@ import { ApiError } from '../../lib/api.js';
 import { clear, el } from '../../lib/dom.js';
 import { getUserToken } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
-import { closeModal } from '../../components/modals.js';
+import { codeBlock, confirm as kitConfirm, statusDot } from '../../components/kit.js';
 
 export const WA_LANGUAGES = [
   'en_US', 'en_GB', 'en', 'tr', 'de', 'fr', 'es', 'es_ES', 'es_MX', 'it', 'pt_BR', 'pt_PT',
@@ -140,8 +140,21 @@ export function kvRow(label, valueNode) {
   return el('div', { class: 'wa-kv' }, el('span', {}, label), valueNode);
 }
 
+export function statusInline(value, label, { badValues = ['REJECTED', 'DISABLED', 'BANNED', 'BLOCKED', 'DECLINED', 'RESTRICTED', 'DISCONNECTED'], warnValues = ['PENDING', 'PAUSED', 'IN_APPEAL', 'FLAGGED', 'PENDING_REVIEW', 'NOT_VERIFIED', 'THROTTLED', 'LIMITED'] } = {}) {
+  const k = String(value || '').toUpperCase();
+  const state = badValues.includes(k) ? 'bad' : warnValues.includes(k) ? 'warn' : 'ok';
+  return el('span', { class: `wa-status-inline${state === 'bad' ? ' is-bad' : ''}` }, statusDot(state), label);
+}
+
+export function rawJsonFold(label, data, open = false) {
+  return el('details', { class: 'wa-raw-fold', open },
+    el('summary', {}, el('span', {}, label), el('span', { class: 'k-muted', style: { fontSize: '12px' } }, open ? '−' : '+')),
+    codeBlock(data),
+  );
+}
+
 export function buildSelect(options, value, onChange, labelFn) {
-  const sel = el('select', { class: 'select' },
+  const sel = el('select', { class: 'k-select' },
     options.map((o) => el('option', { value: o, selected: String(o) === String(value) }, labelFn ? labelFn(o) : o)),
   );
   if (onChange) sel.addEventListener('change', () => onChange(sel.value));
@@ -149,27 +162,15 @@ export function buildSelect(options, value, onChange, labelFn) {
 }
 
 export function openConfirmModal({ title, body, confirmLabel, danger = false, onConfirm }) {
-  const root = document.getElementById('modal-root');
-  if (!root) return;
-  clear(root);
-  const backdrop = el('div', {
-    class: 'modal-backdrop',
-    onClick: (ev) => { if (ev.target === backdrop) closeModal(); },
-  },
-    el('div', { class: 'modal-panel', role: 'dialog', 'aria-modal': 'true' },
-      el('div', { class: 'modal-header' }, el('h3', { class: 'modal-title' }, title)),
-      el('div', { class: 'modal-body' }, el('p', { style: { margin: 0, fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 } }, body)),
-      el('div', { class: 'modal-footer' },
-        el('button', { type: 'button', class: 'btn', onClick: closeModal }, t('chat.cancel')),
-        el('button', {
-          type: 'button',
-          class: `btn ${danger ? 'btn-danger' : 'btn-primary'}`,
-          onClick: async () => { closeModal(); await onConfirm(); },
-        }, confirmLabel || t('wa.confirmDelete')),
-      ),
-    ),
-  );
-  root.appendChild(backdrop);
+  void kitConfirm({
+    title,
+    message: body,
+    confirmLabel: confirmLabel || t('wa.confirmDelete'),
+    cancelLabel: t('chat.cancel'),
+    danger,
+  }).then(async (ok) => {
+    if (ok) await onConfirm();
+  });
 }
 
 export function openUnsavedModal(onDiscard) {

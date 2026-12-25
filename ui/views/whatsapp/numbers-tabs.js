@@ -1,12 +1,11 @@
-// Numbers sub-tabs: flat Profile form (click-on-picture upload + phone preview),
-// Calling settings, Automation/Commerce, QR codes, Blocked users.
+// Numbers sections: Profile form + preview, Calling, Automation & Commerce, QR codes, Blocked users.
 import { api } from '../../lib/api.js';
 import { clear, el, initials } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
-import { showToast } from '../../components/modals.js';
-import { buildSelect, PROFILE_VERTICALS, uploadResumableMedia } from './helpers.js';
-import { waLabel, waStatusTone } from './labels.js';
+import { button, toast } from '../../components/kit.js';
+import { buildSelect, PROFILE_VERTICALS, statusInline, uploadResumableMedia } from './helpers.js';
+import { waLabel } from './labels.js';
 
 export function renderProfileTab({ phone, appId, errHost }) {
   const wrap = el('div', { class: 'wa-profile-split' });
@@ -26,7 +25,7 @@ export function renderProfileTab({ phone, appId, errHost }) {
         cur.profile_picture_handle = await uploadResumableMedia(appId, f);
         previewPic = URL.createObjectURL(f);
         drawPreview(); drawForm();
-        showToast(t('wa.saved.numPicUploaded'), 'ok', 1500);
+        toast(t('wa.saved.numPicUploaded'), 'ok', 1500);
       } catch (err) { clear(errHost); errHost.hidden = false; errHost.textContent = err.message; }
     },
   });
@@ -44,19 +43,19 @@ export function renderProfileTab({ phone, appId, errHost }) {
       el('span', { class: 'wa-profile-pic-hint' }, t('ads.edit')),
     );
     const rows = [
-      cur.about ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'muted' }, t('wa.num.profileAbout')), el('span', {}, cur.about)) : null,
-      cur.description ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'muted' }, t('wa.num.profileDesc')), el('span', {}, cur.description)) : null,
-      cur.address ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'muted' }, t('wa.num.profileAddr')), el('span', {}, cur.address)) : null,
-      cur.email ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'muted' }, t('wa.num.profileEmail')), el('span', { class: 'mono' }, cur.email)) : null,
-      ...websites.map((w) => el('div', { class: 'wa-pf-row' }, el('span', { class: 'muted' }, 'Website'), el('span', { class: 'mono', style: { color: 'var(--accent)' } }, w))),
+      cur.about ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'k-muted' }, t('wa.num.profileAbout')), el('span', {}, cur.about)) : null,
+      cur.description ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'k-muted' }, t('wa.num.profileDesc')), el('span', {}, cur.description)) : null,
+      cur.address ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'k-muted' }, t('wa.num.profileAddr')), el('span', {}, cur.address)) : null,
+      cur.email ? el('div', { class: 'wa-pf-row' }, el('span', { class: 'k-muted' }, t('wa.num.profileEmail')), el('span', { class: 'k-mono' }, cur.email)) : null,
+      ...websites.map((w) => el('div', { class: 'wa-pf-row' }, el('span', { class: 'k-muted' }, 'Website'), el('span', { class: 'k-mono' }, w))),
     ].filter(Boolean);
 
     right.appendChild(el('div', { class: 'wa-phone-profile' },
       el('div', { class: 'wa-phone-profile-head' },
         avatarBtn,
         el('strong', { style: { fontSize: '15px' } }, phone.fields?.verified_name || phone.id),
-        el('span', { class: 'mono muted', style: { fontSize: '12px' } }, phone.fields?.display_phone_number || ''),
-        el('span', { class: 'status-quiet' }, waLabel(cur.vertical || 'OTHER')),
+        el('span', { class: 'k-mono k-muted', style: { fontSize: '12px' } }, phone.fields?.display_phone_number || ''),
+        el('span', { class: 'wa-hint' }, waLabel(cur.vertical || 'OTHER')),
         previewPic ? el('button', { type: 'button', class: 'wa-link-btn', onClick: () => { previewPic = ''; cur.profile_picture_handle = ''; drawPreview(); drawForm(); } }, t('wa.num.removePic')) : null,
       ),
       rows.length > 0 ? el('div', { class: 'wa-phone-profile-rows' }, rows) : null,
@@ -74,23 +73,23 @@ export function renderProfileTab({ phone, appId, errHost }) {
           email: cur.email, vertical: cur.vertical, websites,
           ...(cur.profile_picture_handle ? { profile_picture_handle: cur.profile_picture_handle } : {}),
         });
-        showToast(t('wa.saved.numProfile'), 'ok');
-      } catch (err) { showToast(err.message, 'error'); }
+        toast(t('wa.saved.numProfile'), 'ok');
+      } catch (err) { toast(err.message, 'error'); }
     };
     left.append(
       hiddenFileIn,
-      el('label', { class: 'field-label' }, t('wa.num.profileAbout'), el('input', { type: 'text', class: 'input', value: cur.about, onInput: (ev) => { cur.about = ev.target.value; drawPreview(); } })),
-      el('label', { class: 'field-label' }, t('wa.num.profileDesc'), el('textarea', { class: 'textarea', rows: 2, value: cur.description, onInput: (ev) => { cur.description = ev.target.value; drawPreview(); } })),
+      el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.profileAbout')), el('input', { type: 'text', class: 'k-input', value: cur.about, onInput: (ev) => { cur.about = ev.target.value; drawPreview(); } })),
+      el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.profileDesc')), el('textarea', { class: 'k-textarea', rows: 2, value: cur.description, onInput: (ev) => { cur.description = ev.target.value; drawPreview(); } })),
       el('div', { class: 'wa-grid-2' },
-        el('label', { class: 'field-label' }, t('wa.num.profileVertical'), buildSelect(PROFILE_VERTICALS, cur.vertical, (v) => { cur.vertical = v; drawPreview(); }, waLabel)),
-        el('label', { class: 'field-label' }, t('wa.num.profileEmail'), el('input', { type: 'email', class: 'input', value: cur.email, onInput: (ev) => { cur.email = ev.target.value; drawPreview(); } })),
+        el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.profileVertical')), buildSelect(PROFILE_VERTICALS, cur.vertical, (v) => { cur.vertical = v; drawPreview(); }, waLabel)),
+        el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.profileEmail')), el('input', { type: 'email', class: 'k-input', value: cur.email, onInput: (ev) => { cur.email = ev.target.value; drawPreview(); } })),
       ),
-      el('label', { class: 'field-label' }, t('wa.num.profileAddr'), el('input', { type: 'text', class: 'input', maxlength: 256, value: cur.address, onInput: (ev) => { cur.address = ev.target.value; drawPreview(); } })),
+      el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.profileAddr')), el('input', { type: 'text', class: 'k-input', maxlength: 256, value: cur.address, onInput: (ev) => { cur.address = ev.target.value; drawPreview(); } })),
       el('div', { class: 'wa-grid-2' },
-        el('label', { class: 'field-label' }, t('wa.num.website1'), el('input', { type: 'url', class: 'input', value: cur.website1, placeholder: 'https://example.com', onInput: (ev) => { cur.website1 = ev.target.value; drawPreview(); } })),
-        el('label', { class: 'field-label' }, t('wa.num.website2'), el('input', { type: 'url', class: 'input', value: cur.website2, placeholder: 'https://', onInput: (ev) => { cur.website2 = ev.target.value; drawPreview(); } })),
+        el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.website1')), el('input', { type: 'url', class: 'k-input', value: cur.website1, placeholder: 'https://example.com', onInput: (ev) => { cur.website1 = ev.target.value; drawPreview(); } })),
+        el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.website2')), el('input', { type: 'url', class: 'k-input', value: cur.website2, placeholder: 'https://', onInput: (ev) => { cur.website2 = ev.target.value; drawPreview(); } })),
       ),
-      el('div', {}, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void save() }, t('chat.save'))),
+      el('div', {}, button({ label: t('chat.save'), variant: 'quiet', size: 'sm', onClick: () => void save() })),
     );
   };
 
@@ -117,10 +116,10 @@ export function renderCallingTab({ phone, onReload }) {
     const permSel = buildSelect(['ALLOW_APPROVED_PERMISSION_ONLY', 'ALLOW_UNLESS_PERMISSION_REVOKED'], c.call_permission_mode || 'ALLOW_APPROVED_PERMISSION_ONLY', null, waLabel);
     const cbSel = buildSelect(['ENABLED', 'DISABLED'], c.callback_permission_status || 'DISABLED', null, (v) => (v === 'ENABLED' ? waLabel('ENABLED') : waLabel('DISABLED_CALL')));
     const hoursChk = el('input', { type: 'checkbox', checked: c.call_hours?.status === 'ENABLED' });
-    const tzIn = el('input', { type: 'text', class: 'input mono', value: c.call_hours?.timezone_id || 'UTC' });
+    const tzIn = el('input', { type: 'text', class: 'k-input k-mono', value: c.call_hours?.timezone_id || 'UTC' });
     const sipSel = buildSelect(['ENABLED', 'DISABLED'], c.sip?.status || 'DISABLED', null, (v) => (v === 'ENABLED' ? waLabel('ENABLED') : waLabel('DISABLED_CALL')));
-    const sipHostIn = el('input', { type: 'text', class: 'input mono', value: c.sip?.servers?.[0]?.hostname || '' });
-    const sipPortIn = el('input', { type: 'number', class: 'input tabular', value: String(c.sip?.servers?.[0]?.port || 5061) });
+    const sipHostIn = el('input', { type: 'text', class: 'k-input k-mono', value: c.sip?.servers?.[0]?.hostname || '' });
+    const sipPortIn = el('input', { type: 'number', class: 'k-input k-num', value: String(c.sip?.servers?.[0]?.port || 5061) });
     const restrictions = Array.isArray(c.restrictions?.restrictions_list) ? c.restrictions.restrictions_list : [];
     const rTypeSel = buildSelect([
       'RESTRICTED_BUSINESS_INITIATED_CALLING',
@@ -135,39 +134,44 @@ export function renderCallingTab({ phone, onReload }) {
         call_hours: hoursChk.checked ? { status: 'ENABLED', timezone_id: tzIn.value.trim() || 'UTC', weekly_operating_hours: [{ day_of_week: 'MONDAY', open_time: '0900', close_time: '1800' }] } : { status: 'DISABLED' },
         sip: sipSel.value === 'ENABLED' && sipHostIn.value.trim() ? { status: 'ENABLED', servers: [{ hostname: sipHostIn.value.trim(), port: Number(sipPortIn.value) || 5061 }] } : { status: 'DISABLED' },
       };
-      try { await graph.post(`/${phone.id}/settings`, { calling }); showToast(t('wa.saved.numCalling'), 'ok'); await load(); }
-      catch (err) { showToast(err.message, 'error'); }
+      try { await graph.post(`/${phone.id}/settings`, { calling }); toast(t('wa.saved.numCalling'), 'ok'); await load(); }
+      catch (err) { toast(err.message, 'error'); }
     };
 
     host.append(
-      el('div', { class: 'wa-section' },
+      el('div', { class: 'wa-stack-md' },
         el('div', { class: 'wa-grid-2' },
-          el('label', { class: 'field-label' }, t('wa.num.callStatus'), statusSel),
-          el('label', { class: 'field-label' }, t('wa.num.callIcon'), iconSel),
-          el('label', { class: 'field-label' }, t('wa.num.callPermMode'), permSel),
-          el('label', { class: 'field-label' }, t('wa.num.callCallback'), cbSel),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.callStatus')), statusSel),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.callIcon')), iconSel),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.callPermMode')), permSel),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.callCallback')), cbSel),
         ),
         el('div', { class: 'wa-grid-2' },
-          el('label', { class: 'check-row', style: { marginTop: '18px' } }, hoursChk, el('span', {}, t('wa.num.callHours'))),
-          el('label', { class: 'field-label' }, t('wa.num.callTz'), tzIn),
+          el('label', { class: 'wa-check-row', style: { marginTop: '20px' } }, hoursChk, el('span', {}, t('wa.num.callHours'))),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.callTz')), tzIn),
         ),
         el('div', { class: 'wa-grid-3' },
-          el('label', { class: 'field-label' }, t('wa.num.sipStatus'), sipSel),
-          el('label', { class: 'field-label' }, t('wa.num.sipHost'), sipHostIn),
-          el('label', { class: 'field-label' }, t('wa.num.sipPort'), sipPortIn),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.sipStatus')), sipSel),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.sipHost')), sipHostIn),
+          el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.sipPort')), sipPortIn),
         ),
-        el('div', {}, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void save() }, t('chat.save'))),
+        el('div', {}, button({ label: t('chat.save'), variant: 'quiet', size: 'sm', onClick: () => void save() })),
       ),
-      el('div', { class: 'wa-section' },
-        el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.num.callRestrict'))),
-        el('div', { class: 'wa-inline' }, rTypeSel, el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
-          try { await api.setCallingRestriction(phone.id, rTypeSel.value); showToast(t('wa.saved.numCallRestrict'), 'ok'); await load(); onReload?.(); }
-          catch (err) { showToast(err.message, 'error'); }
-        } }, t('biz.phone.restrictCall'))),
-        restrictions.length > 0 ? el('div', { class: 'wa-note-list' }, restrictions.map((r) => el('div', { class: 'wa-note-item' },
-          el('span', { class: 'mono' }, r.type),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => { await api.clearCallingRestriction(phone.id, r.type); await load(); } }, t('biz.phone.clearRestrict')),
-        ))) : el('div', { class: 'inline-hint' }, '—'),
+      el('div', { class: 'wa-stack-sm', style: { paddingTop: '8px' } },
+        el('span', { class: 'k-label' }, t('wa.num.callRestrict')),
+        el('div', { class: 'wa-inline' }, rTypeSel, button({
+          label: t('biz.phone.restrictCall'),
+          variant: 'danger',
+          size: 'sm',
+          onClick: async () => {
+            try { await api.setCallingRestriction(phone.id, rTypeSel.value); toast(t('wa.saved.numCallRestrict'), 'ok'); await load(); onReload?.(); }
+            catch (err) { toast(err.message, 'error'); }
+          },
+        })),
+        restrictions.length > 0 ? el('div', { class: 'wa-row-list' }, restrictions.map((r) => el('div', { class: 'wa-note-item' },
+          el('span', { class: 'k-mono' }, r.type),
+          button({ label: t('biz.phone.clearRestrict'), variant: 'quiet', size: 'sm', onClick: async () => { await api.clearCallingRestriction(phone.id, r.type); await load(); } }),
+        ))) : null,
       ),
     );
   };
@@ -180,13 +184,13 @@ export function renderAutomationTab({ phone }) {
   const host = el('div', { class: 'wa-stack-md' });
   const auto = phone.fields?.conversational_automation || {};
   const welcomeChk = el('input', { type: 'checkbox', checked: Boolean(auto.enable_welcome_message) });
-  const promptsIn = el('textarea', { class: 'textarea', rows: 3, value: (auto.prompts || []).join('\n') });
-  const cmdsIn = el('textarea', { class: 'textarea mono', rows: 3, value: (auto.commands || []).map((c) => `${c.command_name}:${c.command_description || ''}`).join('\n') });
+  const promptsIn = el('textarea', { class: 'k-textarea', rows: 3, value: (auto.prompts || []).join('\n') });
+  const cmdsIn = el('textarea', { class: 'k-textarea k-mono', rows: 3, value: (auto.commands || []).map((c) => `${c.command_name}:${c.command_description || ''}`).join('\n') });
   const cartChk = el('input', { type: 'checkbox' });
   const catChk = el('input', { type: 'checkbox' });
   const saveCommerce = async (ev) => {
-    try { await graph.post(`/${phone.id}/whatsapp_commerce_settings`, { is_cart_enabled: cartChk.checked, is_catalog_visible: catChk.checked }); showToast(t('wa.saved.numCommerce'), 'ok', 1400); }
-    catch (err) { if (ev?.target) ev.target.checked = !ev.target.checked; showToast(err.message, 'error'); }
+    try { await graph.post(`/${phone.id}/whatsapp_commerce_settings`, { is_cart_enabled: cartChk.checked, is_catalog_visible: catChk.checked }); toast(t('wa.saved.numCommerce'), 'ok', 1400); }
+    catch (err) { if (ev?.target) ev.target.checked = !ev.target.checked; toast(err.message, 'error'); }
   };
   cartChk.addEventListener('change', saveCommerce);
   catChk.addEventListener('change', saveCommerce);
@@ -195,23 +199,26 @@ export function renderAutomationTab({ phone }) {
   }).catch(() => {});
 
   host.append(
-    el('div', { class: 'wa-section' },
-      el('label', { class: 'check-row' }, welcomeChk, el('span', {}, t('wa.num.autoWelcome'))),
-      el('label', { class: 'field-label' }, t('wa.num.autoPrompts'), promptsIn),
-      el('label', { class: 'field-label' }, t('wa.num.autoCmds'), cmdsIn),
-      el('div', {}, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: async () => {
-        const prompts = promptsIn.value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 4);
-        const commands = cmdsIn.value.split('\n').map((s) => s.trim()).filter(Boolean).map((line) => {
-          const i = line.indexOf(':');
-          return i >= 0 ? { command_name: line.slice(0, i).trim(), command_description: line.slice(i + 1).trim() } : { command_name: line, command_description: line };
-        });
-        try { await graph.post(`/${phone.id}/conversational_automation`, { enable_welcome_message: welcomeChk.checked, prompts, commands }); showToast(t('wa.saved.numAutomation'), 'ok'); }
-        catch (err) { showToast(err.message, 'error'); }
-      } }, t('chat.save'))),
-    ),
-    el('div', { class: 'wa-section' },
-      el('label', { class: 'check-row' }, cartChk, el('span', {}, t('wa.num.cartEnabled'))),
-      el('label', { class: 'check-row' }, catChk, el('span', {}, t('wa.num.catalogVisible'))),
+    el('label', { class: 'wa-check-row' }, welcomeChk, el('span', {}, t('wa.num.autoWelcome'))),
+    el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.autoPrompts')), promptsIn),
+    el('div', { class: 'k-field' }, el('label', { class: 'k-label' }, t('wa.num.autoCmds')), cmdsIn),
+    el('div', { class: 'wa-inline' },
+      button({
+        label: t('chat.save'),
+        variant: 'quiet',
+        size: 'sm',
+        onClick: async () => {
+          const prompts = promptsIn.value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 4);
+          const commands = cmdsIn.value.split('\n').map((s) => s.trim()).filter(Boolean).map((line) => {
+            const i = line.indexOf(':');
+            return i >= 0 ? { command_name: line.slice(0, i).trim(), command_description: line.slice(i + 1).trim() } : { command_name: line, command_description: line };
+          });
+          try { await graph.post(`/${phone.id}/conversational_automation`, { enable_welcome_message: welcomeChk.checked, prompts, commands }); toast(t('wa.saved.numAutomation'), 'ok'); }
+          catch (err) { toast(err.message, 'error'); }
+        },
+      }),
+      el('label', { class: 'wa-check-row', style: { marginLeft: '12px' } }, cartChk, el('span', {}, t('wa.num.cartEnabled'))),
+      el('label', { class: 'wa-check-row' }, catChk, el('span', {}, t('wa.num.catalogVisible'))),
     ),
   );
   return host;
@@ -219,65 +226,89 @@ export function renderAutomationTab({ phone }) {
 
 export function renderQrTab({ phone }) {
   const host = el('div', { class: 'wa-stack-md' });
-  const listHost = el('div', { class: 'wa-note-list' });
-  const msgIn = el('input', { type: 'text', class: 'input', maxlength: 140, style: { minWidth: '280px' }, placeholder: t('wa.num.qrMsg') });
+  const listHost = el('div', { class: 'wa-row-list' });
+  const msgIn = el('input', { type: 'text', class: 'k-input wa-grow', maxlength: 140, placeholder: t('wa.num.qrMsg') });
   const fmtSel = buildSelect(['SVG', 'PNG'], 'SVG');
   const load = async () => {
     clear(listHost);
     const res = await graph.get(`/${phone.id}/message_qrdls`).catch(() => ({ data: [] }));
     const rows = Array.isArray(res?.data) ? res.data : [];
-    if (rows.length === 0) { listHost.appendChild(el('div', { class: 'empty-state' }, t('wa.num.qrEmpty'))); return; }
+    if (rows.length === 0) { listHost.appendChild(el('div', { class: 'wa-hint' }, t('wa.num.qrEmpty'))); return; }
     for (const q of rows) {
       listHost.appendChild(el('div', { class: 'wa-note-item' },
-        el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px' } },
+        el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 } },
           el('div', { class: 'wa-qr-preview' }, q.code.slice(0, 6)),
-          el('div', {}, el('div', { class: 'mono', style: { fontWeight: 600 } }, q.code), el('div', {}, q.prefilled_message), el('div', { class: 'muted mono', style: { fontSize: '11px' } }, q.deep_link_url)),
+          el('div', { style: { minWidth: 0 } },
+            el('div', { class: 'k-mono', style: { fontWeight: 600 } }, q.code),
+            el('div', { class: 'k-ellipsis' }, q.prefilled_message),
+            el('div', { class: 'k-muted k-mono k-ellipsis', style: { fontSize: '12px' } }, q.deep_link_url),
+          ),
         ),
-        el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
-          try { await graph.del(`/${phone.id}/message_qrdls/${encodeURIComponent(q.code)}`); showToast(t('wa.deleted.numQr'), 'ok'); await load(); }
-          catch (err) { showToast(err.message, 'error'); }
-        } }, t('chat.delete')),
+        button({
+          label: t('chat.delete'),
+          variant: 'danger',
+          size: 'sm',
+          onClick: async () => {
+            try { await graph.del(`/${phone.id}/message_qrdls/${encodeURIComponent(q.code)}`); toast(t('wa.deleted.numQr'), 'ok'); await load(); }
+            catch (err) { toast(err.message, 'error'); }
+          },
+        }),
       ));
     }
   };
-  host.append(el('div', { class: 'wa-inline' }, msgIn, fmtSel, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: async () => {
-    try { await graph.post(`/${phone.id}/message_qrdls`, { prefilled_message: msgIn.value.trim(), generate_qr_image: fmtSel.value }); msgIn.value = ''; showToast(t('wa.saved.numQrCreated'), 'ok'); await load(); }
-    catch (err) { showToast(err.message, 'error'); }
-  } }, t('wa.num.qrCreate'))), listHost);
+  host.append(el('div', { class: 'wa-inline' }, msgIn, fmtSel, button({
+    label: t('wa.num.qrCreate'),
+    variant: 'quiet',
+    size: 'sm',
+    onClick: async () => {
+      try { await graph.post(`/${phone.id}/message_qrdls`, { prefilled_message: msgIn.value.trim(), generate_qr_image: fmtSel.value }); msgIn.value = ''; toast(t('wa.saved.numQrCreated'), 'ok'); await load(); }
+      catch (err) { toast(err.message, 'error'); }
+    },
+  })), listHost);
   void load();
   return host;
 }
 
 export function renderBlockedTab({ phone }) {
   const host = el('div', { class: 'wa-stack-md' });
-  const listHost = el('div', { class: 'wa-note-list' });
-  const userIn = el('input', { type: 'text', class: 'input mono', placeholder: t('wa.num.blockInput') });
+  const listHost = el('div', { class: 'wa-row-list' });
+  const userIn = el('input', { type: 'text', class: 'k-input k-mono wa-grow', placeholder: t('wa.num.blockInput') });
   const load = async () => {
     clear(listHost);
     const res = await graph.get(`/${phone.id}/block_users`).catch(() => ({ data: [] }));
     const rows = Array.isArray(res?.data) ? res.data : [];
-    if (rows.length === 0) { listHost.appendChild(el('div', { class: 'empty-state' }, t('wa.num.blockEmpty'))); return; }
+    if (rows.length === 0) { listHost.appendChild(el('div', { class: 'wa-hint' }, t('wa.num.blockEmpty'))); return; }
     for (const u of rows) {
       const id = u.wa_id || u.user_id || '';
       const payload = u.wa_id ? { user: u.wa_id } : { user_id: u.user_id };
       listHost.appendChild(el('div', { class: 'wa-note-item' },
-        el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, el('span', { class: 'mono' }, id), el('span', { class: `pill ${waStatusTone('BLOCKED')}` }, waLabel('BLOCKED'))),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => {
-          try { await graph.del(`/${phone.id}/block_users`, { messaging_product: 'whatsapp', block_users: [payload] }); await load(); }
-          catch (err) { showToast(err.message, 'error'); }
-        } }, t('wa.num.unblockBtn')),
+        statusInline('BLOCKED', id),
+        button({
+          label: t('wa.num.unblockBtn'),
+          variant: 'quiet',
+          size: 'sm',
+          onClick: async () => {
+            try { await graph.del(`/${phone.id}/block_users`, { messaging_product: 'whatsapp', block_users: [payload] }); await load(); }
+            catch (err) { toast(err.message, 'error'); }
+          },
+        }),
       ));
     }
   };
-  host.append(el('div', { class: 'wa-inline' }, userIn, el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
-    const v = userIn.value.trim(); if (!v) return;
-    const entry = v.includes('.') ? { user_id: v } : { user: v };
-    try {
-      const res = await graph.post(`/${phone.id}/block_users`, { messaging_product: 'whatsapp', block_users: [entry] });
-      if (res?.error?.message) showToast(res.error.message, 'error'); else showToast(t('wa.saved.numBlocked'), 'ok');
-      userIn.value = ''; await load();
-    } catch (err) { showToast(err.message, 'error'); }
-  } }, t('wa.num.blockBtn'))), listHost);
+  host.append(el('div', { class: 'wa-inline' }, userIn, button({
+    label: t('wa.num.blockBtn'),
+    variant: 'danger',
+    size: 'sm',
+    onClick: async () => {
+      const v = userIn.value.trim(); if (!v) return;
+      const entry = v.includes('.') ? { user_id: v } : { user: v };
+      try {
+        const res = await graph.post(`/${phone.id}/block_users`, { messaging_product: 'whatsapp', block_users: [entry] });
+        if (res?.error?.message) toast(res.error.message, 'error'); else toast(t('wa.saved.numBlocked'), 'ok');
+        userIn.value = ''; await load();
+      } catch (err) { toast(err.message, 'error'); }
+    },
+  })), listHost);
   void load();
   return host;
 }

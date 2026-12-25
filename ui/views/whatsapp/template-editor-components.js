@@ -1,6 +1,7 @@
 // Button list editor and carousel card editor (with media thumbnails, variables & synced card buttons).
 import { clear, el, safeUrl } from '../../lib/dom.js';
 import { t } from '../../i18n/index.js';
+import { button } from '../../components/kit.js';
 import { buildSelect, extractTemplateVars } from './helpers.js';
 import { waLabel } from './labels.js';
 import { BUTTON_TYPES, CAROUSEL_BUTTON_TYPES, checkButtonLimits } from './template-editor-payload.js';
@@ -20,8 +21,8 @@ export function renderMediaUploadSlot({ format, handle, previewUrl, onPickFile, 
       fileIn,
       el('img', { class: 'wa-media-thumb', src, alt: waLabel(format) }),
       el('div', { class: 'wa-inline' },
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => fileIn.click() }, t('wa.tpl.replaceMedia')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: onClear }, t('wa.num.remove')),
+        button({ label: t('wa.tpl.replaceMedia'), variant: 'quiet', size: 'sm', onClick: () => fileIn.click() }),
+        button({ label: t('wa.num.remove'), variant: 'quiet', size: 'sm', onClick: onClear }),
       ),
     );
   }
@@ -30,15 +31,15 @@ export function renderMediaUploadSlot({ format, handle, previewUrl, onPickFile, 
       fileIn,
       el('div', { class: 'wa-media-thumb-box' }, waLabel(format)),
       el('div', { class: 'wa-inline' },
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => fileIn.click() }, t('wa.tpl.replaceMedia')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: onClear }, t('wa.num.remove')),
+        button({ label: t('wa.tpl.replaceMedia'), variant: 'quiet', size: 'sm', onClick: () => fileIn.click() }),
+        button({ label: t('wa.num.remove'), variant: 'quiet', size: 'sm', onClick: onClear }),
       ),
     );
   }
   return el('div', { class: 'wa-inline' },
     fileIn,
-    el('button', { type: 'button', class: 'btn btn-sm', onClick: () => fileIn.click() }, t('wa.tpl.headerUpload')),
-    onHandleInput ? el('input', { type: 'text', class: 'input mono', style: { flex: '1', minWidth: '150px' }, value: handle || '', placeholder: t('wa.tpl.headerHandleOpt'), onInput: (ev) => onHandleInput(ev.target.value) }) : null,
+    button({ label: t('wa.tpl.headerUpload'), variant: 'quiet', size: 'sm', onClick: () => fileIn.click() }),
+    onHandleInput ? el('input', { type: 'text', class: 'k-input k-mono wa-grow', value: handle || '', placeholder: t('wa.tpl.headerHandleOpt'), onInput: (ev) => onHandleInput(ev.target.value) }) : null,
   );
 }
 
@@ -62,20 +63,20 @@ export function renderButtonsEditor({ state, markDirty, renderForm }) {
             state.buttons[idx] = { type: v, text: '' };
             markDirty('buttons'); renderForm();
           }, waLabel),
-          el('button', { type: 'button', class: 'btn btn-sm', disabled: idx === 0, onClick: () => swap(-1) }, t('wa.tpl.moveUp')),
-          el('button', { type: 'button', class: 'btn btn-sm', disabled: idx === state.buttons.length - 1, onClick: () => swap(1) }, t('wa.tpl.moveDown')),
-          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => { state.buttons.splice(idx, 1); markDirty('buttons'); renderForm(); } }, t('chat.delete')),
+          button({ label: t('wa.tpl.moveUp'), variant: 'quiet', size: 'sm', disabled: idx === 0, onClick: () => swap(-1) }),
+          button({ label: t('wa.tpl.moveDown'), variant: 'quiet', size: 'sm', disabled: idx === state.buttons.length - 1, onClick: () => swap(1) }),
+          button({ label: t('chat.delete'), variant: 'danger', size: 'sm', onClick: () => { state.buttons.splice(idx, 1); markDirty('buttons'); renderForm(); } }),
         ),
       ),
       b.type === 'COPY_CODE'
-        ? el('input', { type: 'text', class: 'input', value: b.codeEx || '', placeholder: t('wa.tpl.btnCodeEx'), onInput: (ev) => { b.codeEx = ev.target.value; markDirty('buttons'); } })
-        : el('input', { type: 'text', class: 'input', value: b.text || '', placeholder: buttonLabelPlaceholder(b.type), onInput: (ev) => { b.text = ev.target.value; markDirty('buttons'); } }),
+        ? el('input', { type: 'text', class: 'k-input', value: b.codeEx || '', placeholder: t('wa.tpl.btnCodeEx'), onInput: (ev) => { b.codeEx = ev.target.value; markDirty('buttons'); } })
+        : el('input', { type: 'text', class: 'k-input', value: b.text || '', placeholder: buttonLabelPlaceholder(b.type), onInput: (ev) => { b.text = ev.target.value; markDirty('buttons'); } }),
       b.type === 'URL' ? el('div', { class: 'wa-grid-2' },
-        el('input', { type: 'url', class: 'input', value: b.url || '', placeholder: t('wa.tpl.btnUrl'), onInput: (ev) => { b.url = ev.target.value; markDirty('buttons'); } }),
-        el('input', { type: 'text', class: 'input', value: b.urlEx || '', placeholder: t('wa.tpl.btnUrlEx'), onInput: (ev) => { b.urlEx = ev.target.value; markDirty('buttons'); } }),
+        el('input', { type: 'url', class: 'k-input', value: b.url || '', placeholder: t('wa.tpl.btnUrl'), onInput: (ev) => { b.url = ev.target.value; markDirty('buttons'); } }),
+        el('input', { type: 'text', class: 'k-input', value: b.urlEx || '', placeholder: t('wa.tpl.btnUrlEx'), onInput: (ev) => { b.urlEx = ev.target.value; markDirty('buttons'); } }),
       ) : null,
-      b.type === 'PHONE_NUMBER' ? el('input', { type: 'text', class: 'input', value: b.phone_number || '', placeholder: t('wa.tpl.btnPhone'), onInput: (ev) => { b.phone_number = ev.target.value; markDirty('buttons'); } }) : null,
-      b.type === 'FLOW' ? el('input', { type: 'text', class: 'input', value: b.flow_id || '', placeholder: t('wa.tpl.btnFlowId'), onInput: (ev) => { b.flow_id = ev.target.value; markDirty('buttons'); } }) : null,
+      b.type === 'PHONE_NUMBER' ? el('input', { type: 'text', class: 'k-input', value: b.phone_number || '', placeholder: t('wa.tpl.btnPhone'), onInput: (ev) => { b.phone_number = ev.target.value; markDirty('buttons'); } }) : null,
+      b.type === 'FLOW' ? el('input', { type: 'text', class: 'k-input', value: b.flow_id || '', placeholder: t('wa.tpl.btnFlowId'), onInput: (ev) => { b.flow_id = ev.target.value; markDirty('buttons'); } }) : null,
     );
     host.appendChild(card);
   });
@@ -90,9 +91,10 @@ function renderCardBodyExamples(card, paramFormat, examplesHost, markDirty) {
   if (!card.bodyExamples) card.bodyExamples = {};
   examplesHost.appendChild(el('div', { class: 'wa-examples-title' }, t('wa.tpl.examples')));
   for (const v of vars) {
-    examplesHost.appendChild(el('label', { class: 'field-label' }, `{{${v}}}`,
+    examplesHost.appendChild(el('div', { class: 'k-field' },
+      el('label', { class: 'k-label' }, `{{${v}}}`),
       el('input', {
-        type: 'text', class: 'input', value: card.bodyExamples[v] || '',
+        type: 'text', class: 'k-input', value: card.bodyExamples[v] || '',
         placeholder: t('wa.tpl.examplePlaceholder', { name: v }),
         onInput: (ev) => { card.bodyExamples[v] = ev.target.value; markDirty(); },
       }),
@@ -109,20 +111,26 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
 
   const box = el('div', { class: 'wa-section' },
     el('div', { class: 'wa-section-head' },
-      el('span', {}, t('wa.tpl.carouselCards')),
-      el('button', { type: 'button', class: 'btn btn-sm', disabled: state.cards.length >= 10, onClick: () => {
-        const btns = firstBtns.map((b) => ({ type: b.type, text: '' }));
-        state.cards.push({ headerFormat: 'IMAGE', headerHandle: '', previewUrl: '', body: '', bodyExamples: {}, buttons: btns });
-        markDirty(); renderForm();
-      } }, t('wa.tpl.addCard')),
+      el('h3', { class: 'wa-section-title' }, t('wa.tpl.carouselCards')),
+      button({
+        label: t('wa.tpl.addCard'),
+        variant: 'quiet',
+        size: 'sm',
+        disabled: state.cards.length >= 10,
+        onClick: () => {
+          const btns = firstBtns.map((b) => ({ type: b.type, text: '' }));
+          state.cards.push({ headerFormat: 'IMAGE', headerHandle: '', previewUrl: '', body: '', bodyExamples: {}, buttons: btns });
+          markDirty(); renderForm();
+        },
+      }),
     ),
-    el('span', { class: 'inline-hint' }, t('wa.tpl.carouselBtnSyncHint')),
+    el('span', { class: 'wa-hint' }, t('wa.tpl.carouselBtnSyncHint')),
   );
 
   state.cards.forEach((c, idx) => {
     if (!Array.isArray(c.buttons)) c.buttons = [];
     if (!c.bodyExamples) c.bodyExamples = {};
-    const bodyIn = el('input', { type: 'text', class: 'input', value: c.body || '', placeholder: t('wa.tpl.cardBody') });
+    const bodyIn = el('input', { type: 'text', class: 'k-input wa-grow', value: c.body || '', placeholder: t('wa.tpl.cardBody') });
     const exHost = el('div', { class: 'wa-examples-col' });
     bodyIn.addEventListener('input', () => {
       c.body = bodyIn.value;
@@ -134,17 +142,20 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
     const cardBtns = el('div', { class: 'wa-card-btns' },
       el('div', { class: 'wa-btn-card-head' },
         el('span', { class: 'wa-examples-title' }, t('wa.tpl.buttons')),
-        el('button', {
-          type: 'button', class: 'btn btn-sm', disabled: c.buttons.length >= 2,
+        button({
+          label: t('wa.tpl.addButton'),
+          variant: 'quiet',
+          size: 'sm',
+          disabled: c.buttons.length >= 2,
           onClick: () => syncCardButtonTypes(() => {
             for (const card of state.cards) {
               if (!Array.isArray(card.buttons)) card.buttons = [];
               if (card.buttons.length < 2) card.buttons.push({ type: 'QUICK_REPLY', text: '' });
             }
           }),
-        }, t('wa.tpl.addButton')),
+        }),
       ),
-      ...c.buttons.map((b, bIdx) => el('div', { class: 'wa-stack-md', style: { gap: '6px' } },
+      ...c.buttons.map((b, bIdx) => el('div', { class: 'wa-stack-sm' },
         el('div', { class: 'wa-inline' },
           buildSelect(CAROUSEL_BUTTON_TYPES, b.type || 'QUICK_REPLY', (v) => syncCardButtonTypes(() => {
             for (const card of state.cards) {
@@ -152,22 +163,24 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
             }
           }), waLabel),
           el('input', {
-            type: 'text', class: 'input', style: { flex: '1', minWidth: '120px' },
+            type: 'text', class: 'k-input wa-grow',
             value: b.text || '', placeholder: buttonLabelPlaceholder(b.type || 'QUICK_REPLY'),
             onInput: (ev) => { b.text = ev.target.value; markDirty(); },
           }),
-          el('button', {
-            type: 'button', class: 'btn btn-danger btn-sm',
+          button({
+            label: t('wa.num.remove'),
+            variant: 'danger',
+            size: 'sm',
             onClick: () => syncCardButtonTypes(() => {
               for (const card of state.cards) card.buttons?.splice(bIdx, 1);
             }),
-          }, t('wa.num.remove')),
+          }),
         ),
         b.type === 'URL' ? el('div', { class: 'wa-grid-2' },
-          el('input', { type: 'url', class: 'input', value: b.url || '', placeholder: t('wa.tpl.btnUrl'), onInput: (ev) => { b.url = ev.target.value; markDirty(); } }),
-          el('input', { type: 'text', class: 'input', value: b.urlEx || '', placeholder: t('wa.tpl.btnUrlEx'), onInput: (ev) => { b.urlEx = ev.target.value; markDirty(); } }),
+          el('input', { type: 'url', class: 'k-input', value: b.url || '', placeholder: t('wa.tpl.btnUrl'), onInput: (ev) => { b.url = ev.target.value; markDirty(); } }),
+          el('input', { type: 'text', class: 'k-input', value: b.urlEx || '', placeholder: t('wa.tpl.btnUrlEx'), onInput: (ev) => { b.urlEx = ev.target.value; markDirty(); } }),
         ) : null,
-        b.type === 'PHONE_NUMBER' ? el('input', { type: 'text', class: 'input', value: b.phone_number || '', placeholder: t('wa.tpl.btnPhone'), onInput: (ev) => { b.phone_number = ev.target.value; markDirty(); } }) : null,
+        b.type === 'PHONE_NUMBER' ? el('input', { type: 'text', class: 'k-input', value: b.phone_number || '', placeholder: t('wa.tpl.btnPhone'), onInput: (ev) => { b.phone_number = ev.target.value; markDirty(); } }) : null,
       )),
     );
 
@@ -176,7 +189,7 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
         el('span', { class: 'wa-btn-card-title' }, t('wa.tpl.cardN', { n: idx + 1 })),
         el('div', { class: 'wa-row-actions' },
           buildSelect(['IMAGE', 'VIDEO'], c.headerFormat, (v) => { c.headerFormat = v; c.previewUrl = ''; c.headerHandle = ''; markDirty(); renderForm(); }, waLabel),
-          el('button', { type: 'button', class: 'btn btn-danger btn-sm', disabled: state.cards.length <= 2, onClick: () => { state.cards.splice(idx, 1); markDirty(); renderForm(); } }, t('chat.delete')),
+          button({ label: t('chat.delete'), variant: 'danger', size: 'sm', disabled: state.cards.length <= 2, onClick: () => { state.cards.splice(idx, 1); markDirty(); renderForm(); } }),
         ),
       ),
       renderMediaUploadSlot({
@@ -189,8 +202,10 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
       }),
       el('div', { class: 'wa-inline' },
         bodyIn,
-        el('button', {
-          type: 'button', class: 'btn btn-sm',
+        button({
+          label: `+ ${t('wa.tpl.insertVar')}`,
+          variant: 'quiet',
+          size: 'sm',
           onClick: () => {
             const ex = extractTemplateVars(c.body || '', state.paramFormat);
             const tok = state.paramFormat === 'NAMED' ? `{{var_${ex.length + 1}}}` : `{{${ex.length + 1}}}`;
@@ -199,7 +214,7 @@ export function renderCarouselEditor({ state, markDirty, renderForm, doUpload })
             renderCardBodyExamples(c, state.paramFormat, exHost, markDirty);
             markDirty();
           },
-        }, `+ ${t('wa.tpl.insertVar')}`),
+        }),
       ),
       exHost,
       cardBtns,

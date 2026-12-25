@@ -1,12 +1,9 @@
-// Live WhatsApp phone bubble preview reusing ui/components/bubbles.js + folded JSON request.
+// Live WhatsApp phone bubble preview reusing ui/components/bubbles.js + optional folded JSON request.
 import { el, safeUrl } from '../../lib/dom.js';
-import { prettyJson } from '../../lib/format.js';
-import { copyToClipboard } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
 import { buildMessageRow } from '../../components/bubbles.js';
 import { icon } from '../../components/icons.js';
-import { showToast } from '../../components/modals.js';
-import { substituteVars } from './helpers.js';
+import { rawJsonFold, substituteVars } from './helpers.js';
 import { waLabel } from './labels.js';
 
 const NOOP_HANDLERS = {
@@ -54,7 +51,7 @@ function normalizeButtons(buttons) {
   return out;
 }
 
-export function renderTemplatePreview(state, jsonPayload) {
+export function renderTemplatePreview(state, jsonPayload, { showFold = true } = {}) {
   const wrap = el('div', { class: 'wa-preview-col' });
   const stage = el('div', { class: 'phone-frame wa-phone-preview', dataset: { channel: 'whatsapp' } });
   const stream = el('div', { class: 'msg-stream wa-preview-stream' });
@@ -119,24 +116,9 @@ export function renderTemplatePreview(state, jsonPayload) {
     }
   }
 
-  const copyBtn = el('button', {
-    type: 'button', class: 'btn btn-sm',
-    onClick: async (ev) => {
-      ev.preventDefault(); ev.stopPropagation();
-      if (await copyToClipboard(prettyJson(jsonPayload))) showToast(t('chat.copied'), 'ok', 1500);
-    },
-  }, t('wa.copyJson'));
-
-  const fold = el('details', { class: 'fold-json', open: false },
-    el('summary', { class: 'fold-json-head' }, el('span', {}, t('wa.requestJson'))),
-    el('div', { class: 'wa-fold-json-actions' }, copyBtn),
-    el('pre', { class: 'code-block', style: { maxHeight: '320px' } }, prettyJson(jsonPayload)),
-  );
-
-  wrap.append(
-    el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.preview'))),
-    stage,
-    fold,
-  );
+  wrap.appendChild(stage);
+  if (showFold && jsonPayload) {
+    wrap.appendChild(rawJsonFold(t('wa.requestJson'), jsonPayload, false));
+  }
   return wrap;
 }

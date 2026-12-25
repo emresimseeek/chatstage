@@ -1,4 +1,4 @@
-// Hand-drawn SVG daily line chart for GET /{waba}/template_analytics (zero external libraries).
+// Hand-drawn SVG daily line chart for GET /{waba}/template_analytics (calm monochrome palette).
 import { clear, el } from '../../lib/dom.js';
 import { graph } from '../../lib/graph.js';
 import { t } from '../../i18n/index.js';
@@ -6,9 +6,9 @@ import { buildSelect } from './helpers.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SERIES = [
-  { key: 'sent', color: 'var(--accent)', labelKey: 'wa.tpl.col.sent' },
-  { key: 'delivered', color: 'var(--msg-accent)', labelKey: 'wa.tpl.col.delivered' },
-  { key: 'read', color: 'var(--warn)', labelKey: 'wa.tpl.col.read' },
+  { key: 'sent', color: 'var(--ink)', labelKey: 'wa.tpl.col.sent' },
+  { key: 'delivered', color: 'var(--okc)', labelKey: 'wa.tpl.col.delivered' },
+  { key: 'read', color: 'var(--ink3)', labelKey: 'wa.tpl.col.read' },
 ];
 
 function svgNode(tag, attrs = {}) {
@@ -42,7 +42,7 @@ function buildDailySeries(points, rangeDays, endSec) {
 
 function drawChartSvg(days) {
   const w = 520;
-  const h = 150;
+  const h = 140;
   const padL = 34;
   const padR = 12;
   const padT = 12;
@@ -57,25 +57,25 @@ function drawChartSvg(days) {
   const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h}`, class: 'wa-chart-svg', role: 'img', 'aria-label': t('wa.tpl.chartTitle') });
   for (const val of [...new Set(yTicks)]) {
     const y = yAt(val);
-    svg.appendChild(svgNode('line', { x1: padL, y1: y, x2: w - padR, y2: y, stroke: 'var(--border)', 'stroke-width': 1 }));
-    const lbl = svgNode('text', { x: padL - 6, y: y + 4, 'text-anchor': 'end', fill: 'var(--text-muted)', 'font-size': 10 });
+    svg.appendChild(svgNode('line', { x1: padL, y1: y, x2: w - padR, y2: y, stroke: 'var(--rule)', 'stroke-width': 1 }));
+    const lbl = svgNode('text', { x: padL - 6, y: y + 4, 'text-anchor': 'end', fill: 'var(--ink3)', 'font-size': 10 });
     lbl.textContent = String(val);
     svg.appendChild(lbl);
   }
   const step = Math.max(1, Math.ceil(days.length / 6));
   days.forEach((d, idx) => {
     if (idx === 0 || idx === days.length - 1 || idx % step === 0) {
-      const lbl = svgNode('text', { x: xAt(idx), y: h - 6, 'text-anchor': 'middle', fill: 'var(--text-muted)', 'font-size': 10 });
+      const lbl = svgNode('text', { x: xAt(idx), y: h - 6, 'text-anchor': 'middle', fill: 'var(--ink3)', 'font-size': 10 });
       lbl.textContent = d.label;
       svg.appendChild(lbl);
     }
   });
   for (const s of SERIES) {
     const pathD = days.map((d, idx) => `${idx === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yAt(d[s.key]).toFixed(1)}`).join(' ');
-    svg.appendChild(svgNode('path', { d: pathD, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    svg.appendChild(svgNode('path', { d: pathD, fill: 'none', stroke: s.color, 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
     days.forEach((d, idx) => {
       if (d[s.key] <= 0 && days.length > 14) return;
-      const dot = svgNode('circle', { cx: xAt(idx).toFixed(1), cy: yAt(d[s.key]).toFixed(1), r: 2.6, fill: s.color });
+      const dot = svgNode('circle', { cx: xAt(idx).toFixed(1), cy: yAt(d[s.key]).toFixed(1), r: 2.4, fill: s.color });
       const title = svgNode('title');
       title.textContent = `${d.label} · ${t(s.labelKey)}: ${d[s.key]}`;
       dot.appendChild(title);
@@ -118,8 +118,8 @@ export function renderTemplateChartSection({ wabaId, templateId }) {
   };
 
   void load();
-  return el('div', { class: 'wa-chart-wrap wa-stack-md' },
-    el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.chartTitle')), rangeSel),
+  return el('div', { class: 'wa-stack-md' },
+    el('div', { class: 'wa-section-head' }, el('span', { class: 'wa-hint' }, t('wa.tpl.chartTitle')), rangeSel),
     chartHost,
   );
 }
