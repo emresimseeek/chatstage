@@ -1,36 +1,21 @@
-// Reusable calm UI primitives shared by Ads and Business views.
-// Never parses received strings as HTML.
-import { el, svgIcon } from '../lib/dom.js';
-import { formatStatusLabel, maskSecret, statusTone } from '../lib/ads-math.js';
-import { prettyJson } from '../lib/format.js';
-import { copyToClipboard } from '../lib/graph.js';
-import { t } from '../i18n/index.js';
-import { showToast } from './modals.js';
+// Thin compatibility wrapper over kit.js for views not yet migrated.
+import { el } from '../lib/dom.js';
+import { formatStatusLabel, statusTone } from '../lib/ads-math.js';
+import { copyValue, codeBlock, toggle } from './kit.js';
+import { icon } from './icons.js';
 
 export function copyIcon(size = 13) {
-  return svgIcon([
-    { tag: 'rect', x: 9, y: 9, width: 11, height: 11, rx: 2 },
-    { d: 'M5 15V6a2 2 0 0 1 2-2h9' },
-  ], size, 1.7);
+  return icon.copy(size);
 }
 
 export function chevronIcon(size = 13) {
-  return svgIcon([{ d: 'M9 6l6 6-6 6' }], size, 2.0);
+  return icon.caretRight(size);
 }
 
 export function copyableId(id, label) {
   const val = String(id || '');
   if (!val) return el('span', { class: 'muted' }, '—');
-  return el('button', {
-    type: 'button',
-    class: 'copy-id mono',
-    title: t('chat.copy'),
-    onClick: async (ev) => {
-      ev.stopPropagation();
-      const ok = await copyToClipboard(val);
-      if (ok) showToast(`${t('chat.copied')}: ${val}`, 'ok', 1800);
-    },
-  }, el('span', {}, label || val), copyIcon(12));
+  return label ? el('span', { class: 'k-copy' }, el('span', { class: 'k-copy-text' }, label), copyValue(val).lastChild) : copyValue(val);
 }
 
 export function statusPill(value, customLabel, opts = {}) {
@@ -42,52 +27,20 @@ export function statusPill(value, customLabel, opts = {}) {
 }
 
 export function toggleSwitch(checked, onToggle, ariaLabel, disabled = false) {
-  return el('button', {
-    type: 'button',
-    role: 'switch',
-    'aria-checked': checked ? 'true' : 'false',
-    'aria-label': ariaLabel || 'Toggle',
-    class: `sw${checked ? ' on' : ''}`,
-    disabled,
-    onClick: (ev) => {
-      ev.stopPropagation();
-      onToggle(!checked);
-    },
-  }, el('span', { class: 'sw-knob' }));
+  return toggle({ checked, onChange: onToggle, ariaLabel, disabled });
 }
 
 export function foldableJson(title, data, defaultOpen = false) {
   return el('details', { class: 'fold-json', open: defaultOpen },
     el('summary', { class: 'fold-json-head' }, title),
-    el('pre', { class: 'code-block' }, prettyJson(data)),
+    codeBlock(data),
   );
 }
 
 export function secretField(label, value) {
-  let revealed = false;
-  const textEl = el('span', { class: 'mono ctrl-secret-val' }, maskSecret(value));
-  const toggleBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-sm',
-    onClick: () => {
-      revealed = !revealed;
-      textEl.textContent = revealed ? String(value || '') : maskSecret(value);
-      toggleBtn.textContent = revealed ? t('biz.hide') : t('biz.reveal');
-    },
-  }, t('biz.reveal'));
-  const copyBtn = el('button', {
-    type: 'button',
-    class: 'btn btn-sm',
-    onClick: async () => {
-      const ok = await copyToClipboard(value);
-      if (ok) showToast(t('chat.copied'), 'ok', 1800);
-    },
-  }, t('chat.copy'));
-
-  return el('div', { class: 'ctrl-secret-row' },
-    label ? el('span', { class: 'ctrl-secret-label muted' }, label) : null,
-    textEl,
-    el('div', { class: 'ctrl-secret-actions' }, toggleBtn, copyBtn),
+  return el('div', { class: 'k-kv' },
+    label ? el('span', { class: 'k-kv-key' }, label) : null,
+    copyValue(value, { secret: true }),
   );
 }
 
