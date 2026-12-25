@@ -59,6 +59,8 @@ Response conventions: bodies are JSON; timestamps are Unix milliseconds; paginat
 | `POST /chats/{business}/{contact}/typing` | Customer typing indicator (where supported) |
 | `POST /chats/{business}/{contact}/reactions` | `{ message_id, emoji }` (empty emoji removes it) |
 | `POST /chats/{business}/{contact}/messages/{id}/edit`, `/unsend` | Edit or unsend where supported |
+| `POST /chats/{business}/{contact}/echoes` | WhatsApp only: business writes from the WhatsApp Business app (`smb_message_echoes`; `type`: `text`, `image`, `video`, `document`; opens no 24-hour window) |
+| `POST /chats/{business}/{contact}/echoes/{id}/edit`, `/delete` | WhatsApp only: edit (`{ text }`) or delete/revoke a business message from the WhatsApp Business app |
 | `POST /messages/{id}/status` | Set status manually: `{ status: "sent" \| "delivered" \| "read" \| "failed", error_code? }` |
 | `GET /settings`, `POST /settings` | `{ delivery: "auto" \| "manual", delivered_after_ms, read: "auto" \| "manual" }` plus channel switches |
 
