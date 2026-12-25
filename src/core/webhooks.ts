@@ -10,6 +10,7 @@ import type { IdSource } from './ids.ts';
 import { outboundRequest } from './outbound.ts';
 import { coversInstagramField } from './instagram-fields.ts';
 import type { SimStore } from './store.ts';
+import { overrideCallbackUrl, phoneNumberIdOf } from './webhook-override.ts';
 import type { WebhookDelivery, WebhookSkipReason } from './types.ts';
 import { getRetrySchedule, MAX_PENDING_DELIVERIES, WEBHOOK_RETRY_SCHEDULES } from './webhook-retry.ts';
 
@@ -178,10 +179,11 @@ export class WebhookDispatcher {
     const apps = input.appId
       ? [this.#store.getApp(input.appId)].filter((a) => a !== null)
       : this.#store.listApps();
+    const phoneNumberId = phoneNumberIdOf(input.payload);
     const results: WebhookDelivery[] = [];
 
     for (const app of apps) {
-      const targetUrl = this.#resolveCallbackUrl(app.id, input.object, input.objectId, input.field);
+      const targetUrl = this.#resolveCallbackUrl(app.id, input.object, input.objectId, input.field, phoneNumberId);
       if (!targetUrl) continue;
       const now = this.#clock.nowMs();
       const signature = signWebhookPayload(json, app.secret);
@@ -214,7 +216,7 @@ export class WebhookDispatcher {
       results.push(delivery);
     }
     if (results.length === 0 && input.field !== 'standby') {
-      const reason = this.diagnose({ object: input.object, objectId: input.objectId, field: input.field, appId: input.appId });
+      const reason = this.diagnose({ object: input.object, objectId: input.objectId, field: input.field, appId: input.appId, phoneNumberId });
       if (reason) this.#pushSkipped(reason);
     }
     return results;
@@ -249,7 +251,7 @@ export class WebhookDispatcher {
     return appId ? `#/business/apps/${encodeURIComponent(appId)}` : '#/business/apps';
   }
 
-  #diagnoseApp(appId: string, object: string, objectId: string, field: string): Omit<WebhookSkipReason, 'id' | 'at'> | null {
+  #diagnoseApp(appId: string, object: string, objectId: string, field: string, phoneNumberId?: string): Omit<WebhookSkipReason, 'id' | 'at'> | null {
     const subscribedApps = this.#store.getSubscribedApps(objectId);
     const objSub = subscribedApps.find((entry) => entry.appId === appId);
     const appSub = this.#store.getSubscriptions(appId, object)[0];
@@ -263,7 +265,7 @@ export class WebhookDispatcher {
         fixRoute: this.#objectFixRoute(object, objectId, appId),
       };
     }
-    if (objSub?.overrideCallbackUri) return null;
+    if (overrideCallbackUrl(this.#store, { object, field, phoneNumberId }, objSub?.overrideCallbackUri)) return null;
     if (!appSub || !appSub.callbackUrl) {
       return {
         appId, object, objectId, field, reasonCode: 'no_callback',
@@ -303,7 +305,7 @@ export class WebhookDispatcher {
     return null;
   }
 
-  diagnose(input: { object: string; objectId: string; field: string; appId?: string }): WebhookSkipReason | null {
+  diagnose(input: { object: string; objectId: string; field: string; appId?: string; phoneNumberId?: string }): WebhookSkipReason | null {
     const apps = input.appId
       ? [this.#store.getApp(input.appId)].filter((a) => a !== null)
       : this.#store.listApps();
@@ -320,7 +322,7 @@ export class WebhookDispatcher {
     }
     let firstIssue: Omit<WebhookSkipReason, 'id' | 'at'> | null = null;
     for (const app of apps) {
-      const issue = this.#diagnoseApp(app.id, input.object, input.objectId, input.field);
+      const issue = this.#diagnoseApp(app.id, input.object, input.objectId, input.field, input.phoneNumberId);
       if (!issue) return null;
       if (!firstIssue) firstIssue = issue;
     }
@@ -332,7 +334,7 @@ export class WebhookDispatcher {
     return coversInstagramField(fields, field, this.#store.getObject(objectId)?.type === 'Page');
   }
 
-  #resolveCallbackUrl(appId: string, object: string, objectId: string, field: string): string | null {
+  #resolveCallbackUrl(appId: string, object: string, objectId: string, field: string, phoneNumberId?: string): string | null {
     const subscribedApps = this.#store.getSubscribedApps(objectId);
     const objSub = subscribedApps.find((entry) => entry.appId === appId);
     const appSub = this.#store.getSubscriptions(appId, object)[0];
@@ -342,9 +344,8 @@ export class WebhookDispatcher {
     if (requiresObjectSub && !objSub) {
       return null;
     }
-    if (objSub?.overrideCallbackUri) {
-      return objSub.overrideCallbackUri;
-    }
+    const override = overrideCallbackUrl(this.#store, { object, field, phoneNumberId }, objSub?.overrideCallbackUri);
+    if (override) return override;
     if (!appSub || !appSub.active) {
       return null;
     }

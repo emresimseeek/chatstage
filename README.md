@@ -27,7 +27,7 @@ Not affiliated with, endorsed by, or connected to Meta; product and API names be
 With Docker (no clone and no Node.js needed):
 
 ```sh
-docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.2.0
+docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.2.1
 ```
 
 Or with Node.js 26 (see `.nvmrc`; no package install is needed):

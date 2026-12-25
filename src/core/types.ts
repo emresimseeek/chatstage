@@ -291,7 +291,7 @@ export interface NodeHooks {
   beforeRead?(ctx: RequestContext, object: GraphObject, fields: readonly string[]): void;
   beforeCreate?(ctx: RequestContext, params: Params): Params;
   afterCreate?(ctx: RequestContext, object: GraphObject): Record<string, unknown> | void;
-  beforeUpdate?(ctx: RequestContext, object: GraphObject, params: Params): Params;
+  beforeUpdate?(ctx: RequestContext, object: GraphObject, params: Params): Params | Promise<Params>;
   afterUpdate?(ctx: RequestContext, object: GraphObject): void;
   beforeDelete?(ctx: RequestContext, object: GraphObject): void;
   /** Default fields returned when the caller omits `?fields=`. */

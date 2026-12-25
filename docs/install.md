@@ -7,7 +7,7 @@
 One command (no clone and no Node.js needed):
 
 ```sh
-docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.2.0
+docker run --rm -p 127.0.0.1:4700:4700 -p 127.0.0.1:4743:4743 -v chatstage-data:/data ghcr.io/emresimseeek/chatstage:1.2.1
 ```
 
 You see three lines at the end of the log: the screen address (`http://127.0.0.1:4700`), the API address (HTTP `4700` and HTTPS `4743`), and the CA address (`http://127.0.0.1:4700/ca.pem`).
@@ -33,13 +33,13 @@ Next: open `http://127.0.0.1:4700` or point your application at `http://127.0.0.
 One command, no pre-created Secret required:
 
 ```sh
-helm install chatstage oci://ghcr.io/emresimseeek/charts/chatstage --version 1.2.0 --namespace chatstage --create-namespace
+helm install chatstage oci://ghcr.io/emresimseeek/charts/chatstage --version 1.2.1 --namespace chatstage --create-namespace
 ```
 
 If your application lives in another namespace, pass it in one place so `outboundHosts` and NetworkPolicy rules are derived automatically:
 
 ```sh
-helm install chatstage oci://ghcr.io/emresimseeek/charts/chatstage --version 1.2.0 --namespace chatstage --create-namespace \
+helm install chatstage oci://ghcr.io/emresimseeek/charts/chatstage --version 1.2.1 --namespace chatstage --create-namespace \
   --set application.namespace=app-test --set application.service=app --set application.port=8080
 ```
 

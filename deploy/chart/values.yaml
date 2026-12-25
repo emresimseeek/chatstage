@@ -3,7 +3,7 @@ fullnameOverride: ""
 
 image:
   repository: ghcr.io/emresimseeek/chatstage
-  tag: "1.2.0"
+  tag: "1.2.1"
   digest: ""
   pullPolicy: IfNotPresent
 

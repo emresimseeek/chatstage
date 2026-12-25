@@ -3,6 +3,7 @@
 // docs: business-messaging/whatsapp/business-phone-numbers/phone-numbers.md
 import type { GraphObject, SimContext } from '../../core/types.ts';
 import { resolvePublicBaseUrl } from '../../core/url.ts';
+import { phoneOverrideUrl } from '../../core/webhook-override.ts';
 import { findBusinessForWaba, findWabaForPhone, getSettings } from './state.ts';
 
 export const PHONE_DEFAULT_FIELDS: readonly string[] = [
@@ -31,21 +32,17 @@ export function computePhoneThroughput(phone: GraphObject): Record<string, unkno
 }
 
 export function computePhoneWebhookConfig(ctx: SimContext, phone: GraphObject): Record<string, unknown> {
-  if (
-    phone.fields.webhook_configuration
-    && typeof phone.fields.webhook_configuration === 'object'
-    && !Array.isArray(phone.fields.webhook_configuration)
-  ) {
-    return phone.fields.webhook_configuration as Record<string, unknown>;
-  }
+  // docs: business-messaging/whatsapp/webhooks/override.md
+  const own = phoneOverrideUrl(ctx.store, phone.id);
   const waba = findWabaForPhone(ctx, phone.id);
   const sub = waba ? ctx.store.getSubscribedApps(waba.id)[0] : undefined;
-  if (sub?.overrideCallbackUri) {
-    return { application: sub.overrideCallbackUri };
-  }
   const app = ctx.store.listApps()[0];
   const appSub = app ? ctx.store.getSubscriptions(app.id, 'whatsapp_business_account')[0] : undefined;
-  return { application: appSub?.callbackUrl ?? `${resolvePublicBaseUrl(ctx)}/webhooks` };
+  return {
+    ...(own ? { phone_number: own } : {}),
+    ...(sub?.overrideCallbackUri ? { whatsapp_business_account: sub.overrideCallbackUri } : {}),
+    application: appSub?.callbackUrl ?? `${resolvePublicBaseUrl(ctx)}/webhooks`,
+  };
 }
 
 export function computeWabaReviewStatus(waba: GraphObject): string {

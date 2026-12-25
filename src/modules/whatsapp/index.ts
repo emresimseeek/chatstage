@@ -24,6 +24,7 @@ import {
   handleUploadMedia,
 } from './media.ts';
 import { handleSendMessage } from './messages.ts';
+import { checkedPhoneCallback } from './phone-callback.ts';
 import { getPortfolioMessagingTier } from './limits.ts';
 import {
   PHONE_DEFAULT_FIELDS,
@@ -132,7 +133,10 @@ const whatsappModule: SimModule = {
   hooks: {
     [TYPE_PHONE]: {
       defaultFields: PHONE_DEFAULT_FIELDS,
-      beforeUpdate: (_ctx, _obj, params) => {
+      beforeUpdate: async (ctx, _obj, params) => {
+        if (params.webhook_configuration !== undefined) {
+          params = { ...params, webhook_configuration: await checkedPhoneCallback(ctx, params.webhook_configuration) };
+        }
         if (params.pin !== undefined && /^\d{6}$/.test(String(params.pin).trim())) {
           return { ...params, pin: String(params.pin).trim(), is_pin_enabled: true };
         }

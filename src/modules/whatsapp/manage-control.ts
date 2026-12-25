@@ -132,8 +132,7 @@ function handlePhoneWebhook(ctx: RequestContext, pathParams: Record<string, stri
   if (!phone || phone.type !== TYPE_PHONE) return controlError(404, 'not_found', 'Phone number not found.');
   const uri = asStr(ctx.req.params.override_callback_uri);
   const verifyToken = asStr(ctx.req.params.verify_token);
-  const existing = computePhoneWebhookConfig(ctx, phone);
-  const nextConfig: Record<string, unknown> = { ...existing };
+  const nextConfig: Record<string, unknown> = {};
   if (uri) {
     try {
       const u = new URL(uri);
@@ -142,8 +141,6 @@ function handlePhoneWebhook(ctx: RequestContext, pathParams: Record<string, stri
       return controlError(400, 'invalid_params', 'override_callback_uri must be a valid http or https URL.');
     }
     nextConfig.phone_number = uri;
-  } else {
-    delete nextConfig.phone_number;
   }
   const updated: GraphObject = {
     ...phone,
@@ -157,7 +154,7 @@ function handlePhoneWebhook(ctx: RequestContext, pathParams: Record<string, stri
   };
   ctx.store.putObject(updated);
   ctx.events.emit('business.updated', { type: TYPE_PHONE, id: phone.id });
-  return { status: 200, body: { webhook_configuration: nextConfig } };
+  return { status: 200, body: { webhook_configuration: computePhoneWebhookConfig(ctx, updated) } };
 }
 
 async function handlePhoneDisplayName(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {

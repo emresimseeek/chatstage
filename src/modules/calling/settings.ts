@@ -3,6 +3,7 @@
 // docs: business-messaging/whatsapp/calling/reference.md#configure-or-update-calling-settings
 import { unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
+import { phoneOverrideUrl } from '../../core/webhook-override.ts';
 import { callSchemaEnumError, validateSettingsRequestBody } from './schema.ts';
 import {
   parseAdditionalCodecs,
@@ -38,7 +39,7 @@ function hasCallsWebhookApp(ctx: SimContext, phoneId: string): boolean {
   const wabaId = findWabaIdForPhone(ctx, phoneId);
   for (const app of ctx.store.listApps()) {
     const objSub = ctx.store.getSubscribedApps(wabaId).find((entry) => entry.appId === app.id);
-    if (objSub?.overrideCallbackUri) return true;
+    if (objSub?.overrideCallbackUri || (objSub && phoneOverrideUrl(ctx.store, phoneId))) return true;
     const appSub = ctx.store.getSubscriptions(app.id, 'whatsapp_business_account')[0];
     if (!appSub || !appSub.active) continue;
     if (appSub.fields.length === 0 || appSub.fields.includes('calls')) return true;

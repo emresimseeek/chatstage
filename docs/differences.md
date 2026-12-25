@@ -56,6 +56,7 @@ Nothing in this repository copies or guarantees undocumented server quirks, live
 ## WhatsApp Cloud API
 
 - **Pricing and status webhooks**: defaults to the v24.0+ PMP model (`pricing_model: "PMP"`), omitting `conversation` unless within a free entry point window. Legacy consumers can set `status_version: "v23"` via `/_sim/whatsapp/settings`. Webhook error `href` uses `/documentation/business-messaging/whatsapp/support/error-codes`.
+- **Alternate callback addresses**: a phone number's address (`POST /{phone}` with `webhook_configuration`) is verified with `hub.challenge` and goes before the account's (`POST /{waba}/subscribed_apps`), which goes before the app's; template and account events always go to the app. An alternate address receives its fields also when the app is not subscribed to them; whether the real API requires the app's field subscription there has not been checked.
 - **BSUID responses**: sending via a BSUID `recipient` omits `wa_id` and returns `user_id`; a parent BSUID returns only `input` in `contacts`.
 - **Health defaults**: seeded phone numbers and WABAs default to `AVAILABLE` with no `errors[]` in `health_status`. Switch accounts or numbers to `unverified`, `locked`, `unregistered`, or `payment_missing` via `/_sim/whatsapp/*` state routes. `can_receive_call_sip` defaults to `AVAILABLE`.
 - **Default fields**:

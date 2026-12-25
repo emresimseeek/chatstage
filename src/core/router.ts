@@ -239,7 +239,7 @@ export class GraphRouter {
       delete params.method;
       for (const hook of this.#getHooks(obj.type)) {
         if (hook.beforeUpdate) {
-          params = hook.beforeUpdate(ctx, obj, params);
+          params = await hook.beforeUpdate(ctx, obj, params);
         }
       }
       if (isValidateOnly(params)) {
