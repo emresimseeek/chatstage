@@ -10,7 +10,7 @@ import type { AppRecord, IncomingRequest, TokenRecord } from './types.ts';
 export function extractAccessToken(req: IncomingRequest): string | null {
   const authHeader = req.headers.authorization;
   if (authHeader) {
-    const m = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    const m = /^(?:Bearer|OAuth)\s+(.+)$/i.exec(authHeader.trim());
     if (m?.[1]) {
       return m[1].trim();
     }
