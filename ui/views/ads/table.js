@@ -1,18 +1,44 @@
-// Expandable Campaigns -> Ad Sets -> Ads table with right-aligned metrics and keyboard nav.
+// Expandable Campaigns -> Ad Sets -> Ads tree table with kit styling and sticky totals row.
 import { clear, el } from '../../lib/dom.js';
 import { formatCount, formatMinorBudget, formatMoney } from '../../lib/ads-math.js';
 import { t } from '../../i18n/index.js';
-import { chevronIcon, statusPill, toggleSwitch } from '../../components/controls.js';
+import { button, emptyState, statusDot, toggle } from '../../components/kit.js';
+import { icon } from '../../components/icons.js';
+
+function statusState(status) {
+  const s = String(status || '').toUpperCase();
+  if (s === 'ACTIVE' || s === 'APPROVED') return 'ok';
+  if (s === 'DISAPPROVED' || s === 'REJECTED' || s === 'WITH_ISSUES' || s === 'ERROR') return 'bad';
+  if (s === 'PENDING_REVIEW' || s === 'IN_PROCESS' || s === 'LEARNING') return 'warn';
+  return 'off';
+}
+
+function statusLabel(status) {
+  const s = String(status || '').toUpperCase();
+  if (!s) return '—';
+  return s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+}
+
+function deliveryCell(status) {
+  return el('span', { class: 'ads-status' },
+    statusDot(statusState(status)),
+    el('span', {}, statusLabel(status)),
+  );
+}
 
 function metricCells(m, currency) {
-  const resText = m.results > 0 ? `${formatCount(m.results)} ${t(`ads.result.${m.resultType}`)}` : '—';
-  const cpr = m.results > 0 ? formatMoney(m.spend / m.results, currency) : '—';
+  const hasResults = Number(m.results) > 0;
+  const resText = hasResults ? `${formatCount(m.results)} ${t(`ads.result.${m.resultType}`)}` : '—';
+  const cpr = hasResults ? formatMoney(m.spend / m.results, currency) : '—';
+  const spendText = m.spend > 0 || m.impressions > 0 ? formatMoney(m.spend, currency) : '—';
+  const impText = m.impressions > 0 ? formatCount(m.impressions) : '—';
+  const clkText = m.clicks > 0 ? formatCount(m.clicks) : '—';
   return [
-    el('td', { class: 'num' }, resText),
-    el('td', { class: 'num' }, formatMoney(m.spend, currency)),
-    el('td', { class: 'num' }, formatCount(m.impressions)),
-    el('td', { class: 'num' }, formatCount(m.clicks)),
-    el('td', { class: 'num' }, cpr),
+    el('td', { class: 'k-right k-num' }, resText),
+    el('td', { class: 'k-right k-num' }, spendText),
+    el('td', { class: 'k-right k-num' }, impText),
+    el('td', { class: 'k-right k-num' }, clkText),
+    el('td', { class: 'k-right k-num' }, cpr),
   ];
 }
 
@@ -24,10 +50,10 @@ function budgetText(item, level, currency, parentCampaign) {
   if (level === 'adset' && parentCampaign && ((Number(parentCampaign.daily_budget) || 0) > 0 || (Number(parentCampaign.lifetime_budget) || 0) > 0)) {
     return t('ads.budget.cbo');
   }
-  return t('ads.budget.none');
+  return '—';
 }
 
-function makeEmptyMetrics() {
+function emptyMetrics() {
   return { spend: 0, impressions: 0, clicks: 0, results: 0, resultType: '' };
 }
 
@@ -38,30 +64,37 @@ export function renderAdsTable({
   onToggleExpand,
   onToggleStatus,
   onAddChild,
+  onCreateCampaign,
 }) {
   clear(container);
   const currency = state.account?.currency || 'USD';
+
   if (state.loading) {
-    container.appendChild(el('div', { class: 'empty-state' }, t('ads.loading')));
+    container.appendChild(emptyState({ message: t('ads.loading') }));
     return;
   }
   if (!state.campaigns.length) {
-    container.appendChild(el('div', { class: 'empty-state' }, t('ads.empty')));
+    container.appendChild(emptyState({
+      message: t('ads.empty'),
+      action: state.account && onCreateCampaign
+        ? button({ label: t('ads.createCampaign'), variant: 'main', onClick: onCreateCampaign })
+        : null,
+    }));
     return;
   }
 
   const flatRows = [];
-  const table = el('table', { class: 'data-table', role: 'treegrid' },
+  const tableEl = el('table', { class: 'k-table ads-tree-table', role: 'treegrid' },
     el('thead', {}, el('tr', {},
-      el('th', { class: 'sw-col' }, t('ads.col.onOff')),
+      el('th', { class: 'ads-col-toggle' }, ''),
       el('th', {}, t('ads.col.name')),
       el('th', {}, t('ads.col.delivery')),
-      el('th', { class: 'num' }, t('ads.col.budget')),
-      el('th', { class: 'num' }, t('ads.col.results')),
-      el('th', { class: 'num' }, t('ads.col.spend')),
-      el('th', { class: 'num' }, t('ads.col.impressions')),
-      el('th', { class: 'num' }, t('ads.col.clicks')),
-      el('th', { class: 'num' }, t('ads.col.cpr')),
+      el('th', { class: 'k-right' }, t('ads.col.budget')),
+      el('th', { class: 'k-right' }, t('ads.col.results')),
+      el('th', { class: 'k-right' }, t('ads.col.spend')),
+      el('th', { class: 'k-right' }, t('ads.col.impressions')),
+      el('th', { class: 'k-right' }, t('ads.col.clicks')),
+      el('th', { class: 'k-right' }, t('ads.col.cpr')),
     )),
   );
   const tbody = el('tbody');
@@ -70,20 +103,20 @@ export function renderAdsTable({
     const isSel = state.selected?.level === level && state.selected?.id === item.id;
     const isOn = (item.configured_status || item.status) === 'ACTIVE';
     const metricsMap = level === 'campaign' ? state.metrics.campaign : level === 'adset' ? state.metrics.adset : state.metrics.ad;
-    const m = metricsMap.get(item.id) || makeEmptyMetrics();
+    const m = metricsMap.get(item.id) || emptyMetrics();
 
     const expandBtn = hasExpand
       ? el('button', {
         type: 'button',
-        class: `expand-btn${isExpanded ? ' open' : ''}`,
+        class: `ads-expand${isExpanded ? ' is-open' : ''}`,
         'aria-label': t(isExpanded ? 'ads.collapse' : 'ads.expand'),
         'aria-expanded': isExpanded ? 'true' : 'false',
         onClick: (ev) => { ev.stopPropagation(); onToggleExpand(level, item.id); },
-      }, chevronIcon(13))
-      : el('span', { class: 'expand-spacer' });
+      }, icon.caretRight(12))
+      : el('span', { class: 'ads-expand-spacer' });
 
     const tr = el('tr', {
-      class: `clickable ads-level-${depth}${isSel ? ' selected' : ''}`,
+      class: `k-tr-click ads-row ads-depth-${depth}${isSel ? ' k-tr-on' : ''}`,
       tabindex: '0',
       'aria-selected': isSel ? 'true' : 'false',
       onClick: () => onSelect(level, item),
@@ -100,21 +133,28 @@ export function renderAdsTable({
         } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
           ev.preventDefault();
           const idx = flatRows.indexOf(tr);
-          const next = flatRows[idx + (ev.key === 'ArrowDown' ? 1 : -1)];
-          next?.focus();
+          flatRows[idx + (ev.key === 'ArrowDown' ? 1 : -1)]?.focus();
         }
       },
     },
-      el('td', { class: 'sw-col' }, toggleSwitch(isOn, (next) => onToggleStatus(level, item, next ? 'ACTIVE' : 'PAUSED'), item.name)),
-      el('td', {},
+      el('td', { class: 'ads-col-toggle' },
+        el('div', { class: 'ads-toggle-wrap' },
+          toggle({
+            checked: isOn,
+            ariaLabel: item.name || item.id,
+            onChange: (next) => onToggleStatus(level, item, next ? 'ACTIVE' : 'PAUSED'),
+          }),
+        ),
+      ),
+      el('td', { class: 'ads-col-name' },
         el('div', { class: 'ads-name-cell' },
           expandBtn,
-          el('span', { class: 'ads-name-text', title: item.name || item.id }, item.name || item.id),
+          el('span', { class: 'ads-name-text k-ellipsis', title: item.name || item.id }, item.name || item.id),
           el('span', { class: 'ads-level-tag' }, t(`ads.level.${level}`)),
         ),
       ),
-      el('td', {}, statusPill(item.effective_status || item.status)),
-      el('td', { class: 'num' }, budgetText(item, level, currency, parentCampaign)),
+      el('td', {}, deliveryCell(item.effective_status || item.status)),
+      el('td', { class: 'k-right k-num' }, budgetText(item, level, currency, parentCampaign)),
       ...metricCells(m, currency),
     );
     flatRows.push(tr);
@@ -128,9 +168,9 @@ export function renderAdsTable({
     const adsets = state.adsets.filter((a) => a.campaign_id === camp.id);
     if (adsets.length === 0) {
       tbody.appendChild(el('tr', { class: 'ads-empty-row' },
-        el('td', { colspan: '9', style: { paddingLeft: '52px' } },
-          el('span', {}, t('ads.emptyAdSets')), ' ',
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onAddChild('adset', camp.id) }, t('ads.addChildAdSet')),
+        el('td', { colspan: '9', class: 'ads-empty-indent-1' },
+          el('span', { class: 'k-muted' }, t('ads.emptyAdSets')),
+          button({ label: t('ads.addChildAdSet'), size: 'sm', onClick: () => onAddChild('adset', camp.id) }),
         ),
       ));
       continue;
@@ -142,9 +182,9 @@ export function renderAdsTable({
       const ads = state.ads.filter((a) => a.adset_id === adset.id);
       if (ads.length === 0) {
         tbody.appendChild(el('tr', { class: 'ads-empty-row' },
-          el('td', { colspan: '9', style: { paddingLeft: '76px' } },
-            el('span', {}, t('ads.emptyAds')), ' ',
-            el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onAddChild('ad', adset.id) }, t('ads.addChildAd')),
+          el('td', { colspan: '9', class: 'ads-empty-indent-2' },
+            el('span', { class: 'k-muted' }, t('ads.emptyAds')),
+            button({ label: t('ads.addChildAd'), size: 'sm', onClick: () => onAddChild('ad', adset.id) }),
           ),
         ));
         continue;
@@ -156,14 +196,16 @@ export function renderAdsTable({
   }
 
   const tot = state.totals;
-  tbody.appendChild(el('tr', { class: 'ads-totals-row' },
-    el('td', {}),
-    el('td', {}, t('ads.total')),
-    el('td', {}),
-    el('td', { class: 'num' }, '—'),
-    ...metricCells(tot, currency),
-  ));
+  const tfoot = el('tfoot', {},
+    el('tr', { class: 'ads-totals-row' },
+      el('td', {}),
+      el('td', {}, t('ads.total')),
+      el('td', {}),
+      el('td', { class: 'k-right k-num' }, '—'),
+      ...metricCells(tot, currency),
+    ),
+  );
 
-  table.appendChild(tbody);
-  container.appendChild(table);
+  tableEl.append(tbody, tfoot);
+  container.appendChild(el('div', { class: 'k-table-wrap' }, tableEl));
 }

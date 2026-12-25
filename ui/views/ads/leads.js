@@ -1,17 +1,30 @@
-// Lead forms tab: displays lead forms, fields, received leads, and customer submission form.
+// Lead forms tab: list panel on the left, detail panel on the right.
 import { api } from '../../lib/api.js';
 import { clear, el } from '../../lib/dom.js';
 import { formatDateTime } from '../../lib/format.js';
 import { loadWorld } from '../../lib/graph.js';
 import { getLang, t } from '../../i18n/index.js';
-import { copyableId, foldableJson, graphErrorBox, statusPill } from '../../components/controls.js';
-import { showToast } from '../../components/modals.js';
+import { graphErrorBox } from '../../components/controls.js';
+import { button, codeBlock, copyValue, emptyState, field, head, input, keyValue, listRow, panel, split, statusDot, toast } from '../../components/kit.js';
+
+function statusState(status) {
+  const s = String(status || '').toUpperCase();
+  if (s === 'ACTIVE') return 'ok';
+  if (s === 'ARCHIVED' || s === 'DELETED') return 'off';
+  return 'warn';
+}
+
+function statusLabel(status) {
+  const s = String(status || '').toUpperCase();
+  if (!s) return '—';
+  return s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+}
 
 export function createLeadsTab() {
-  const root = el('div', { class: 'sub-split' });
-  const listPane = el('div', { class: 'list-pane' });
-  const detailPane = el('div', { class: 'detail-pane', style: { background: 'var(--bg-surface)' } });
-  root.append(listPane, detailPane);
+  const listContent = el('div', { class: 'k-list' });
+  const listPanel = panel({ surface: 'list', className: 'ads-sub-list' }, listContent);
+  const detailPanel = panel({ className: 'ads-sub-detail' });
+  const root = split(listPanel, detailPanel, { className: 'ads-sub-split' });
 
   let forms = [];
   let selectedId = '';
@@ -34,8 +47,8 @@ export function createLeadsTab() {
       else renderDetail();
     } catch (err) {
       loading = false;
-      clear(listPane);
-      listPane.appendChild(el('div', { style: { padding: '12px' } }, graphErrorBox(err)));
+      clear(listContent);
+      listContent.appendChild(el('div', { class: 'ads-pad' }, graphErrorBox(err)));
     }
   }
 
@@ -50,39 +63,39 @@ export function createLeadsTab() {
   }
 
   function renderList() {
-    clear(listPane);
+    clear(listContent);
     if (loading) {
-      listPane.appendChild(el('div', { class: 'empty-state' }, t('ads.loading')));
+      listContent.appendChild(emptyState({ message: t('ads.loading') }));
       return;
     }
     if (forms.length === 0) {
-      listPane.appendChild(el('div', { class: 'empty-state' },
-        t('leads.emptyForms'),
-        collidedId ? el('div', { class: 'inline-hint', style: { marginTop: '8px' } }, t('leads.collisionNote')) : null,
-      ));
+      listContent.appendChild(emptyState({
+        message: collidedId ? `${t('leads.emptyForms')} ${t('leads.collisionNote')}` : t('leads.emptyForms'),
+      }));
       return;
     }
     for (const f of forms) {
       const qs = Array.isArray(f.questions) ? f.questions.length : 0;
-      listPane.appendChild(el('button', {
-        type: 'button',
-        class: `list-item${f.id === selectedId ? ' active' : ''}`,
-        onClick: () => { selectedId = f.id; renderList(); void loadSubmissions(f.id); },
-      },
-        el('div', { class: 'list-item-top' },
-          el('span', { class: 'list-item-title' }, f.name || f.id),
-          statusPill(f.status || 'ACTIVE', undefined, { hideWhenOk: true }),
-        ),
-        el('div', { class: 'list-item-sub mono' }, `${f.id} · ${qs} fields`),
-      ));
+      const isInactive = String(f.status || 'ACTIVE').toUpperCase() !== 'ACTIVE';
+      listContent.appendChild(listRow({
+        title: f.name || f.id,
+        subtitle: t('ads.fieldsCount', { n: qs }),
+        meta: isInactive ? statusDot(statusState(f.status)) : '',
+        active: f.id === selectedId,
+        onClick: () => {
+          selectedId = f.id;
+          renderList();
+          void loadSubmissions(f.id);
+        },
+      }));
     }
   }
 
   function renderDetail() {
-    clear(detailPane);
+    clear(detailPanel);
     const form = forms.find((f) => f.id === selectedId);
     if (!form) {
-      detailPane.appendChild(el('div', { class: 'empty-state' }, t('leads.selectForm')));
+      detailPanel.appendChild(emptyState({ message: t('leads.selectForm') }));
       return;
     }
     const questions = Array.isArray(form.questions) ? form.questions : [];
@@ -90,14 +103,16 @@ export function createLeadsTab() {
     const errHost = el('div');
 
     const submitForm = el('form', {
-      class: 'biz-section-body',
+      class: 'ads-lead-form',
       onSubmit: async (ev) => {
         ev.preventDefault();
         clear(errHost);
-        const answers = questions.map((q) => ({ name: q.key || q.type, values: [inputs.get(q.key || q.type)?.value.trim() || ''] })).filter((a) => a.values[0]);
+        const answers = questions
+          .map((q) => ({ name: q.key || q.type, values: [inputs.get(q.key || q.type)?.value.trim() || ''] }))
+          .filter((a) => a.values[0]);
         try {
           await api.submitLead(form.id, answers);
-          showToast(t('leads.submitted'), 'ok');
+          toast(t('leads.submitted'), 'ok');
           for (const inp of inputs.values()) inp.value = '';
           await loadSubmissions(form.id);
         } catch (err) {
@@ -107,42 +122,39 @@ export function createLeadsTab() {
     });
     for (const q of questions) {
       const key = q.key || q.type;
-      const inp = el('input', { type: 'text', class: 'input', placeholder: q.label || key });
+      const inp = input({ placeholder: q.label || key });
       inputs.set(key, inp);
-      submitForm.appendChild(el('label', { class: 'field-label' }, q.label || key, inp));
+      submitForm.appendChild(field({ label: q.label || key, control: inp }));
     }
-    submitForm.append(errHost, el('button', { type: 'submit', class: 'btn btn-primary btn-sm' }, t('leads.submitBtn')));
-
-    const fieldsCard = el('div', { class: 'biz-section' },
-      el('div', { class: 'biz-section-head' }, t('leads.fields')),
-      el('div', { class: 'biz-section-body' },
-        questions.map((q) => el('div', { class: 'detail-kv' },
-          el('span', {}, q.label || q.key || q.type),
-          el('span', { class: 'chip mono' }, q.type || 'CUSTOM'),
-        )),
-      ),
+    submitForm.append(
+      errHost,
+      el('div', { class: 'ads-lead-submit' }, button({ label: t('leads.submitBtn'), variant: 'main', type: 'submit' })),
     );
 
-    const leadsBody = el('div', { class: 'biz-section-body' });
+    const fieldsKv = keyValue(
+      questions.map((q) => ({ key: q.label || q.key || q.type, value: q.type || 'CUSTOM', mono: true })),
+    );
+
+    const leadsHost = el('div', { class: 'ads-lead-list' });
     if (submissions.length === 0) {
-      leadsBody.appendChild(el('div', { class: 'inline-hint' }, t('leads.emptyLeads')));
+      leadsHost.appendChild(el('div', { class: 'ads-note k-muted' }, t('leads.emptyLeads')));
     } else {
       const lang = getLang();
       for (const lead of submissions) {
-        const answersGrid = el('div', { class: 'lead-answers' });
+        const answersGrid = el('div', { class: 'ads-lead-answers' });
         for (const fd of lead.field_data || []) {
           const qDef = questions.find((q) => (q.key || q.type) === fd.name);
           answersGrid.append(
-            el('span', { class: 'lead-answer-label' }, qDef?.label || fd.name),
-            el('span', { class: 'lead-answer-val' }, (fd.values || []).join(', ') || '—'),
+            el('span', { class: 'k-muted' }, qDef?.label || fd.name),
+            el('span', { class: 'ads-lead-val' }, (fd.values || []).join(', ') || '—'),
           );
         }
-        leadsBody.appendChild(el('div', { class: 'lead-card-row' },
-          el('div', { class: 'detail-kv' },
-            copyableId(lead.id),
-            el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
-              el('span', { class: 'status-quiet' }, t(lead.is_organic ? 'leads.organic' : 'leads.paid')),
-              el('span', { class: 'inline-hint tabular' }, formatDateTime(lead.created_at, lang)),
+        leadsHost.appendChild(el('div', { class: 'ads-lead-row' },
+          el('div', { class: 'ads-lead-row-head' },
+            copyValue(lead.id),
+            el('div', { class: 'ads-lead-row-meta' },
+              el('span', { class: 'k-muted' }, t(lead.is_organic ? 'leads.organic' : 'leads.paid')),
+              el('span', { class: 'k-muted k-num' }, formatDateTime(lead.created_at, lang)),
             ),
           ),
           answersGrid,
@@ -150,22 +162,35 @@ export function createLeadsTab() {
       }
     }
 
-    const inner = el('div', { class: 'biz-detail-inner' },
-      el('div', { class: 'biz-detail-head' },
-        el('div', { class: 'biz-detail-title-wrap' },
-          el('h3', { class: 'biz-detail-title' }, form.name || form.id),
-          el('div', { class: 'biz-detail-subrow' }, copyableId(form.id), statusPill(form.status || 'ACTIVE')),
+    const header = head({
+      title: form.name || form.id,
+      actions: [el('span', { class: 'ads-status' }, statusDot(statusState(form.status || 'ACTIVE')), el('span', {}, statusLabel(form.status || 'ACTIVE')))],
+      ruled: true,
+    });
+
+    const body = el('div', { class: 'k-panel-body ads-detail-body' },
+      keyValue([{ key: 'ID', value: copyValue(form.id) }]),
+      el('div', { class: 'ads-lead-grid' },
+        el('div', { class: 'ads-detail-sec' },
+          el('div', { class: 'ads-detail-sec-head' }, t('leads.fields')),
+          fieldsKv,
         ),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void loadSubmissions(form.id) }, t('chat.refresh')),
+        el('div', { class: 'ads-detail-sec' },
+          el('div', { class: 'ads-detail-sec-head' }, t('leads.submitTitle')),
+          submitForm,
+        ),
       ),
-      el('div', { class: 'lead-grid' },
-        fieldsCard,
-        el('div', { class: 'biz-section' }, el('div', { class: 'biz-section-head' }, t('leads.submitTitle')), submitForm),
+      el('div', { class: 'ads-detail-sec' },
+        el('div', { class: 'ads-detail-sec-head' }, t('leads.submissions')),
+        leadsHost,
       ),
-      el('div', { class: 'biz-section' }, el('div', { class: 'biz-section-head' }, t('leads.submissions')), leadsBody),
-      foldableJson(t('ads.rawJson'), form, false),
+      el('details', { class: 'ads-fold' },
+        el('summary', { class: 'ads-fold-head' }, t('ads.rawJson')),
+        el('div', { class: 'ads-fold-body' }, codeBlock(form)),
+      ),
     );
-    detailPane.appendChild(inner);
+
+    detailPanel.append(header, body);
   }
 
   return {

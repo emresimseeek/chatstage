@@ -1,8 +1,8 @@
-// Plain modal form for creating and editing Campaign, AdSet, and Ad using Meta's Graph API fields.
+// Slide-over sheet form for creating and editing Campaign, AdSet, and Ad.
 import { clear, el } from '../../lib/dom.js';
 import { t } from '../../i18n/index.js';
 import { graphErrorBox } from '../../components/controls.js';
-import { closeModal, showToast } from '../../components/modals.js';
+import { button, field, input, select, sheet, toast } from '../../components/kit.js';
 
 const OBJECTIVES = ['OUTCOME_SALES', 'OUTCOME_LEADS', 'OUTCOME_TRAFFIC', 'OUTCOME_ENGAGEMENT', 'OUTCOME_AWARENESS', 'OUTCOME_APP_PROMOTION'];
 const BID_STRATEGIES = ['LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP', 'COST_CAP', 'LOWEST_COST_WITH_MIN_ROAS'];
@@ -10,108 +10,98 @@ const BILLING_EVENTS = ['IMPRESSIONS', 'LINK_CLICKS', 'POST_ENGAGEMENT', 'PAGE_L
 const OPT_GOALS = ['OFFSITE_CONVERSIONS', 'VALUE', 'LINK_CLICKS', 'LANDING_PAGE_VIEWS', 'IMPRESSIONS', 'REACH', 'LEAD_GENERATION', 'CONVERSATIONS', 'POST_ENGAGEMENT', 'APP_INSTALLS'];
 const SAC_OPTIONS = ['NONE', 'HOUSING', 'EMPLOYMENT', 'FINANCIAL_PRODUCTS_SERVICES', 'CREDIT', 'ISSUES_ELECTIONS_POLITICS'];
 
-function buildSelect(options, selectedVal) {
-  return el('select', { class: 'select' },
-    options.map((o) => el('option', { value: o, selected: String(selectedVal) === String(o) }, o)),
-  );
-}
-
 export function openAdsEntityModal({ mode, level, existing, parentId, state, onSubmit }) {
-  const root = document.getElementById('modal-root');
-  if (!root) return;
-  clear(root);
-
   const errHost = el('div');
-  const nameIn = el('input', { type: 'text', class: 'input', value: existing?.name || '', placeholder: `My ${level}` });
-  const statusSel = buildSelect(['ACTIVE', 'PAUSED', 'ARCHIVED'], existing?.configured_status || existing?.status || 'PAUSED');
+  const nameIn = input({ value: existing?.name || '', placeholder: `My ${level}`, required: true });
+  const statusSel = select({ options: ['ACTIVE', 'PAUSED', 'ARCHIVED'], value: existing?.configured_status || existing?.status || 'PAUSED' });
   const validateChk = el('input', { type: 'checkbox' });
 
   const fields = { nameIn, statusSel };
-  const body = el('div', { class: 'modal-body' },
-    el('div', { class: 'form-grid' },
-      el('label', { class: 'field-label' }, t('ads.form.name'), nameIn),
-      el('label', { class: 'field-label' }, t('ads.form.status'), statusSel),
+  const body = el('form', { class: 'ads-sheet-form' },
+    el('div', { class: 'ads-form-grid' },
+      field({ label: t('ads.form.name'), control: nameIn }),
+      field({ label: t('ads.form.status'), control: statusSel }),
     ),
   );
 
   if (level === 'campaign') {
-    fields.objSel = buildSelect(OBJECTIVES, existing?.objective || 'OUTCOME_SALES');
+    fields.objSel = select({ options: OBJECTIVES, value: existing?.objective || 'OUTCOME_SALES' });
     const curSac = Array.isArray(existing?.special_ad_categories) && existing.special_ad_categories[0] ? existing.special_ad_categories[0] : 'NONE';
-    fields.sacSel = buildSelect(SAC_OPTIONS, curSac);
-    fields.dailyIn = el('input', { type: 'number', class: 'input tabular', value: existing?.daily_budget ? String(existing.daily_budget) : '' });
-    fields.lifeIn = el('input', { type: 'number', class: 'input tabular', value: existing?.lifetime_budget ? String(existing.lifetime_budget) : '' });
+    fields.sacSel = select({ options: SAC_OPTIONS, value: curSac });
+    fields.dailyIn = input({ type: 'number', value: existing?.daily_budget ? String(existing.daily_budget) : '' });
+    fields.lifeIn = input({ type: 'number', value: existing?.lifetime_budget ? String(existing.lifetime_budget) : '' });
     body.append(
-      el('div', { class: 'form-grid' },
-        el('label', { class: 'field-label' }, t('ads.form.objective'), fields.objSel),
-        el('label', { class: 'field-label' }, t('ads.form.sac'), fields.sacSel),
-        el('label', { class: 'field-label' }, t('ads.form.dailyBudget'), fields.dailyIn),
-        el('label', { class: 'field-label' }, t('ads.form.lifetimeBudget'), fields.lifeIn),
+      el('div', { class: 'ads-form-grid' },
+        field({ label: t('ads.form.objective'), control: fields.objSel }),
+        field({ label: t('ads.form.sac'), control: fields.sacSel }),
+        field({ label: t('ads.form.dailyBudget'), control: fields.dailyIn }),
+        field({ label: t('ads.form.lifetimeBudget'), control: fields.lifeIn }),
       ),
-      el('div', { class: 'inline-hint' }, t('ads.form.budgetHint')),
+      el('div', { class: 'ads-note k-muted' }, t('ads.form.budgetHint')),
     );
   } else if (level === 'adset') {
-    const campOpts = state.campaigns.map((c) => el('option', { value: c.id, selected: (existing?.campaign_id || parentId || state.campaigns[0]?.id) === c.id }, c.name || c.id));
-    fields.campSel = el('select', { class: 'select', disabled: mode === 'edit' }, campOpts);
-    fields.optSel = buildSelect(OPT_GOALS, existing?.optimization_goal || 'OFFSITE_CONVERSIONS');
-    fields.billSel = buildSelect(BILLING_EVENTS, existing?.billing_event || 'IMPRESSIONS');
-    fields.bidSel = buildSelect(BID_STRATEGIES, existing?.bid_strategy || 'LOWEST_COST_WITHOUT_CAP');
-    fields.bidAmtIn = el('input', { type: 'number', class: 'input tabular', value: existing?.bid_amount ? String(existing.bid_amount) : '' });
-    fields.dailyIn = el('input', { type: 'number', class: 'input tabular', value: existing?.daily_budget ? String(existing.daily_budget) : '' });
-    fields.lifeIn = el('input', { type: 'number', class: 'input tabular', value: existing?.lifetime_budget ? String(existing.lifetime_budget) : '' });
+    const campOpts = state.campaigns.map((c) => ({ value: c.id, label: c.name || c.id }));
+    fields.campSel = select({ options: campOpts, value: existing?.campaign_id || parentId || state.campaigns[0]?.id || '', disabled: mode === 'edit' });
+    fields.optSel = select({ options: OPT_GOALS, value: existing?.optimization_goal || 'OFFSITE_CONVERSIONS' });
+    fields.billSel = select({ options: BILLING_EVENTS, value: existing?.billing_event || 'IMPRESSIONS' });
+    fields.bidSel = select({ options: BID_STRATEGIES, value: existing?.bid_strategy || 'LOWEST_COST_WITHOUT_CAP' });
+    fields.bidAmtIn = input({ type: 'number', value: existing?.bid_amount ? String(existing.bid_amount) : '' });
+    fields.dailyIn = input({ type: 'number', value: existing?.daily_budget ? String(existing.daily_budget) : '' });
+    fields.lifeIn = input({ type: 'number', value: existing?.lifetime_budget ? String(existing.lifetime_budget) : '' });
     const countries = existing?.targeting?.geo_locations?.countries?.join(', ') || 'US';
-    fields.countriesIn = el('input', { type: 'text', class: 'input', value: countries });
-    fields.ageMinIn = el('input', { type: 'number', class: 'input tabular', value: String(existing?.targeting?.age_min ?? 18) });
-    fields.ageMaxIn = el('input', { type: 'number', class: 'input tabular', value: String(existing?.targeting?.age_max ?? 65) });
-    fields.dsaBenIn = el('input', { type: 'text', class: 'input', value: existing?.dsa_beneficiary || '' });
-    fields.dsaPayIn = el('input', { type: 'text', class: 'input', value: existing?.dsa_payor || '' });
-    fields.promotedPageIn = el('input', { type: 'text', class: 'input', value: existing?.promoted_object?.page_id || state.pageId || '' });
+    fields.countriesIn = input({ value: countries });
+    fields.ageMinIn = input({ type: 'number', value: String(existing?.targeting?.age_min ?? 18) });
+    fields.ageMaxIn = input({ type: 'number', value: String(existing?.targeting?.age_max ?? 65) });
+    fields.dsaBenIn = input({ value: existing?.dsa_beneficiary || '' });
+    fields.dsaPayIn = input({ value: existing?.dsa_payor || '' });
+    fields.promotedPageIn = input({ value: existing?.promoted_object?.page_id || state.pageId || '' });
 
     body.append(
-      el('label', { class: 'field-label' }, t('ads.form.campaign'), fields.campSel),
-      el('div', { class: 'form-grid' },
-        el('label', { class: 'field-label' }, t('ads.form.optGoal'), fields.optSel),
-        el('label', { class: 'field-label' }, t('ads.form.billingEvent'), fields.billSel),
-        el('label', { class: 'field-label' }, t('ads.form.bidStrategy'), fields.bidSel),
-        el('label', { class: 'field-label' }, t('ads.form.bidAmount'), fields.bidAmtIn),
-        el('label', { class: 'field-label' }, t('ads.form.dailyBudget'), fields.dailyIn),
-        el('label', { class: 'field-label' }, t('ads.form.lifetimeBudget'), fields.lifeIn),
+      field({ label: t('ads.form.campaign'), control: fields.campSel }),
+      el('div', { class: 'ads-form-grid' },
+        field({ label: t('ads.form.optGoal'), control: fields.optSel }),
+        field({ label: t('ads.form.billingEvent'), control: fields.billSel }),
+        field({ label: t('ads.form.bidStrategy'), control: fields.bidSel }),
+        field({ label: t('ads.form.bidAmount'), control: fields.bidAmtIn }),
+        field({ label: t('ads.form.dailyBudget'), control: fields.dailyIn }),
+        field({ label: t('ads.form.lifetimeBudget'), control: fields.lifeIn }),
       ),
-      el('div', { class: 'inline-hint' }, t('ads.form.budgetHint')),
-      el('div', { class: 'form-grid' },
-        el('label', { class: 'field-label' }, t('ads.form.countries'), fields.countriesIn),
-        el('label', { class: 'field-label' }, t('ads.form.promotedPage'), fields.promotedPageIn),
-        el('label', { class: 'field-label' }, t('ads.form.ageMin'), fields.ageMinIn),
-        el('label', { class: 'field-label' }, t('ads.form.ageMax'), fields.ageMaxIn),
-        el('label', { class: 'field-label' }, t('ads.form.dsaBeneficiary'), fields.dsaBenIn),
-        el('label', { class: 'field-label' }, t('ads.form.dsaPayor'), fields.dsaPayIn),
+      el('div', { class: 'ads-note k-muted' }, t('ads.form.budgetHint')),
+      el('div', { class: 'ads-form-grid' },
+        field({ label: t('ads.form.countries'), control: fields.countriesIn }),
+        field({ label: t('ads.form.promotedPage'), control: fields.promotedPageIn }),
+        field({ label: t('ads.form.ageMin'), control: fields.ageMinIn }),
+        field({ label: t('ads.form.ageMax'), control: fields.ageMaxIn }),
+        field({ label: t('ads.form.dsaBeneficiary'), control: fields.dsaBenIn }),
+        field({ label: t('ads.form.dsaPayor'), control: fields.dsaPayIn }),
       ),
     );
   } else {
-    const adsetOpts = state.adsets.map((a) => el('option', { value: a.id, selected: (existing?.adset_id || parentId || state.adsets[0]?.id) === a.id }, a.name || a.id));
-    fields.adsetSel = el('select', { class: 'select', disabled: mode === 'edit' }, adsetOpts);
+    const adsetOpts = state.adsets.map((a) => ({ value: a.id, label: a.name || a.id }));
+    fields.adsetSel = select({ options: adsetOpts, value: existing?.adset_id || parentId || state.adsets[0]?.id || '', disabled: mode === 'edit' });
     const crOpts = [
-      el('option', { value: '__new__' }, t('ads.form.creativeNew')),
-      ...state.creatives.map((c) => el('option', { value: c.id, selected: (existing?.creative?.id || '') === c.id }, c.name || c.id)),
+      { value: '__new__', label: t('ads.form.creativeNew') },
+      ...state.creatives.map((c) => ({ value: c.id, label: c.name || c.id })),
     ];
-    fields.crSel = el('select', { class: 'select' }, crOpts);
-    fields.crTitleIn = el('input', { type: 'text', class: 'input', value: '' });
-    fields.crBodyIn = el('textarea', { class: 'textarea', rows: '2' });
-    fields.crLinkIn = el('input', { type: 'text', class: 'input', value: 'https://example.invalid/shop' });
-    const inlineWrap = el('div', { class: 'form-grid', hidden: Boolean(existing?.creative?.id) },
-      el('label', { class: 'field-label' }, t('ads.form.creativeTitle'), fields.crTitleIn),
-      el('label', { class: 'field-label' }, t('ads.form.creativeLink'), fields.crLinkIn),
-      el('label', { class: 'field-label', style: { gridColumn: '1 / -1' } }, t('ads.form.creativeBody'), fields.crBodyIn),
+    fields.crSel = select({ options: crOpts, value: existing?.creative?.id || '__new__' });
+    fields.crTitleIn = input({ value: '' });
+    fields.crBodyIn = el('textarea', { class: 'k-textarea', rows: '2' });
+    fields.crLinkIn = input({ value: 'https://example.invalid/shop' });
+    const inlineWrap = el('div', { class: 'ads-form-grid', hidden: Boolean(existing?.creative?.id) },
+      field({ label: t('ads.form.creativeTitle'), control: fields.crTitleIn }),
+      field({ label: t('ads.form.creativeLink'), control: fields.crLinkIn }),
+      el('div', { class: 'ads-form-span' }, field({ label: t('ads.form.creativeBody'), control: fields.crBodyIn })),
     );
     fields.crSel.addEventListener('change', () => { inlineWrap.hidden = fields.crSel.value !== '__new__'; });
     body.append(
-      el('label', { class: 'field-label' }, t('ads.form.adset'), fields.adsetSel),
-      el('label', { class: 'field-label' }, t('ads.form.creative'), fields.crSel),
+      field({ label: t('ads.form.adset'), control: fields.adsetSel }),
+      field({ label: t('ads.form.creative'), control: fields.crSel }),
       inlineWrap,
     );
   }
 
   body.append(
-    el('label', { class: 'check-row' }, validateChk, el('span', {}, t('ads.form.validateOnly'))),
+    el('label', { class: 'ads-check' }, validateChk, el('span', {}, t('ads.form.validateOnly'))),
     errHost,
   );
 
@@ -160,42 +150,44 @@ export function openAdsEntityModal({ mode, level, existing, parentId, state, onS
     return p;
   }
 
-  const submitBtn = el('button', { type: 'submit', class: 'btn btn-primary' }, t(mode === 'edit' ? 'ads.form.save' : 'ads.form.create'));
-  const titleKey = mode === 'edit' ? 'ads.form.editTitle' : 'ads.form.createTitle';
-  const form = el('form', {
-    class: 'modal-panel ads-form-modal',
-    onSubmit: async (ev) => {
-      ev.preventDefault();
-      clear(errHost);
-      submitBtn.disabled = true;
-      try {
-        const res = await onSubmit(buildPayload(), validateChk.checked);
-        if (validateChk.checked) {
-          showToast(t('ads.form.validatedOk'), 'ok');
-        } else {
-          showToast(t('ads.saved'), 'ok');
-          closeModal();
-        }
-        void res;
-      } catch (err) {
-        errHost.appendChild(graphErrorBox(err));
-      } finally {
-        submitBtn.disabled = false;
-      }
-    },
-  },
-    el('div', { class: 'modal-header' },
-      el('h3', { class: 'modal-title' }, t(titleKey, { level: t(`ads.level.${level}`) })),
-      el('button', { type: 'button', class: 'icon-btn', 'aria-label': t('chat.close'), onClick: closeModal }, '×'),
-    ),
-    body,
-    el('div', { class: 'modal-footer' },
-      el('button', { type: 'button', class: 'btn', onClick: closeModal }, t('chat.cancel')),
-      submitBtn,
-    ),
-  );
+  let sh = { close: () => {} };
+  const submitBtn = button({
+    label: t(mode === 'edit' ? 'ads.form.save' : 'ads.form.create'),
+    variant: 'main',
+    onClick: () => void handleSubmit(),
+  });
 
-  const backdrop = el('div', { class: 'modal-backdrop', onClick: (e) => { if (e.target === backdrop) closeModal(); } }, form);
-  root.appendChild(backdrop);
+  async function handleSubmit() {
+    clear(errHost);
+    submitBtn.disabled = true;
+    try {
+      await onSubmit(buildPayload(), validateChk.checked);
+      if (validateChk.checked) {
+        toast(t('ads.form.validatedOk'), 'ok');
+      } else {
+        toast(t('ads.saved'), 'ok');
+        sh.close();
+      }
+    } catch (err) {
+      errHost.appendChild(graphErrorBox(err));
+    } finally {
+      submitBtn.disabled = false;
+    }
+  }
+
+  body.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    void handleSubmit();
+  });
+
+  const titleKey = mode === 'edit' ? 'ads.form.editTitle' : 'ads.form.createTitle';
+  sh = sheet({
+    title: t(titleKey, { level: t(`ads.level.${level}`) }),
+    body,
+    footer: [
+      button({ label: t('chat.cancel'), variant: 'quiet', onClick: () => sh.close() }),
+      submitBtn,
+    ],
+  });
   nameIn.focus();
 }
