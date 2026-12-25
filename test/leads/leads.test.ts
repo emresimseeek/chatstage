@@ -95,7 +95,7 @@ describe('leads module', () => {
   it('enforces leads_retrieval permission error when reading leads', async () => {
     const h = createHarness();
     try {
-      const denied = await h.router.handle(makeReq('GET', `/${FORM_ID}/leads`, SEED_SECRETS.pageToken));
+      const denied = await h.router.handle(makeReq('GET', `/${FORM_ID}/leads`, SEED_SECRETS.limitedPageToken));
       assert.equal(denied.status, 403);
       assert.equal((denied.body as { error: { code: number } }).error.code, 200);
     } finally {
@@ -168,7 +168,7 @@ describe('leads module', () => {
   it('requires pages_manage_ads to read or create leadgen_forms', async () => {
     const h = createHarness();
     try {
-      const denied = await h.router.handle(makeReq('GET', `/${SEED_IDS.pageId}/leadgen_forms`, SEED_SECRETS.pageToken));
+      const denied = await h.router.handle(makeReq('GET', `/${SEED_IDS.pageId}/leadgen_forms`, SEED_SECRETS.limitedPageToken));
       assert.equal(denied.status, 403);
       assert.equal((denied.body as { error: { code: number; message: string } }).error.code, 200);
       assert.equal((denied.body as { error: { message: string } }).error.message, '(#200) Requires pages_manage_ads permission to manage the object');

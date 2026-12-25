@@ -128,6 +128,8 @@ function applyServerSecrets(store: SimStore, clock: Clock, next: ServerSecrets, 
   replaceSeedSecretToken(store, [SEED_SECRETS.pageToken, previous?.pageToken ?? ''], next.pageToken, { type: 'page', userId: SEED_IDS.userId, pageId: SEED_IDS.pageId, scopes: ['pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages'], expiresAt: null }, nowSec);
   replaceSeedSecretToken(store, [SEED_SECRETS.systemToken, previous?.systemToken ?? ''], next.systemToken, { type: 'system_user', userId: SEED_IDS.userId, scopes: defaultScopes, expiresAt: null }, nowSec);
 
+  store.deleteToken(SEED_SECRETS.limitedPageToken);
+
   const page = store.getObject(SEED_IDS.pageId);
   if (page) {
     store.putObject({ ...page, fields: { ...page.fields, access_token: next.pageToken }, updated: clock.nowMs() });

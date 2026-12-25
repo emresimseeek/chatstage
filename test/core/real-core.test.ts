@@ -163,19 +163,19 @@ describe('real API core behaviour', () => {
       assert.equal(appDefault.status, 200);
       assert.ok((appDefault.body as { link?: string }).link);
 
-      const pageRead = await h.router.handle(makeReq({ path: `/${SEED_IDS.pageId}`, token: SEED_SECRETS.pageToken }));
+      const pageRead = await h.router.handle(makeReq({ path: `/${SEED_IDS.pageId}`, token: SEED_SECRETS.limitedPageToken }));
       assert.equal(pageRead.status, 400);
       assert.equal((pageRead.body as { error: { code: number } }).error.code, 100);
 
-      const mePage = await h.router.handle(makeReq({ path: '/me', token: SEED_SECRETS.pageToken }));
+      const mePage = await h.router.handle(makeReq({ path: '/me', token: SEED_SECRETS.limitedPageToken }));
       assert.equal(mePage.status, 400);
       assert.equal((mePage.body as { error: { code: number } }).error.code, 100);
 
-      const pageFeed = await h.router.handle(makeReq({ path: `/${SEED_IDS.pageId}/feed`, token: SEED_SECRETS.pageToken }));
+      const pageFeed = await h.router.handle(makeReq({ path: `/${SEED_IDS.pageId}/feed`, token: SEED_SECRETS.limitedPageToken }));
       assert.equal(pageFeed.status, 400);
       assert.equal((pageFeed.body as { error: { code: number } }).error.code, 10);
 
-      const leadForms = await h.router.handle(makeReq({ path: `/${SEED_IDS.pageId}/leadgen_forms`, token: SEED_SECRETS.pageToken }));
+      const leadForms = await h.router.handle(makeReq({ path: `/${SEED_IDS.pageId}/leadgen_forms`, token: SEED_SECRETS.limitedPageToken }));
       assert.equal(leadForms.status, 403);
       assert.equal((leadForms.body as { error: { code: number } }).error.code, 200);
 

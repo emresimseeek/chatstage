@@ -21,6 +21,8 @@ export const SEED_SECRETS = {
   appSecret: 'sim-app-secret-0001',
   userToken: 'sim-user-token-0001',
   pageToken: 'sim-page-token-0001',
+  /** Local mode only: a Page token whose user declined reading and lead permissions. */
+  limitedPageToken: 'sim-limited-page-token-0001',
   systemToken: 'sim-system-token-0001',
 } as const;
 
@@ -82,13 +84,15 @@ function seedGranularScopes(scopes: readonly string[]): Array<{ scope: string; t
 
 function seedTokens(ctx: SimContext, nowSec: number): void {
   const allScopes = [
-    'public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata',
+    'public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'pages_read_engagement',
     'pages_manage_ads', 'page_events', 'leads_retrieval', 'catalog_management',
     'instagram_basic', 'instagram_manage_messages', 'instagram_manage_comments', 'instagram_content_publish',
     'whatsapp_business_management', 'whatsapp_business_messaging', 'whatsapp_business_manage_events',
     'business_management', 'ads_management', 'ads_read',
   ];
-  const pageScopes = [
+  // A Page token carries what its user granted; without the ad account permissions here, so that a refusal can be tried.
+  const pageScopes = allScopes.filter((scope) => scope !== 'ads_management' && scope !== 'ads_read');
+  const limitedPageScopes = [
     'pages_show_list', 'pages_messaging', 'pages_manage_metadata',
     'instagram_basic', 'instagram_manage_messages',
   ];
@@ -99,8 +103,12 @@ function seedTokens(ctx: SimContext, nowSec: number): void {
   });
   ctx.store.putToken({
     token: SEED_SECRETS.pageToken, appId: SEED_IDS.appId, type: 'page', userId: SEED_IDS.userId, pageId: SEED_IDS.pageId,
-    // Intentionally omits pages_read_engagement and pages_manage_ads to match restricted Page tokens in tests.
     scopes: pageScopes, granularScopes: seedGranularScopes(pageScopes),
+    expiresAt: null, isValid: true, issuedAt: nowSec,
+  });
+  ctx.store.putToken({
+    token: SEED_SECRETS.limitedPageToken, appId: SEED_IDS.appId, type: 'page', userId: SEED_IDS.userId, pageId: SEED_IDS.pageId,
+    scopes: limitedPageScopes, granularScopes: seedGranularScopes(limitedPageScopes),
     expiresAt: null, isValid: true, issuedAt: nowSec,
   });
   ctx.store.putToken({
