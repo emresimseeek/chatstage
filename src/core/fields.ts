@@ -1,0 +1,165 @@
+// Parser for Graph API field expansion expressions:
+// e.g. `id,name,adsets.limit(5).after(cursor){id,name,ads.limit(2){id}}`.
+import { invalidParameter } from './errors.ts';
+
+export interface FieldModifier {
+  name: string;
+  args: string[];
+}
+
+export interface FieldSelection {
+  name: string;
+  modifiers: FieldModifier[];
+  subfields?: FieldSelection[];
+}
+
+const MAX_DEPTH = 12;
+const MAX_FIELDS = 200;
+
+class FieldParser {
+  readonly #input: string;
+  #pos = 0;
+  #total = 0;
+
+  constructor(input: string) {
+    this.#input = input;
+  }
+
+  parseList(depth: number, stopAtBrace: boolean): FieldSelection[] {
+    if (depth > MAX_DEPTH) {
+      throw invalidParameter('Field expansion exceeds maximum nesting depth', 'fields');
+    }
+    const items: FieldSelection[] = [];
+    this.#skipWs();
+    if (stopAtBrace && this.#peek() === '}') {
+      return items;
+    }
+    while (this.#pos < this.#input.length) {
+      this.#skipWs();
+      const item = this.#parseItem(depth);
+      items.push(item);
+      this.#total += 1;
+      if (this.#total > MAX_FIELDS) {
+        throw invalidParameter('Too many fields requested', 'fields');
+      }
+      this.#skipWs();
+      const ch = this.#peek();
+      if (ch === ',') {
+        this.#pos += 1;
+        continue;
+      }
+      if (stopAtBrace && ch === '}') {
+        return items;
+      }
+      if (ch === undefined) {
+        if (stopAtBrace) {
+          throw invalidParameter('Unclosed brace in fields parameter', 'fields');
+        }
+        return items;
+      }
+      throw invalidParameter(`Unexpected character '${ch}' in fields parameter`, 'fields');
+    }
+    if (stopAtBrace) {
+      throw invalidParameter('Unclosed brace in fields parameter', 'fields');
+    }
+    return items;
+  }
+
+  #parseItem(depth: number): FieldSelection {
+    const name = this.#readIdent();
+    if (name.length === 0) {
+      throw invalidParameter('Expected field name in fields parameter', 'fields');
+    }
+    const modifiers: FieldModifier[] = [];
+    while (this.#peek() === '.') {
+      this.#pos += 1;
+      const modName = this.#readIdent();
+      if (modName.length === 0) {
+        throw invalidParameter(`Expected modifier name after '.' on field '${name}'`, 'fields');
+      }
+      const args: string[] = [];
+      if (this.#peek() === '(') {
+        this.#pos += 1;
+        args.push(...this.#readArgs());
+      }
+      modifiers.push({ name: modName, args });
+    }
+    this.#skipWs();
+    let subfields: FieldSelection[] | undefined;
+    if (this.#peek() === '{') {
+      this.#pos += 1;
+      subfields = this.parseList(depth + 1, true);
+      if (this.#peek() !== '}') {
+        throw invalidParameter(`Expected '}' after nested fields for '${name}'`, 'fields');
+      }
+      this.#pos += 1;
+    }
+    return { name, modifiers, ...(subfields ? { subfields } : {}) };
+  }
+
+  #readArgs(): string[] {
+    const start = this.#pos;
+    let depth = 1;
+    while (this.#pos < this.#input.length && depth > 0) {
+      const ch = this.#input[this.#pos];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      this.#pos += 1;
+    }
+    if (depth !== 0) {
+      throw invalidParameter('Unclosed parenthesis in fields modifier', 'fields');
+    }
+    const raw = this.#input.slice(start, this.#pos - 1).trim();
+    if (raw.length === 0) {
+      return [];
+    }
+    return raw.split(',').map((part) => part.trim());
+  }
+
+  #readIdent(): string {
+    const start = this.#pos;
+    while (this.#pos < this.#input.length) {
+      const ch = this.#input[this.#pos] ?? '';
+      if (/[A-Za-z0-9_]/.test(ch)) {
+        this.#pos += 1;
+      } else {
+        break;
+      }
+    }
+    return this.#input.slice(start, this.#pos);
+  }
+
+  #skipWs(): void {
+    while (this.#pos < this.#input.length && /\s/.test(this.#input[this.#pos] ?? '')) {
+      this.#pos += 1;
+    }
+  }
+
+  #peek(): string | undefined {
+    return this.#input[this.#pos];
+  }
+}
+
+export function parseFields(raw: string | null | undefined): FieldSelection[] {
+  if (!raw || raw.trim().length === 0) {
+    return [];
+  }
+  return new FieldParser(raw.trim()).parseList(0, false);
+}
+
+export function getModifier(selection: FieldSelection, name: string): FieldModifier | undefined {
+  return selection.modifiers.find((m) => m.name === name);
+}
+
+export function getNumericModifier(selection: FieldSelection, name: string): number | undefined {
+  const mod = getModifier(selection, name);
+  const arg = mod?.args[0];
+  if (arg === undefined) {
+    return undefined;
+  }
+  const parsed = Number.parseInt(arg, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw invalidParameter(`Modifier ${name} expects a non-negative integer`, 'fields');
+  }
+  return parsed;
+}

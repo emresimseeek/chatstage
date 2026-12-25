@@ -1,0 +1,218 @@
+// Shared engine and module contracts for meta-sim.
+// Every module under src/modules/<name>/ depends on these types only.
+import type { Clock } from './clock.ts';
+import type { FaultManager } from './faults.ts';
+import type { IdSource } from './ids.ts';
+import type { EventBus } from './events.ts';
+import type { SpecRegistry } from './spec.ts';
+import type { SimStore } from './store.ts';
+import type { UsageTracker } from './usage.ts';
+import type { WebhookDispatcher } from './webhooks.ts';
+
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+export type Params = Record<string, unknown>;
+
+export interface UploadedFile {
+  fieldName: string;
+  filename: string;
+  contentType: string;
+  data: Buffer;
+}
+
+export interface GraphObject {
+  id: string;
+  type: string;
+  fields: Record<string, unknown>;
+  created: number;
+  updated: number;
+  deleted: boolean;
+}
+
+export interface AppRecord {
+  id: string;
+  name: string;
+  secret: string;
+  created: number;
+}
+
+export type TokenType = 'app' | 'user' | 'page' | 'system_user';
+
+export interface TokenRecord {
+  token: string;
+  appId: string;
+  type: TokenType;
+  userId?: string;
+  pageId?: string;
+  scopes: string[];
+  expiresAt: number | null;
+  isValid: boolean;
+  issuedAt: number;
+}
+
+export interface WebhookSubscription {
+  appId: string;
+  object: string;
+  callbackUrl: string;
+  verifyToken: string;
+  fields: string[];
+  active: boolean;
+  updatedAt: number;
+}
+
+export interface SubscribedAppRecord {
+  objectId: string;
+  appId: string;
+  subscribedFields: string[];
+  overrideCallbackUri?: string;
+  verifyToken?: string;
+  updatedAt: number;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  appId: string;
+  object: string;
+  objectId: string;
+  field: string;
+  callbackUrl: string;
+  payload: string;
+  signature: string;
+  attempt: number;
+  status: 'pending' | 'delivered' | 'failed' | 'dropped';
+  httpStatus: number | null;
+  error: string | null;
+  nextRetryAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MediaRecord {
+  id: string;
+  ownerId: string;
+  mimeType: string;
+  sha256: string;
+  fileSize: number;
+  data: Buffer;
+  createdAt: number;
+}
+
+export interface SimEvent {
+  id: string;
+  type: string;
+  timestamp: number;
+  data: Record<string, unknown>;
+}
+
+export interface SimConfig {
+  host: string;
+  httpPort: number;
+  httpsPort: number;
+  publicUrl: string;
+  httpPublicUrl: string;
+  tlsNames: string[];
+  caOutPath: string;
+  trustPaths: string[];
+  dataDir: string;
+  controlFrom: string[];
+  maxBodyBytes: number;
+  maxBatchSize: number;
+  webhookTimeoutMs: number;
+  logRequests: boolean;
+}
+
+export interface SimContext {
+  config: SimConfig;
+  spec: SpecRegistry;
+  store: SimStore;
+  clock: Clock;
+  ids: IdSource;
+  events: EventBus;
+  webhooks: WebhookDispatcher;
+  faults: FaultManager;
+  usage: UsageTracker;
+  /** Reset handler registered by server to re-run seed after wiping store. */
+  resetWorld?: () => void;
+}
+
+export interface IncomingRequest {
+  method: string;
+  rawMethod: string;
+  host: string;
+  path: string;
+  version: string;
+  explicitVersion: boolean;
+  segments: string[];
+  query: URLSearchParams;
+  headers: Record<string, string>;
+  params: Params;
+  files: UploadedFile[];
+  rawBody: Buffer;
+  remoteAddress: string;
+  isHttps: boolean;
+  isBatchItem?: boolean;
+}
+
+export interface OutgoingResponse {
+  status: number;
+  headers?: Record<string, string>;
+  body: unknown;
+  raw?: Buffer;
+  contentType?: string;
+}
+
+export interface RequestContext extends SimContext {
+  req: IncomingRequest;
+  token: TokenRecord | null;
+  app: AppRecord | null;
+  traceId: string;
+  responseHeaders: Record<string, string>;
+  /** Dispatches a synthetic Graph request internally (used by batch). */
+  dispatchGraph?: (sub: IncomingRequest) => Promise<OutgoingResponse>;
+}
+
+export type RouteHandler = (
+  ctx: RequestContext,
+  pathParams: Record<string, string>,
+) => Promise<OutgoingResponse> | OutgoingResponse;
+
+export interface Route {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | '*';
+  /** Pattern relative to version prefix, e.g. `/oauth/access_token`, `/me/accounts`, `/:id/subscribed_apps`. */
+  pattern: string;
+  /** If true, handler may be called without a valid access token. */
+  public?: boolean;
+  /** Required token scope(s) if authenticated. */
+  scopes?: string[];
+  /** Marks edge coverage as simulated (e.g. `Page/subscribed_apps`). */
+  coverage?: string[];
+  handler: RouteHandler;
+}
+
+export interface NodeHooks {
+  beforeCreate?(ctx: RequestContext, params: Params): Params;
+  afterCreate?(ctx: RequestContext, object: GraphObject): void;
+  beforeUpdate?(ctx: RequestContext, object: GraphObject, params: Params): Params;
+  afterUpdate?(ctx: RequestContext, object: GraphObject): void;
+  beforeDelete?(ctx: RequestContext, object: GraphObject): void;
+  /** Computed fields, asked only when the caller names them. */
+  read?: Record<string, (ctx: RequestContext, object: GraphObject) => unknown>;
+}
+
+export interface SimModule {
+  name: string;
+  /** Exact routes that are not node/edge shaped, or that need their own handling. Checked before the generic engine. */
+  routes?: Route[];
+  /** Around the generic engine, by specification type or `Type/edge`. */
+  hooks?: Record<string, NodeHooks>;
+  /** Control calls under /_sim/<name>/... for the screen. */
+  control?: Route[];
+  /** Objects this module puts into a new world. */
+  seed?(ctx: SimContext): void;
+}

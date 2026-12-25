@@ -1,0 +1,121 @@
+// Cursor-based pagination (before, after, limit, next/previous URLs, summary).
+import { invalidParameter } from './errors.ts';
+
+export const DEFAULT_PAGE_LIMIT = 25;
+export const MAX_PAGE_LIMIT = 1000;
+
+export interface PagingInput {
+  limit?: number;
+  after?: string;
+  before?: string;
+  summary?: boolean;
+}
+
+export interface PagedResult<T> {
+  data: T[];
+  paging?: {
+    cursors: {
+      before: string;
+      after: string;
+    };
+    previous?: string;
+    next?: string;
+  };
+  summary?: {
+    total_count: number;
+  };
+}
+
+export function encodeCursor(index: number): string {
+  return Buffer.from(`idx:${index}`, 'utf8').toString('base64url');
+}
+
+export function decodeCursor(cursor: string): number {
+  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const m = /^idx:(\d+)$/.exec(decoded);
+  if (!m?.[1]) {
+    throw invalidParameter(`Invalid paging cursor: ${cursor}`, 'after');
+  }
+  return Number.parseInt(m[1], 10);
+}
+
+export function parseLimit(raw: unknown, fallback = DEFAULT_PAGE_LIMIT): number {
+  if (raw === undefined || raw === null || raw === '') {
+    return fallback;
+  }
+  const parsed = typeof raw === 'number' ? raw : Number.parseInt(String(raw), 10);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw invalidParameter('limit must be a positive integer', 'limit');
+  }
+  return Math.min(parsed, MAX_PAGE_LIMIT);
+}
+
+export function parsePagingParams(query: URLSearchParams, params: Record<string, unknown>): PagingInput {
+  const limitRaw = query.get('limit') ?? params.limit;
+  const afterRaw = query.get('after') ?? (typeof params.after === 'string' ? params.after : undefined);
+  const beforeRaw = query.get('before') ?? (typeof params.before === 'string' ? params.before : undefined);
+  const summaryRaw = query.get('summary') ?? params.summary;
+  const summary =
+    summaryRaw === 'true' || summaryRaw === '1' || summaryRaw === 'total_count' || summaryRaw === true;
+  return {
+    limit: parseLimit(limitRaw),
+    ...(afterRaw ? { after: afterRaw } : {}),
+    ...(beforeRaw ? { before: beforeRaw } : {}),
+    ...(summary ? { summary: true } : {}),
+  };
+}
+
+function buildPageUrl(baseUrl: string, query: URLSearchParams, paramName: 'after' | 'before', cursor: string): string {
+  const next = new URLSearchParams(query);
+  next.delete('after');
+  next.delete('before');
+  next.set(paramName, cursor);
+  return `${baseUrl}?${next.toString()}`;
+}
+
+export function paginate<T>(
+  items: readonly T[],
+  input: PagingInput,
+  baseUrl?: string,
+  baseQuery?: URLSearchParams,
+): PagedResult<T> {
+  const limit = input.limit ?? DEFAULT_PAGE_LIMIT;
+  let start = 0;
+  let end = items.length;
+
+  if (input.after) {
+    start = Math.min(items.length, decodeCursor(input.after) + 1);
+    end = Math.min(items.length, start + limit);
+  } else if (input.before) {
+    const beforeIdx = decodeCursor(input.before);
+    end = Math.max(0, Math.min(items.length, beforeIdx));
+    start = Math.max(0, end - limit);
+  } else {
+    end = Math.min(items.length, limit);
+  }
+
+  const slice = items.slice(start, end);
+  const result: PagedResult<T> = { data: slice };
+
+  if (slice.length > 0) {
+    const beforeCursor = encodeCursor(start);
+    const afterCursor = encodeCursor(end - 1);
+    const paging: NonNullable<PagedResult<T>['paging']> = {
+      cursors: { before: beforeCursor, after: afterCursor },
+    };
+    if (baseUrl && baseQuery) {
+      if (start > 0) {
+        paging.previous = buildPageUrl(baseUrl, baseQuery, 'before', beforeCursor);
+      }
+      if (end < items.length) {
+        paging.next = buildPageUrl(baseUrl, baseQuery, 'after', afterCursor);
+      }
+    }
+    result.paging = paging;
+  }
+
+  if (input.summary) {
+    result.summary = { total_count: items.length };
+  }
+  return result;
+}

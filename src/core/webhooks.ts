@@ -1,0 +1,280 @@
+// Webhook verification (hub.challenge), signing (X-Hub-Signature-256), retries and delivery log.
+// docs: business-messaging/whatsapp/webhooks/create-webhook-endpoint.md
+// docs: business-messaging/whatsapp/webhooks/overview.md
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import type { Clock } from './clock.ts';
+import type { EventBus } from './events.ts';
+import type { FaultManager } from './faults.ts';
+import type { IdSource } from './ids.ts';
+import type { SimStore } from './store.ts';
+import type { WebhookDelivery } from './types.ts';
+
+const RETRY_DELAYS_MS = [1000, 5000, 30000, 120000];
+const MAX_PAYLOAD_BYTES = 3 * 1024 * 1024;
+
+export interface WebhookHttpResult {
+  status: number | null;
+  body: string;
+  error: string | null;
+}
+
+export type WebhookTransport = (options: {
+  method: 'GET' | 'POST';
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+  ca?: Buffer[];
+}) => Promise<WebhookHttpResult>;
+
+export function signWebhookPayload(payload: string, appSecret: string): string {
+  const digest = createHmac('sha256', appSecret).update(payload, 'utf8').digest('hex');
+  return `sha256=${digest}`;
+}
+
+export function defaultWebhookTransport(options: {
+  method: 'GET' | 'POST';
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+  ca?: Buffer[];
+}): Promise<WebhookHttpResult> {
+  return new Promise((resolve) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(options.url);
+    } catch {
+      resolve({ status: null, body: '', error: `Invalid callback URL: ${options.url}` });
+      return;
+    }
+    const isHttps = parsed.protocol === 'https:';
+    const sender = isHttps ? httpsRequest : httpRequest;
+    const req = sender(
+      parsed,
+      {
+        method: options.method,
+        headers: options.headers,
+        timeout: options.timeoutMs,
+        ...(isHttps && options.ca && options.ca.length > 0 ? { ca: options.ca } : {}),
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? null,
+            body: Buffer.concat(chunks).toString('utf8'),
+            error: null,
+          });
+        });
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Webhook request timed out'));
+    });
+    req.on('error', (err) => {
+      resolve({ status: null, body: '', error: err.message });
+    });
+    if (options.body !== undefined) {
+      req.write(options.body);
+    }
+    req.end();
+  });
+}
+
+export interface WebhookDispatcherOptions {
+  store: SimStore;
+  clock: Clock;
+  ids: IdSource;
+  events: EventBus;
+  faults: FaultManager;
+  trustPaths: string[];
+  timeoutMs: number;
+  transport?: WebhookTransport;
+}
+
+export class WebhookDispatcher {
+  readonly #store: SimStore;
+  readonly #clock: Clock;
+  readonly #ids: IdSource;
+  readonly #events: EventBus;
+  readonly #faults: FaultManager;
+  readonly #timeoutMs: number;
+  readonly #transport: WebhookTransport;
+  readonly #caCerts: Buffer[];
+
+  constructor(options: WebhookDispatcherOptions) {
+    this.#store = options.store;
+    this.#clock = options.clock;
+    this.#ids = options.ids;
+    this.#events = options.events;
+    this.#faults = options.faults;
+    this.#timeoutMs = options.timeoutMs;
+    this.#transport = options.transport ?? defaultWebhookTransport;
+    this.#caCerts = options.trustPaths.map((p) => readFileSync(p));
+  }
+
+  async verifyEndpoint(callbackUrl: string, verifyToken: string): Promise<{ ok: boolean; error?: string }> {
+    const challenge = this.#ids.nextId();
+    let target: URL;
+    try {
+      target = new URL(callbackUrl);
+    } catch {
+      return { ok: false, error: 'Invalid callback_url' };
+    }
+    target.searchParams.set('hub.mode', 'subscribe');
+    target.searchParams.set('hub.challenge', challenge);
+    target.searchParams.set('hub.verify_token', verifyToken);
+
+    const res = await this.#transport({
+      method: 'GET',
+      url: target.toString(),
+      headers: { Accept: 'text/plain' },
+      timeoutMs: this.#timeoutMs,
+      ca: this.#caCerts,
+    });
+    if (res.status !== 200) {
+      return { ok: false, error: res.error ?? `Expected HTTP 200, got ${String(res.status)}` };
+    }
+    if (res.body.trim() !== challenge) {
+      return { ok: false, error: 'Challenge mismatch' };
+    }
+    return { ok: true };
+  }
+
+  async dispatch(input: {
+    object: string;
+    objectId: string;
+    field: string;
+    payload: Record<string, unknown>;
+    appId?: string;
+  }): Promise<WebhookDelivery[]> {
+    const json = JSON.stringify(input.payload);
+    if (Buffer.byteLength(json, 'utf8') > MAX_PAYLOAD_BYTES) {
+      throw new Error('Webhook payload exceeds 3 MB limit');
+    }
+    const apps = input.appId
+      ? [this.#store.getApp(input.appId)].filter((a) => a !== null)
+      : this.#store.listApps();
+    const results: WebhookDelivery[] = [];
+
+    for (const app of apps) {
+      const targetUrl = this.#resolveCallbackUrl(app.id, input.object, input.objectId, input.field);
+      if (!targetUrl) continue;
+      const now = this.#clock.nowMs();
+      const signature = signWebhookPayload(json, app.secret);
+      const delivery: WebhookDelivery = {
+        id: this.#ids.nextOpaque('wh'),
+        appId: app.id,
+        object: input.object,
+        objectId: input.objectId,
+        field: input.field,
+        callbackUrl: targetUrl,
+        payload: json,
+        signature,
+        attempt: 0,
+        status: 'pending',
+        httpStatus: null,
+        error: null,
+        nextRetryAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (this.#faults.shouldDropWebhook(input.objectId, input.field)) {
+        delivery.status = 'dropped';
+        delivery.error = 'Dropped by fault rule';
+        this.#store.putWebhookDelivery(delivery);
+        this.#events.emit('webhook.dropped', { id: delivery.id, object: input.object, field: input.field });
+        results.push(delivery);
+        continue;
+      }
+      await this.#attemptDelivery(delivery);
+      results.push(delivery);
+    }
+    return results;
+  }
+
+  #resolveCallbackUrl(appId: string, object: string, objectId: string, field: string): string | null {
+    const subscribedApps = this.#store.getSubscribedApps(objectId);
+    const objSub = subscribedApps.find((entry) => entry.appId === appId);
+    const appSub = this.#store.getSubscriptions(appId, object)[0];
+    if (objSub?.overrideCallbackUri) {
+      return objSub.overrideCallbackUri;
+    }
+    if (!appSub || !appSub.active) {
+      return null;
+    }
+    if (appSub.fields.length > 0 && !appSub.fields.includes(field)) {
+      return null;
+    }
+    if (objSub && objSub.subscribedFields.length > 0 && !objSub.subscribedFields.includes(field)) {
+      return null;
+    }
+    return appSub.callbackUrl;
+  }
+
+  async #attemptDelivery(delivery: WebhookDelivery): Promise<void> {
+    delivery.attempt += 1;
+    delivery.updatedAt = this.#clock.nowMs();
+    const res = await this.#transport({
+      method: 'POST',
+      url: delivery.callbackUrl,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Hub-Signature-256': delivery.signature,
+        'Content-Length': String(Buffer.byteLength(delivery.payload, 'utf8')),
+      },
+      body: delivery.payload,
+      timeoutMs: this.#timeoutMs,
+      ca: this.#caCerts,
+    });
+    delivery.httpStatus = res.status;
+    delivery.error = res.error;
+    if (res.status !== null && res.status >= 200 && res.status < 300) {
+      delivery.status = 'delivered';
+      delivery.nextRetryAt = null;
+    } else {
+      const delay = RETRY_DELAYS_MS[delivery.attempt - 1];
+      if (delay !== undefined) {
+        delivery.status = 'pending';
+        delivery.nextRetryAt = this.#clock.nowMs() + delay;
+      } else {
+        delivery.status = 'failed';
+        delivery.nextRetryAt = null;
+      }
+    }
+    this.#store.putWebhookDelivery(delivery);
+    this.#events.emit(`webhook.${delivery.status}`, {
+      id: delivery.id,
+      object: delivery.object,
+      objectId: delivery.objectId,
+      field: delivery.field,
+      attempt: delivery.attempt,
+      httpStatus: delivery.httpStatus,
+    });
+  }
+
+  async processDueRetries(): Promise<number> {
+    const now = this.#clock.nowMs();
+    const deliveries = this.#store.listWebhookDeliveries(500);
+    let processed = 0;
+    for (const delivery of deliveries) {
+      if (delivery.status === 'pending' && delivery.nextRetryAt !== null && delivery.nextRetryAt <= now) {
+        await this.#attemptDelivery(delivery);
+        processed += 1;
+      }
+    }
+    return processed;
+  }
+
+  async replay(deliveryId: string): Promise<WebhookDelivery | null> {
+    const existing = this.#store.getWebhookDelivery(deliveryId);
+    if (!existing) return null;
+    await this.#attemptDelivery(existing);
+    return existing;
+  }
+}
