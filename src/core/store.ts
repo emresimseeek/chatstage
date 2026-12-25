@@ -438,6 +438,14 @@ export class SimStore {
     const capped = Math.max(1, Math.min(limit, 1000));
     return (this.#db.prepare('SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at FROM webhook_deliveries ORDER BY created_at DESC LIMIT ?').all(capped) as SqlRow[]).map((r) => this.#rowToDelivery(r));
   }
+  listDueWebhookDeliveries(nowMs: number, limit = 200): WebhookDelivery[] {
+    const capped = Math.max(1, Math.min(limit, 500));
+    return (this.#db.prepare("SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at FROM webhook_deliveries WHERE status = 'pending' AND next_retry_at IS NOT NULL AND next_retry_at <= ? ORDER BY next_retry_at ASC LIMIT ?").all(nowMs, capped) as SqlRow[]).map((r) => this.#rowToDelivery(r));
+  }
+  countPendingWebhookDeliveries(): number {
+    const row = this.#db.prepare("SELECT COUNT(*) AS cnt FROM webhook_deliveries WHERE status = 'pending'").get() as SqlRow | undefined;
+    return asNum(row ?? {}, 'cnt');
+  }
   #rowToDelivery(r: SqlRow): WebhookDelivery {
     return {
       id: asStr(r, 'id'), appId: asStr(r, 'app_id'), object: asStr(r, 'object'), objectId: asStr(r, 'object_id'), field: asStr(r, 'field'),

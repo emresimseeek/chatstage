@@ -317,7 +317,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   const access = new AccessController(config, store);
   const events = new EventBus(clock, ids);
   const faults = new FaultManager();
-  const usage = new UsageTracker();
+  const usage = new UsageTracker({ clock });
   const webhooks = new WebhookDispatcher({
     store, clock, ids, events, faults, trustPaths: config.trustPaths,
     timeoutMs: config.webhookTimeoutMs, mode: config.mode, outboundHosts: config.outboundHosts,

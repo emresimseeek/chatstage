@@ -269,6 +269,47 @@ async function handleCoreControl(
   return handleDataControl(sim, req, res, method, subPath, url);
 }
 
+async function handleLimitsControl(
+  sim: SimContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+  method: string,
+  subPath: string,
+): Promise<boolean> {
+  if (subPath === '/limits' && method === 'GET') {
+    sendJson(res, 200, sim.usage.limits.snapshot());
+    return true;
+  }
+  if (subPath === '/limits' && method === 'POST') {
+    const params = await readJsonParams(req, sim.config.maxBodyBytes);
+    const enabled = typeof params.enabled === 'boolean' ? params.enabled : undefined;
+    const rules = params.rules && typeof params.rules === 'object' && !Array.isArray(params.rules)
+      ? (params.rules as Record<string, { enabled?: boolean; limit?: number; windowMs?: number }>)
+      : undefined;
+    sendJson(res, 200, sim.usage.limits.update({ enabled, rules }));
+    return true;
+  }
+  if (subPath === '/limits/exhaust' && method === 'POST') {
+    const params = await readJsonParams(req, sim.config.maxBodyBytes);
+    const ruleKey = typeof params.ruleKey === 'string' ? params.ruleKey.trim() : '';
+    const bucketKey = typeof params.bucketKey === 'string' && params.bucketKey.trim() ? params.bucketKey.trim() : undefined;
+    const counter = sim.usage.limits.exhaust(ruleKey, bucketKey);
+    if (!counter) { sendControlError(res, 404, 'not_found', `Unknown limit rule '${ruleKey}'`); return true; }
+    sendJson(res, 200, { ok: true, counter, snapshot: sim.usage.limits.snapshot() });
+    return true;
+  }
+  if (subPath === '/limits/reset' && method === 'POST') {
+    const params = await readJsonParams(req, sim.config.maxBodyBytes);
+    const bucketKey = typeof params.bucketKey === 'string' && params.bucketKey.trim() ? params.bucketKey.trim() : undefined;
+    const ruleKey = typeof params.ruleKey === 'string' && params.ruleKey.trim() ? params.ruleKey.trim() : undefined;
+    if (params.all === true) sim.usage.limits.resetAll();
+    else sim.usage.limits.reset(bucketKey, ruleKey);
+    sendJson(res, 200, { ok: true, snapshot: sim.usage.limits.snapshot() });
+    return true;
+  }
+  return false;
+}
+
 async function handleDataControl(
   sim: SimContext,
   req: IncomingMessage,
@@ -319,12 +360,14 @@ async function handleDataControl(
     sendJson(res, 200, sim.faults.setState((await readJsonParams(req, sim.config.maxBodyBytes)) as Partial<FaultState>));
     return true;
   }
+  if (await handleLimitsControl(sim, req, res, method, subPath)) return true;
   if (subPath === '/clock' && method === 'GET') { sendJson(res, 200, { nowMs: sim.clock.nowMs(), iso: sim.clock.nowIso() }); return true; }
   if (subPath === '/clock' && method === 'POST') {
     const params = await readJsonParams(req, sim.config.maxBodyBytes);
     if (typeof params.setNowMs === 'number') sim.clock.setNowMs(params.setNowMs);
     if (typeof params.advanceMs === 'number') sim.clock.advanceMs(params.advanceMs);
-    sendJson(res, 200, { nowMs: sim.clock.nowMs(), iso: sim.clock.nowIso() });
+    const retried = await sim.webhooks.processDueRetries();
+    sendJson(res, 200, { nowMs: sim.clock.nowMs(), iso: sim.clock.nowIso(), webhooksRetried: retried });
     return true;
   }
   if (subPath === '/objects' && method === 'GET') {

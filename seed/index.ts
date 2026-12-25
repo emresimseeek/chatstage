@@ -33,7 +33,11 @@ function putSeedNode(ctx: SimContext, id: string, type: string, fields: Record<s
 function seedObjects(ctx: SimContext, now: number): void {
   ctx.store.putApp({ id: SEED_IDS.appId, name: 'Example Local App', secret: SEED_SECRETS.appSecret, created: now });
   putSeedNode(ctx, SEED_IDS.appId, 'Application', { name: 'Example Local App', category: 'Business', link: 'https://example.invalid/app' }, now);
-  putSeedNode(ctx, SEED_IDS.businessId, 'Business', { name: 'Example Retail Group', verification_status: 'verified' }, now);
+  putSeedNode(ctx, SEED_IDS.businessId, 'Business', {
+    name: 'Example Retail Group',
+    verification_status: 'verified',
+    whatsapp_business_manager_messaging_limit: 'TIER_250',
+  }, now);
   putSeedNode(ctx, SEED_IDS.userId, 'User', { name: 'Ada Example' }, now);
   putSeedNode(ctx, SEED_IDS.igUserId, 'IGUser', { username: 'example_retail', name: 'Example Retail' }, now);
   putSeedNode(ctx, SEED_IDS.pageId, 'Page', {
@@ -50,7 +54,7 @@ function seedObjects(ctx: SimContext, now: number): void {
   putSeedNode(ctx, SEED_IDS.phoneId, 'WhatsAppBusinessPhoneNumber', {
     display_phone_number: '+1 555-010-0070', verified_name: 'Example Retail', quality_rating: 'GREEN', status: 'CONNECTED',
     code_verification_status: 'VERIFIED', name_status: 'APPROVED', account_mode: 'SANDBOX', platform_type: 'CLOUD_API',
-    messaging_limit_tier: 'TIER_1K', is_official_business_account: false,
+    messaging_limit_tier: 'TIER_250', whatsapp_business_manager_messaging_limit: 'TIER_250', is_official_business_account: false,
   }, now);
   putSeedNode(ctx, SEED_IDS.adAccountId, 'AdAccount', {
     account_id: '100000000080', name: 'Example Retail Ads', currency: 'USD', account_status: 1, timezone_name: 'UTC',

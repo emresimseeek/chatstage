@@ -23,7 +23,6 @@ import {
 import { unwrapListType } from './spec.ts';
 import type { GraphObject, IncomingRequest, NodeHooks, OutgoingResponse, Params, RequestContext, SimContext, SimModule } from './types.ts';
 import { isValidateOnly, validateParams } from './validate.ts';
-
 export { collectSimulatedEdges, isEdgeSimulated, matchPattern, nodeType, type CompiledRoute };
 
 export class GraphRouter {
@@ -93,7 +92,7 @@ export class GraphRouter {
         const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, false);
         ctx.token = auth.token;
         ctx.app = auth.app;
-        Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id));
+        Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, undefined, undefined, undefined, { enforce: true }));
         if (req.method === 'POST' && req.params.batch !== undefined) {
           return this.#finalize(await handleBatchRequest(ctx), responseHeaders, req);
         }
@@ -116,7 +115,8 @@ export class GraphRouter {
       const nodeId = req.segments[0] ?? '';
       const edgeName = req.segments[1];
       const targetObj = this.#sim.store.getObject(nodeId);
-      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, nodeId, undefined, targetObj?.type));
+      const usageOpts = this.#sim.usage.routeOptions(this.#sim.store, nodeId, edgeName, targetObj?.type);
+      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, nodeId, usageOpts.useCaseType, targetObj?.type, usageOpts));
 
       if (this.#sim.faults.isAccountRestricted(nodeId)) {
         throw new GraphError({ status: 403, code: 1404163, type: 'OAuthException', message: `Account ${nodeId} is restricted` });
@@ -131,6 +131,8 @@ export class GraphRouter {
       throw unknownPath(`/${req.segments.slice(1).join('/')}`);
     } catch (err) {
       if (err instanceof GraphError) {
+      const attached = (err as GraphError & { responseHeaders?: Record<string, string> }).responseHeaders;
+      if (attached) Object.assign(responseHeaders, attached);
         applyErrorHeaders(responseHeaders, err);
         if (!responseHeaders['X-App-Usage'] && err.code !== 104 && err.code !== 190 && err.code < 130000) {
           Object.assign(responseHeaders, this.#sim.usage.headers(appIdForUsage));
@@ -189,7 +191,8 @@ export class GraphRouter {
       if (!entry.route.public && ctx.token && targetObj) {
         assertNodeEdgePermission(ctx, targetObj, req.segments[1], req.method);
       }
-      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, targetId, undefined, targetObj?.type));
+      const usageOpts = this.#sim.usage.routeOptions(this.#sim.store, targetId, req.segments[1], targetObj?.type);
+      Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, targetId, usageOpts.useCaseType, targetObj?.type, usageOpts));
       return this.#finalize(await entry.route.handler(ctx, matched), responseHeaders, req);
     }
     return null;

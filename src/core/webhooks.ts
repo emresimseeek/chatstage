@@ -10,8 +10,10 @@ import type { IdSource } from './ids.ts';
 import { outboundRequest } from './outbound.ts';
 import type { SimStore } from './store.ts';
 import type { WebhookDelivery, WebhookSkipReason } from './types.ts';
+import { getRetrySchedule, MAX_PENDING_DELIVERIES, WEBHOOK_RETRY_SCHEDULES } from './webhook-retry.ts';
 
-const RETRY_DELAYS_MS = [1000, 5000, 30000, 120000];
+export { WEBHOOK_RETRY_SCHEDULES };
+
 const MAX_PAYLOAD_BYTES = 3 * 1024 * 1024;
 const MAX_RESPONSE_BODY_CHARS = 512;
 const MAX_SKIPPED_LOG = 200;
@@ -372,6 +374,7 @@ export class WebhookDispatcher {
       allowHosts: this.#outboundHosts,
       maxBytes: this.#outboundMaxBytes,
     });
+    const now = this.#clock.nowMs();
     delivery.responseTimeMs = Math.max(0, Math.round(performance.now() - startedAt));
     delivery.responseBody = res.body ? res.body.slice(0, MAX_RESPONSE_BODY_CHARS) : '';
     delivery.httpStatus = res.status;
@@ -380,14 +383,7 @@ export class WebhookDispatcher {
       delivery.status = 'delivered';
       delivery.nextRetryAt = null;
     } else {
-      const delay = RETRY_DELAYS_MS[delivery.attempt - 1];
-      if (delay !== undefined) {
-        delivery.status = 'pending';
-        delivery.nextRetryAt = this.#clock.nowMs() + delay;
-      } else {
-        delivery.status = 'failed';
-        delivery.nextRetryAt = null;
-      }
+      this.#scheduleRetryOrFail(delivery, now);
     }
     this.#store.putWebhookDelivery(delivery);
     this.#events.emit(`webhook.${delivery.status}`, {
@@ -400,15 +396,46 @@ export class WebhookDispatcher {
     });
   }
 
-  async processDueRetries(): Promise<number> {
+  #scheduleRetryOrFail(delivery: WebhookDelivery, now: number): void {
+    const schedule = getRetrySchedule(delivery.object);
+    const elapsed = Math.max(0, now - delivery.createdAt);
+    const delay = schedule.delaysMs[delivery.attempt - 1];
+    if (schedule.alertAfterMs !== undefined && elapsed >= schedule.alertAfterMs) {
+      this.#events.emit('webhook.alert', {
+        id: delivery.id, appId: delivery.appId, object: delivery.object,
+        objectId: delivery.objectId, elapsedMs: elapsed, reason: 'delivery_failing_15m',
+      });
+    }
+    if (elapsed < schedule.maxWindowMs && delay !== undefined && this.#store.countPendingWebhookDeliveries() < MAX_PENDING_DELIVERIES) {
+      const remaining = schedule.maxWindowMs - elapsed;
+      delivery.status = 'pending';
+      delivery.nextRetryAt = now + Math.min(delay, Math.max(1, remaining));
+      return;
+    }
+    delivery.status = 'failed';
+    delivery.nextRetryAt = null;
+    if (schedule.disableOnExhaust) {
+      this.#store.deleteSubscribedApp(delivery.objectId, delivery.appId);
+      this.#events.emit('webhook.disabled', {
+        id: delivery.id, appId: delivery.appId, object: delivery.object,
+        objectId: delivery.objectId, reason: 'failed_for_1_hour',
+      });
+      this.#pushSkipped({
+        id: this.#ids.nextOpaque('whskip'), appId: delivery.appId, object: delivery.object,
+        objectId: delivery.objectId, field: delivery.field, reasonCode: 'webhooks_disabled',
+        message: `Webhooks disabled: ${delivery.object} ${delivery.objectId} unsubscribed after 1 hour of failed deliveries`,
+        fixRoute: this.#objectFixRoute(delivery.object, delivery.objectId, delivery.appId), at: now,
+      });
+    }
+  }
+
+  async processDueRetries(limit = 200): Promise<number> {
     const now = this.#clock.nowMs();
-    const deliveries = this.#store.listWebhookDeliveries(500);
+    const deliveries = this.#store.listDueWebhookDeliveries(now, limit);
     let processed = 0;
     for (const delivery of deliveries) {
-      if (delivery.status === 'pending' && delivery.nextRetryAt !== null && delivery.nextRetryAt <= now) {
-        await this.#attemptDelivery(delivery);
-        processed += 1;
-      }
+      await this.#attemptDelivery(delivery);
+      processed += 1;
     }
     return processed;
   }
