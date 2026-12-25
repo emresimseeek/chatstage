@@ -5,6 +5,7 @@ import { join, resolve, sep } from 'node:path';
 import {
   isSameOriginRequest,
   resolveClientAddress,
+  shouldUseSecureCookie,
   type AccessController,
   type AuthResult,
 } from '../core/access.ts';
@@ -102,6 +103,7 @@ async function handleAuthControl(
   res: ServerResponse,
   method: string,
   subPath: string,
+  isHttps: boolean,
 ): Promise<boolean> {
   const access = opts.access;
   if (subPath === '/auth/status' && method === 'GET') {
@@ -128,7 +130,7 @@ async function handleAuthControl(
     const password = typeof params.password === 'string' ? params.password : '';
     const xff = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'] : undefined;
     const clientIp = resolveClientAddress(req.socket.remoteAddress ?? '', xff, sim.config.trustedProxies);
-    const result = access.attemptLogin(password, clientIp);
+    const result = access.attemptLogin(password, clientIp, shouldUseSecureCookie(req, isHttps, sim.config));
     if (!result.ok) {
       const headers = result.retryAfterSec ? { 'Retry-After': String(result.retryAfterSec) } : undefined;
       sendControlError(res, result.status, result.status === 429 ? 'rate_limited' : 'invalid_credentials', result.error ?? 'Login failed', headers);
@@ -142,7 +144,7 @@ async function handleAuthControl(
       sendControlError(res, 403, 'forbidden_origin', 'Cross-origin logout request blocked');
       return true;
     }
-    const clearCookie = access ? access.logout(req) : undefined;
+    const clearCookie = access ? access.logout(req, shouldUseSecureCookie(req, isHttps, sim.config)) : undefined;
     sendJson(res, 200, { ok: true }, clearCookie ? { 'Set-Cookie': clearCookie } : undefined);
     return true;
   }
@@ -446,12 +448,12 @@ export function createControlHandler(
   router: GraphRouter,
   modules: readonly SimModule[],
   opts: ControlOptions = {},
-): (req: IncomingMessage, res: ServerResponse, pathname: string) => Promise<boolean> {
-  return async (req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> => {
+): (req: IncomingMessage, res: ServerResponse, pathname: string, isHttps?: boolean) => Promise<boolean> {
+  return async (req: IncomingMessage, res: ServerResponse, pathname: string, isHttps = false): Promise<boolean> => {
     const method = (req.method ?? 'GET').toUpperCase();
     const url = new URL(req.url ?? pathname, 'http://127.0.0.1');
     const subPath = pathname.slice('/_sim'.length) || '/';
-    if (await handleAuthControl(sim, opts, req, res, method, subPath)) {
+    if (await handleAuthControl(sim, opts, req, res, method, subPath, isHttps)) {
       return true;
     }
     const auth: AuthResult = opts.access ? opts.access.authenticate(req) : { authenticated: true, authType: 'none' };

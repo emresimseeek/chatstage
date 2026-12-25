@@ -184,6 +184,36 @@ export function buildSessionCookie(token: string, maxAgeSeconds: number, secure 
   return parts.join('; ');
 }
 
+export function isLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (trimmed.startsWith('[')) {
+    const end = trimmed.indexOf(']');
+    return end > 0 && trimmed.slice(1, end) === '::1';
+  }
+  const name = trimmed.split(':')[0] ?? '';
+  return name === '127.0.0.1' || name === 'localhost' || name === '::1';
+}
+
+export function shouldUseSecureCookie(
+  req: IncomingMessage,
+  isHttps: boolean,
+  config: Pick<SimConfig, 'publicUrl' | 'trustedProxies'>,
+): boolean {
+  if (isHttps) return true;
+  const peer = normalizeIp(req.socket?.remoteAddress ?? '');
+  if (config.trustedProxies.length > 0 && isIpInList(peer, config.trustedProxies)) {
+    const rawProto = req.headers['x-forwarded-proto'];
+    const first = (Array.isArray(rawProto) ? rawProto[0] : rawProto)?.split(',')[0]?.trim().toLowerCase();
+    if (first === 'https') return true;
+    if (first === 'http') return false;
+  }
+  const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
+  if (isLoopbackHost(host) && (!origin || origin.startsWith('http://'))) return false;
+  return config.publicUrl.toLowerCase().startsWith('https://');
+}
+
 export function isSameOriginRequest(req: IncomingMessage, publicUrl: string): boolean {
   const allowedOrigins = new Set<string>();
   try {
@@ -423,7 +453,7 @@ export class AccessController {
     return { authenticated: false, authType: 'none' };
   }
 
-  attemptLogin(password: string, clientIp: string): { ok: boolean; status: number; token?: string; cookie?: string; expiresAt?: number; retryAfterSec?: number; error?: string } {
+  attemptLogin(password: string, clientIp: string, secure = true): { ok: boolean; status: number; token?: string; cookie?: string; expiresAt?: number; retryAfterSec?: number; error?: string } {
     if (this.mode === 'local') {
       return { ok: true, status: 200 };
     }
@@ -447,16 +477,16 @@ export class AccessController {
       lastSeenAt: now,
       remoteAddr: normalizeIp(clientIp),
     });
-    const cookie = buildSessionCookie(token, this.#config.sessionTtlMs / 1000, true);
+    const cookie = buildSessionCookie(token, this.#config.sessionTtlMs / 1000, secure);
     return { ok: true, status: 200, token, cookie, expiresAt };
   }
 
-  logout(req: IncomingMessage): string {
+  logout(req: IncomingMessage, secure = true): string {
     const cookies = parseCookieHeader(typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined);
     const rawSession = cookies[SESSION_COOKIE_NAME];
     if (rawSession) {
       this.#store.deleteSession(hashSessionToken(rawSession));
     }
-    return buildSessionCookie('', 0, true);
+    return buildSessionCookie('', 0, secure);
   }
 }

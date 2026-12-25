@@ -9,8 +9,10 @@ import { resolveSeedMode, SEED_IDS, SEED_SECRETS, seedWorld } from '../../seed/i
 import {
   AccessController,
   generateServerSecrets,
+  isLoopbackHost,
   isSameOriginRequest,
   loadOrCreateServerSecrets,
+  normalizeIp,
   resolveClientAddress,
   saveServerSecrets,
   type ServerSecrets,
@@ -103,10 +105,20 @@ function stripVersionPrefix(pathname: string): string {
   return pathname.replace(/^\/v\d+\.\d+(?=\/|$)/, '') || '/';
 }
 
-function isScreenAllowedOnHost(reqHost: string, config: SimConfig): boolean {
+function isLoopbackPortForward(req: IncomingMessage): boolean {
+  const peer = normalizeIp(req.socket.remoteAddress ?? '');
+  if (peer !== '127.0.0.1' && peer !== '::1') return false;
+  if (req.headers['x-forwarded-for'] || req.headers['x-forwarded-host'] || req.headers['x-forwarded-proto']) {
+    return false;
+  }
+  const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
+  return isLoopbackHost(host);
+}
+
+function isScreenAllowedOnHost(req: IncomingMessage, reqHost: string, config: SimConfig): boolean {
   if (!config.publicGraphOnly && config.screenHosts.length === 0) return true;
-  if (config.screenHosts.length > 0) return config.screenHosts.includes(reqHost);
-  return false;
+  if (config.screenHosts.length > 0 && config.screenHosts.includes(reqHost)) return true;
+  return isLoopbackPortForward(req);
 }
 
 function isPublicControlAllowed(method: string, pathname: string): boolean {
@@ -251,7 +263,7 @@ function makeRequestHandler(
         sendOutgoingResponse(res, { status, body: ready ? { ok: true } : { ok: false, error: 'not_ready' } });
         return;
       }
-      const screenAllowed = config.mode !== 'server' || isScreenAllowedOnHost(reqHost, config);
+      const screenAllowed = config.mode !== 'server' || isScreenAllowedOnHost(req, reqHost, config);
       const allowLocalControl = config.mode === 'server' || isAllowedControlAddress(req.socket.remoteAddress ?? '', config.controlFrom);
       if ((!isHttps || config.mode === 'server') && pathname.startsWith('/_sim/')) {
         if (!allowLocalControl) {
@@ -264,7 +276,7 @@ function makeRequestHandler(
           sendOutgoingResponse(res, { status: 404, body: { error: { code: 'not_found', message: 'Not found' } } });
           return;
         }
-        if (await controlHandler(req, res, pathname)) {
+        if (await controlHandler(req, res, pathname, isHttps)) {
           status = res.statusCode || 200;
           return;
         }
@@ -410,8 +422,10 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
       shuttingDown = true;
       if (pruneTimer) clearInterval(pruneTimer);
       events.close();
-      await closeServer(httpServer);
-      if (httpsServer) await closeServer(httpsServer);
+      await Promise.all([
+        closeServer(httpServer),
+        httpsServer ? closeServer(httpsServer) : Promise.resolve(),
+      ]);
       store.close();
     },
   };

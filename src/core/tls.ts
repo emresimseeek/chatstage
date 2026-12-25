@@ -201,10 +201,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CA_LIFETIME_MS = 365 * DAY_MS;
 /** An authority with less time left than this is replaced at the start. */
 const CA_RENEW_MS = 31 * DAY_MS;
+const LEAF_LIFETIME_MS = 30 * DAY_MS;
+/** A server certificate with less time left than this is replaced at the start. */
+const LEAF_RENEW_MS = 7 * DAY_MS;
 
 interface Authority {
   name: string;
   pem: string;
+  cert: X509Certificate;
   privateKey: KeyObject;
   ski: Buffer;
 }
@@ -216,7 +220,7 @@ function readAuthority(certPath: string, keyPath: string, nowMs: number): Author
   const cert = new X509Certificate(pem);
   const privateKey = createPrivateKey(readFileSync(keyPath, 'utf8'));
   if (Date.parse(cert.validTo) - nowMs < CA_RENEW_MS || !cert.checkPrivateKey(privateKey)) return null;
-  return { name: cert.subject.replace(/^CN=/, ''), pem, privateKey, ski: computeSki(cert.publicKey) };
+  return { name: cert.subject.replace(/^CN=/, ''), pem, cert, privateKey, ski: computeSki(cert.publicKey) };
 }
 
 function createAuthority(nowMs: number): Authority {
@@ -236,7 +240,51 @@ function createAuthority(nowMs: number): Authority {
       derExtension('2.5.29.14', false, derNode(TAG_OCTET_STRING, ski)),
     ],
   });
-  return { name, pem, privateKey: pair.privateKey, ski };
+  return { name, pem, cert: new X509Certificate(pem), privateKey: pair.privateKey, ski };
+}
+
+function normalizeSanValue(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  return isIPv6(trimmed) ? encodeIpv6(trimmed).toString('hex') : trimmed;
+}
+
+function certMatchesNames(cert: X509Certificate, names: readonly string[]): boolean {
+  if (!cert.subjectAltName) return false;
+  const present = new Set(
+    cert.subjectAltName
+      .split(',')
+      .map((part) => part.trim().replace(/^(?:DNS|IP Address):/i, ''))
+      .filter((v) => v.length > 0)
+      .map(normalizeSanValue),
+  );
+  const wanted = new Set(names.map(normalizeSanValue));
+  if (present.size !== wanted.size) return false;
+  for (const name of wanted) {
+    if (!present.has(name)) return false;
+  }
+  return true;
+}
+
+function readLeaf(
+  certPath: string,
+  keyPath: string,
+  authority: Authority,
+  names: readonly string[],
+  nowMs: number,
+): { certPem: string; keyPem: string } | null {
+  if (!existsSync(certPath) || !existsSync(keyPath)) return null;
+  try {
+    const certPem = readFileSync(certPath, 'utf8');
+    const keyPem = readFileSync(keyPath, 'utf8');
+    const cert = new X509Certificate(certPem);
+    const privateKey = createPrivateKey(keyPem);
+    if (Date.parse(cert.validTo) - nowMs < LEAF_RENEW_MS) return null;
+    if (!cert.checkPrivateKey(privateKey) || !cert.verify(authority.cert.publicKey)) return null;
+    if (!certMatchesNames(cert, names)) return null;
+    return { certPem, keyPem };
+  } catch {
+    return null;
+  }
 }
 
 /** The authority kept in `dir` (`authority.pem`, `authority.key`), made at the first start; without `dir` a new one each time. */
@@ -257,18 +305,26 @@ export function createLocalTls(names: readonly string[], caOutPath?: string, now
   if (names.length === 0) {
     throw new Error('At least one TLS name or IP address is required');
   }
-  const notBefore = nowMs - 60 * 60 * 1000;
-  const notAfter = nowMs + 30 * DAY_MS;
   const authority = authorityFor(authorityDir, nowMs);
   const caPem = authority.pem;
+  if (caOutPath) {
+    mkdirSync(dirname(caOutPath), { recursive: true });
+    writeFileSync(caOutPath, caPem, 'utf8');
+  }
+  const leafCertPath = authorityDir ? join(authorityDir, 'server.pem') : undefined;
+  const leafKeyPath = authorityDir ? join(authorityDir, 'server.key') : undefined;
+  if (leafCertPath && leafKeyPath) {
+    const kept = readLeaf(leafCertPath, leafKeyPath, authority, names, nowMs);
+    if (kept) return { caPem, ...kept };
+  }
+
   const leafPair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const leafSki = computeSki(leafPair.publicKey);
-
   const certPem = signCertificate({
     issuer: authority.name,
     subject: names[0] ?? 'localhost',
-    notBefore,
-    notAfter,
+    notBefore: nowMs - 60 * 60 * 1000,
+    notAfter: nowMs + LEAF_LIFETIME_MS,
     subjectKey: leafPair.publicKey,
     issuerKey: authority.privateKey,
     extensions: [
@@ -280,12 +336,11 @@ export function createLocalTls(names: readonly string[], caOutPath?: string, now
       derExtension('2.5.29.35', false, derSeq(derNode(0x80, authority.ski))),
     ],
   });
-
   const keyPem = leafPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-
-  if (caOutPath) {
-    mkdirSync(dirname(caOutPath), { recursive: true });
-    writeFileSync(caOutPath, caPem, 'utf8');
+  if (leafCertPath && leafKeyPath && authorityDir) {
+    mkdirSync(authorityDir, { recursive: true });
+    writeFileSync(leafKeyPath, keyPem, { encoding: 'utf8', mode: 0o600 });
+    writeFileSync(leafCertPath, certPem, 'utf8');
   }
   return { caPem, certPem, keyPem };
 }
