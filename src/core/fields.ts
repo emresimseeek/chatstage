@@ -1,6 +1,6 @@
 // Parser for Graph API field expansion expressions:
 // e.g. `id,name,adsets.limit(5).after(cursor){id,name,ads.limit(2){id}}`.
-import { fieldSyntaxError, invalidParameter } from './errors.ts';
+import { duplicateFieldError, fieldSyntaxError, invalidParameter } from './errors.ts';
 
 export interface FieldModifier {
   name: string;
@@ -30,13 +30,18 @@ class FieldParser {
       throw invalidParameter('Field expansion exceeds maximum nesting depth', 'fields');
     }
     const items: FieldSelection[] = [];
+    const seen = new Set<string>();
     this.#skipWs();
     if (stopAtBrace && this.#peek() === '}') {
       return items;
     }
     while (this.#pos < this.#input.length) {
       this.#skipWs();
-      const item = this.#parseItem(depth);
+      const { item, nameEndPos } = this.#parseItem(depth);
+      if (seen.has(item.name)) {
+        throw duplicateFieldError(item.name, nameEndPos, this.#input);
+      }
+      seen.add(item.name);
       items.push(item);
       this.#total += 1;
       if (this.#total > MAX_FIELDS) {
@@ -65,12 +70,13 @@ class FieldParser {
     return items;
   }
 
-  #parseItem(depth: number): FieldSelection {
+  #parseItem(depth: number): { item: FieldSelection; nameEndPos: number } {
     const name = this.#readIdent();
     if (name.length === 0) {
       const ch = this.#peek();
       throw fieldSyntaxError('field name', ch ? `"${ch}"` : 'end of string', this.#pos, this.#input);
     }
+    const nameEndPos = this.#pos;
     const modifiers: FieldModifier[] = [];
     while (this.#peek() === '.') {
       this.#pos += 1;
@@ -97,7 +103,7 @@ class FieldParser {
       }
       this.#pos += 1;
     }
-    return { name, modifiers, ...(subfields ? { subfields } : {}) };
+    return { item: { name, modifiers, ...(subfields ? { subfields } : {}) }, nameEndPos };
   }
 
   #readArgs(): string[] {

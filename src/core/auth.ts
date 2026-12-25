@@ -13,23 +13,27 @@ import {
 import type { SimStore } from './store.ts';
 import type { AppRecord, IncomingRequest, TokenRecord } from './types.ts';
 
-export function extractAccessToken(req: IncomingRequest): string | null {
+function extractAccessTokenWithSource(req: IncomingRequest): { token: string; source: 'header' | 'query' | 'body' } | null {
   const authHeader = req.headers.authorization;
   if (authHeader) {
     const m = /^(?:Bearer|OAuth)\s+(.+)$/i.exec(authHeader.trim());
     if (m?.[1]) {
-      return m[1].trim();
+      return { token: m[1].trim(), source: 'header' };
     }
   }
   const fromQuery = req.query.get('access_token');
   if (fromQuery && fromQuery.trim().length > 0) {
-    return fromQuery.trim();
+    return { token: fromQuery.trim(), source: 'query' };
   }
   const fromBody = req.params.access_token;
   if (typeof fromBody === 'string' && fromBody.trim().length > 0) {
-    return fromBody.trim();
+    return { token: fromBody.trim(), source: 'body' };
   }
   return null;
+}
+
+export function extractAccessToken(req: IncomingRequest): string | null {
+  return extractAccessTokenWithSource(req)?.token ?? null;
 }
 
 export function extractAppSecretProof(req: IncomingRequest): string | null {
@@ -63,18 +67,20 @@ export function resolveAuth(
   clock: Clock,
   requireToken: boolean,
 ): { token: TokenRecord | null; app: AppRecord | null } {
-  const rawToken = extractAccessToken(req);
-  if (!rawToken) {
+  const extracted = extractAccessTokenWithSource(req);
+  if (!extracted) {
     if (requireToken) {
       throw missingAccessToken();
     }
     return { token: null, app: null };
   }
+  const rawToken = extracted.token;
 
   // Meta accepts `{app_id}|{app_secret}` directly as an app access token.
   const record = store.getToken(rawToken) ?? resolveCompositeAppToken(rawToken, store, clock);
   if (!record) {
-    throw unparsableToken();
+    // Observed on the real API, December 2026: bad token in Authorization header returns 401; in query/body returns 400.
+    throw unparsableToken(extracted.source === 'header' ? 401 : 400);
   }
   if (!record.isValid) {
     throw invalidToken('Invalid OAuth access token.', 467);

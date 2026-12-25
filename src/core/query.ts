@@ -26,7 +26,8 @@ export function isSuppressHttpCode(req: IncomingRequest): boolean {
 export function isInvalidVersionSegment(segment: string, hasNextSegment: boolean): boolean {
   if (!hasNextSegment) return false;
   // Valid vNN.N prefixes are already stripped by parseVersionedPath.
-  return /^v(?:[A-Z]|[0-9]+\.)/.test(segment);
+  // Reject malformed version segments such as vx, vX, v1, v99.x without matching words like videos.
+  return /^v(?:[0-9]+\.[A-Za-z0-9]*|[0-9]+|[A-Za-z]{1,2})$/.test(segment);
 }
 
 /** Validates and parses a Graph `sort` parameter (e.g. `field_ascending` or `field`). */

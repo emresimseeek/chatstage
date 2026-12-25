@@ -7,6 +7,7 @@ export interface PagingInput {
   after?: string;
   before?: string;
   summary?: boolean;
+  summaryFields?: string[];
 }
 
 export interface PagedResult<T> {
@@ -19,9 +20,7 @@ export interface PagedResult<T> {
     previous?: string;
     next?: string;
   };
-  summary?: {
-    total_count: number;
-  };
+  summary?: Record<string, number>;
 }
 
 export function encodeCursor(index: number): string {
@@ -58,13 +57,21 @@ export function parsePagingParams(query: URLSearchParams, params: Record<string,
   const afterRaw = query.get('after') ?? (typeof params.after === 'string' ? params.after : undefined);
   const beforeRaw = query.get('before') ?? (typeof params.before === 'string' ? params.before : undefined);
   const summaryRaw = query.get('summary') ?? params.summary;
-  const summary =
-    summaryRaw === 'true' || summaryRaw === '1' || summaryRaw === 'total_count' || summaryRaw === true;
+  let summaryFields: string[] | undefined;
+  if (summaryRaw === true || summaryRaw === 'true' || summaryRaw === '1') {
+    summaryFields = ['total_count'];
+  } else if (typeof summaryRaw === 'string' && summaryRaw.trim().length > 0 && summaryRaw !== 'false' && summaryRaw !== '0') {
+    summaryFields = summaryRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+  const summary = summaryFields !== undefined && summaryFields.length > 0;
   return {
     limit: parseLimit(limitRaw),
     ...(afterRaw ? { after: afterRaw } : {}),
     ...(beforeRaw ? { before: beforeRaw } : {}),
-    ...(summary ? { summary: true } : {}),
+    ...(summary ? { summary: true, summaryFields } : {}),
   };
 }
 
@@ -81,6 +88,7 @@ export function paginate<T>(
   input: PagingInput,
   baseUrl?: string,
   baseQuery?: URLSearchParams,
+  extraSummary?: Readonly<Record<string, number>>,
 ): PagedResult<T> {
   const limit = input.limit ?? DEFAULT_PAGE_LIMIT;
   let start = 0;
@@ -123,7 +131,18 @@ export function paginate<T>(
   }
 
   if (input.summary) {
-    result.summary = { total_count: items.length };
+    const requested = input.summaryFields ?? ['total_count'];
+    const summaryObj: Record<string, number> = {};
+    for (const key of requested) {
+      if (key === 'total_count') {
+        summaryObj.total_count = items.length;
+      } else if (extraSummary && Object.hasOwn(extraSummary, key)) {
+        summaryObj[key] = extraSummary[key]!;
+      }
+    }
+    if (Object.keys(summaryObj).length > 0) {
+      result.summary = summaryObj;
+    }
   }
   return result;
 }

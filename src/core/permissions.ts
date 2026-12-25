@@ -8,6 +8,7 @@ import {
   pageFeedPermissionError,
   pageReadPermissionError,
   pageTokenRequired,
+  userTokenRequiredError,
 } from './errors.ts';
 import type { GraphObject, RequestContext, TokenRecord } from './types.ts';
 
@@ -108,6 +109,10 @@ export function assertNodeEdgePermission(
 
   if (obj.type === 'WhatsAppBusinessAccount' || obj.type === 'WhatsAppBusinessPhoneNumber') {
     if (token.type === 'app') {
+      // Observed on the real API, December 2026: reading a phone node with an app token returns code 102; WABA and phone edges return 401/190.
+      if (obj.type === 'WhatsAppBusinessPhoneNumber' && !edge) {
+        throw userTokenRequiredError();
+      }
       throw authError();
     }
     return;

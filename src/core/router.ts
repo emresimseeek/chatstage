@@ -384,14 +384,16 @@ export class GraphRouter {
     for (const sel of selections) {
       const computed = this.#readComputedField(nodeHooks, ctx, obj, sel.name);
       if (computed.found) {
-        out[sel.name] = await this.#expandValue(ctx, computed.value, sel, isNested);
+        const val = await this.#expandValue(ctx, computed.value, sel, isNested);
+        if (val !== undefined && val !== null && val !== '') out[sel.name] = val;
         continue;
       }
       const fieldType = this.#sim.spec.getFieldType(obj.type, sel.name);
       const getEdge = this.#sim.spec.getEdge(obj.type, sel.name, 'GET');
 
       if (fieldType !== undefined) {
-        out[sel.name] = await this.#readSpecField(ctx, obj, sel, fieldType, isNested);
+        const val = await this.#readSpecField(ctx, obj, sel, fieldType, isNested);
+        if (val !== undefined && val !== null && val !== '') out[sel.name] = val;
         continue;
       }
       if (getEdge) {
@@ -400,7 +402,8 @@ export class GraphRouter {
         continue;
       }
       if (!objSpec && Object.hasOwn(obj.fields, sel.name)) {
-        out[sel.name] = obj.fields[sel.name];
+        const val = obj.fields[sel.name];
+        if (val !== undefined && val !== null && val !== '') out[sel.name] = val;
         continue;
       }
       if (ignoreUnknown) continue;

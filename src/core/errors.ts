@@ -206,9 +206,18 @@ export function fieldSyntaxError(expected: string, got: string, position: number
   });
 }
 
+export function duplicateFieldError(field: string, position: number, input: string): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 2500,
+    type: 'OAuthException',
+    message: `Syntax error "Field ${field} specified more than once. This is only possible before version 2.1" at character ${position}: ${input}`,
+  });
+}
+
 export function unsupportedRequest(method: string, target: string): GraphError {
   const verb = method.toLowerCase();
-  if (target === '/' || target === '') {
+  if (target === '/' || target === '' || target === '0') {
     return new GraphError({
       status: 400,
       code: 100,
@@ -240,12 +249,21 @@ export function missingAccessToken(omitWwwAuthenticate = false): GraphError {
   });
 }
 
-export function unparsableToken(): GraphError {
+export function unparsableToken(status = 401): GraphError {
   return new GraphError({
-    status: 401,
+    status,
     code: 190,
     type: 'OAuthException',
     message: 'Invalid OAuth access token - Cannot parse access token',
+  });
+}
+
+export function userTokenRequiredError(): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 102,
+    type: 'OAuthException',
+    message: 'A user access token is required to request this resource.',
   });
 }
 
