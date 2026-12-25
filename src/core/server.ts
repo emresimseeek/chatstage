@@ -2,6 +2,7 @@
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { join } from 'node:path';
+import { installActivityWebhookObserver, recordGraphCall } from '../control/activity.ts';
 import { createControlHandler, type SecretsView } from '../control/index.ts';
 import { tryServeUiFile } from '../control/static.ts';
 import { renderDialogGatePage } from '../modules/oauth/gate.ts';
@@ -381,8 +382,8 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     store.clampFutureTokens(Math.floor(nowMs / 1000));
   });
   const modules = opts.modules ?? MODULES;
-  const simContext: SimContext = { config, spec, store, clock, ids, events, webhooks, faults, usage, signMediaQuery: (id, ttl) => access.signMediaQuery(id, ttl) };
-
+  const simContext: SimContext = { config, spec, store, clock, ids, events, webhooks, faults, usage, signMediaQuery: (id, ttl) => access.signMediaQuery(id, ttl), onGraphCall: (call) => recordGraphCall(simContext, call) };
+  installActivityWebhookObserver(simContext);
   const runSeed = (mode?: 'full' | 'minimal'): 'full' | 'minimal' => {
     const resolved = resolveSeedMode(mode);
     seedWorld(simContext, resolved);

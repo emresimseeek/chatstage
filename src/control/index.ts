@@ -2,6 +2,9 @@
 import { statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve, sep } from 'node:path';
+import { handleActivityControl } from './activity.ts';
+import { handleChatsControl } from './chats.ts';
+import { handleConnectControl } from './connect.ts';
 import {
   isSameOriginRequest,
   resolveClientAddress,
@@ -480,9 +483,10 @@ export function createControlHandler(
         }
       }
     }
-    if (await handleCoreControl(sim, router, opts, req, res, method, subPath, url)) {
-      return true;
-    }
+    if (await handleChatsControl(sim, modules, req, res, method, subPath, url)) return true;
+    if (handleActivityControl(sim, req, res, method, subPath, url)) return true;
+    if (await handleConnectControl(sim, req, res, method, subPath, url)) return true;
+    if (await handleCoreControl(sim, router, opts, req, res, method, subPath, url)) { return true; }
     if (await handleModuleControl(sim, modules, req, res, method, pathname, subPath, url)) {
       return true;
     }

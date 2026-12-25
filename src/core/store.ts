@@ -4,69 +4,32 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type {
-  AppRecord, GranularScope, GraphObject, MediaRecord, RetentionConfig,
+  ActivityRecord, AppRecord, GranularScope, GraphObject, MediaRecord, RetentionConfig,
   SubscribedAppRecord, TokenRecord, TokenType, WebhookDelivery, WebhookSubscription,
 } from './types.ts';
 
 type SqlRow = Record<string, SQLInputValue | Uint8Array | undefined>;
 
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 const MESSAGE_TYPES = ['WhatsAppMessage', 'MessengerMessage', 'InstagramSimMessage'] as const;
 
-export interface SessionRecord {
-  tokenHash: string;
-  createdAt: number;
-  expiresAt: number;
-  lastSeenAt: number;
-  remoteAddr: string;
-}
-
-export interface RequestLogRecord {
-  id: number;
-  method: string;
-  path: string;
-  status: number;
-  durationMs: number;
-  createdAt: number;
-}
-
-export interface PruneResult {
-  requestLogs: number;
-  webhookDeliveries: number;
-  messages: number;
-  media: number;
-  sessions: number;
-}
+export interface SessionRecord { tokenHash: string; createdAt: number; expiresAt: number; lastSeenAt: number; remoteAddr: string; }
+export interface RequestLogRecord { id: number; method: string; path: string; status: number; durationMs: number; createdAt: number; }
+export interface PruneResult { requestLogs: number; webhookDeliveries: number; messages: number; media: number; sessions: number; }
 
 const asStr = (r: SqlRow, k: string): string => (typeof r[k] === 'string' ? (r[k] as string) : String(r[k] ?? ''));
 const asOptStr = (r: SqlRow, k: string): string | undefined => (typeof r[k] === 'string' ? (r[k] as string) : undefined);
 const asNum = (r: SqlRow, k: string): number => (typeof r[k] === 'number' ? (r[k] as number) : Number(r[k] ?? 0));
 const asNullNum = (r: SqlRow, k: string): number | null => (r[k] === null || r[k] === undefined ? null : Number(r[k]));
-const asBuf = (r: SqlRow, k: string): Buffer =>
-  Buffer.isBuffer(r[k]) ? (r[k] as Buffer) : r[k] instanceof Uint8Array ? Buffer.from(r[k] as Uint8Array) : Buffer.alloc(0);
-
-function parseRecord(raw: string): Record<string, unknown> {
-  const p = JSON.parse(raw) as unknown;
-  return p !== null && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
-}
-function parseStrArr(raw: string): string[] {
-  const p = JSON.parse(raw) as unknown;
-  return Array.isArray(p) ? p.map((i) => String(i)) : [];
-}
-function parseGranular(raw: string | undefined): GranularScope[] | undefined {
-  if (!raw) return undefined;
-  const p = JSON.parse(raw) as unknown;
-  return Array.isArray(p) ? p.filter((i): i is GranularScope => i !== null && typeof i === 'object' && typeof (i as Record<string, unknown>).scope === 'string') : undefined;
-}
-function parseOptRecord(raw: string | undefined): Record<string, unknown> | undefined {
-  if (!raw) return undefined;
-  const p = JSON.parse(raw) as unknown;
-  return p !== null && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : undefined;
-}
-const toTokenType = (raw: string): TokenType =>
-  raw === 'app' || raw === 'user' || raw === 'page' || raw === 'system_user' || raw === 'instagram_user' ? raw : 'user';
-const toDeliveryStatus = (raw: string): WebhookDelivery['status'] =>
-  raw === 'pending' || raw === 'delivered' || raw === 'failed' || raw === 'dropped' ? raw : 'pending';
+const asBuf = (r: SqlRow, k: string): Buffer => Buffer.isBuffer(r[k]) ? (r[k] as Buffer) : r[k] instanceof Uint8Array ? Buffer.from(r[k] as Uint8Array) : Buffer.alloc(0);
+const parseRecord = (raw: string): Record<string, unknown> => { const p = JSON.parse(raw) as unknown; return p !== null && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {}; };
+const parseStrArr = (raw: string): string[] => { const p = JSON.parse(raw) as unknown; return Array.isArray(p) ? p.map((i) => String(i)) : []; };
+const parseGranular = (raw: string | undefined): GranularScope[] | undefined => { if (!raw) return undefined; const p = JSON.parse(raw) as unknown; return Array.isArray(p) ? p.filter((i): i is GranularScope => i !== null && typeof i === 'object' && typeof (i as Record<string, unknown>).scope === 'string') : undefined; };
+const parseOptRecord = (raw: string | undefined): Record<string, unknown> | undefined => { if (!raw) return undefined; const p = JSON.parse(raw) as unknown; return p !== null && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : undefined; };
+const toTokenType = (raw: string): TokenType => raw === 'app' || raw === 'user' || raw === 'page' || raw === 'system_user' || raw === 'instagram_user' ? raw : 'user';
+const toDeliveryStatus = (raw: string): WebhookDelivery['status'] => raw === 'pending' || raw === 'delivered' || raw === 'failed' || raw === 'dropped' ? raw : 'pending';
+const toChannel = (raw: string): ActivityRecord['channel'] => raw === 'messenger' || raw === 'instagram' ? raw : 'whatsapp';
+const toActivityState = (raw: string): ActivityRecord['state'] => raw === 'pending' || raw === 'failed' || raw === 'skipped' ? raw : 'ok';
 
 const MIGRATION_1_SQL = [
   'CREATE TABLE IF NOT EXISTS objects (id TEXT PRIMARY KEY, type TEXT NOT NULL, fields TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);',
@@ -106,6 +69,12 @@ const MIGRATION_4_SQL = [
   'ALTER TABLE webhook_deliveries ADD COLUMN response_time_ms INTEGER;',
 ].join('\n');
 
+const MIGRATION_5_SQL = [
+  'CREATE TABLE IF NOT EXISTS activity_log (id TEXT PRIMARY KEY, channel TEXT NOT NULL, business TEXT NOT NULL, contact TEXT NOT NULL, direction TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, field TEXT, method TEXT, path TEXT, http_status INTEGER, duration_ms INTEGER, attempts INTEGER, state TEXT NOT NULL, error TEXT, request TEXT, response TEXT, delivery_id TEXT);',
+  'CREATE INDEX IF NOT EXISTS idx_activity_conv ON activity_log(channel, business, contact, at DESC, id DESC);',
+  'CREATE INDEX IF NOT EXISTS idx_activity_at ON activity_log(at ASC, id ASC);',
+].join('\n');
+
 export class SimStore {
   readonly #db: DatabaseSync;
   readonly dbPath: string;
@@ -142,6 +111,10 @@ export class SimStore {
     }
     if (version < 4) {
       this.#migrateDeliveryResponse();
+      this.#db.exec('PRAGMA user_version = 4;');
+    }
+    if (version < 5) {
+      this.#db.exec(MIGRATION_5_SQL);
       this.#db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
     }
   }
@@ -197,11 +170,7 @@ export class SimStore {
 
   /** Wipes simulated data while keeping server metadata (secrets) and active login sessions. */
   reset(): void {
-    this.#db.exec([
-      'DELETE FROM objects;', 'DELETE FROM connections;', 'DELETE FROM apps;', 'DELETE FROM tokens;',
-      'DELETE FROM subscriptions;', 'DELETE FROM subscribed_apps;', 'DELETE FROM webhook_deliveries;',
-      'DELETE FROM media;', 'DELETE FROM request_log;',
-    ].join('\n'));
+    this.#db.exec('DELETE FROM objects; DELETE FROM connections; DELETE FROM apps; DELETE FROM tokens; DELETE FROM subscriptions; DELETE FROM subscribed_apps; DELETE FROM webhook_deliveries; DELETE FROM media; DELETE FROM request_log; DELETE FROM activity_log;');
   }
 
   close(): void { this.#db.close(); }
@@ -489,5 +458,29 @@ export class SimStore {
   getMedia(id: string): MediaRecord | null {
     const row = this.#db.prepare('SELECT id, owner_id, mime_type, sha256, file_size, data, created_at FROM media WHERE id = ?').get(id) as SqlRow | undefined;
     return row ? { id: asStr(row, 'id'), ownerId: asStr(row, 'owner_id'), mimeType: asStr(row, 'mime_type'), sha256: asStr(row, 'sha256'), fileSize: asNum(row, 'file_size'), data: asBuf(row, 'data'), createdAt: asNum(row, 'created_at') } : null;
+  }
+
+  appendActivity(row: ActivityRecord, maxRows = 2000): void {
+    this.#db.prepare(
+      'INSERT INTO activity_log (id, channel, business, contact, direction, kind, at, field, method, path, http_status, duration_ms, attempts, state, error, request, response, delivery_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, http_status = excluded.http_status, duration_ms = excluded.duration_ms, attempts = excluded.attempts, error = excluded.error, response = excluded.response',
+    ).run(row.id, row.channel, row.business, row.contact, row.direction, row.kind, row.at, row.field, row.method, row.path, row.http_status, row.duration_ms, row.attempts, row.state, row.error, row.request, row.response, row.delivery_id);
+    const cnt = asNum((this.#db.prepare('SELECT COUNT(*) AS cnt FROM activity_log').get() as SqlRow | undefined) ?? {}, 'cnt');
+    if (cnt > maxRows) {
+      this.#db.prepare('DELETE FROM activity_log WHERE id IN (SELECT id FROM activity_log ORDER BY at ASC, id ASC LIMIT ?)').run(cnt - maxRows);
+    }
+  }
+  listActivityForConversation(channel: string, business: string, contact: string, limit = 500): ActivityRecord[] {
+    const cap = Math.max(1, Math.min(limit, 2000));
+    const rows = this.#db.prepare(
+      'SELECT id, channel, business, contact, direction, kind, at, field, method, path, http_status, duration_ms, attempts, state, error, request, response, delivery_id FROM activity_log WHERE channel = ? AND business = ? AND contact = ? ORDER BY at DESC, id DESC LIMIT ?',
+    ).all(channel, business, contact, cap) as SqlRow[];
+    return rows.map((r) => ({
+      id: asStr(r, 'id'), channel: toChannel(asStr(r, 'channel')), business: asStr(r, 'business'),
+      contact: asStr(r, 'contact'), direction: asStr(r, 'direction') === 'to_app' ? 'to_app' : 'from_app',
+      kind: asStr(r, 'kind'), at: asNum(r, 'at'), field: asOptStr(r, 'field') ?? null, method: asOptStr(r, 'method') ?? null,
+      path: asOptStr(r, 'path') ?? null, http_status: asNullNum(r, 'http_status'), duration_ms: asNullNum(r, 'duration_ms'),
+      attempts: asNullNum(r, 'attempts'), state: toActivityState(asStr(r, 'state')),
+      error: asOptStr(r, 'error') ?? null, request: asOptStr(r, 'request') ?? null, response: asOptStr(r, 'response') ?? null, delivery_id: asOptStr(r, 'delivery_id') ?? null,
+    }));
   }
 }

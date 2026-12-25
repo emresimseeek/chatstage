@@ -38,8 +38,7 @@ export class GraphRouter {
     for (const mod of modules) {
       for (const route of mod.routes ?? []) {
         const segments = route.pattern.split('/').filter((s) => s.length > 0);
-        const literalCount = segments.filter((s) => !s.startsWith(':')).length;
-        this.#routes.push({ route, segments, moduleName: mod.name, order: order++, literalCount });
+        this.#routes.push({ route, segments, moduleName: mod.name, order: order++, literalCount: segments.filter((s) => !s.startsWith(':')).length });
       }
       for (const [hookKey, hook] of Object.entries(mod.hooks ?? {})) {
         const list = this.#hooks.get(hookKey) ?? [];
@@ -55,9 +54,19 @@ export class GraphRouter {
   }
 
   async handle(req: IncomingRequest): Promise<OutgoingResponse> {
+    const started = performance.now();
     const traceId = this.#sim.ids.nextTraceId();
     const responseHeaders: Record<string, string> = buildBaseGraphHeaders(req, traceId);
     let appIdForUsage: string | undefined;
+    let ctx: RequestContext | null = null;
+    const done = (res: OutgoingResponse): OutgoingResponse => {
+      const hook = this.#sim.onGraphCall;
+      if (hook && ctx) {
+        const snapshot = { req, res, durationMs: performance.now() - started, at: this.#sim.clock.nowMs(), token: ctx.token, app: ctx.app };
+        queueMicrotask(() => { try { hook(snapshot); } catch (e) { console.error(`[chatstage] onGraphCall error: ${e instanceof Error ? e.message : String(e)}`); } });
+      }
+      return res;
+    };
     try {
       if (req.explicitVersion && this.#sim.spec.isFutureVersion(req.version)) {
         const suffix = req.segments.length > 0 ? `/${req.segments.join('/')}` : `/${req.version}`;
@@ -67,7 +76,7 @@ export class GraphRouter {
         throw unknownPath(`/${req.segments.slice(1).join('/')}`);
       }
 
-      const ctx: RequestContext = {
+      ctx = {
         ...this.#sim,
         req,
         token: null,
@@ -103,31 +112,19 @@ export class GraphRouter {
       }
 
       const moduleResponse = await this.#tryModuleRoutes(ctx, req, responseHeaders);
-      if (moduleResponse) {
-        return moduleResponse;
-      }
+      if (moduleResponse) return done(moduleResponse);
 
       // Generic specification engine: require valid access token.
       const auth = resolveAuth(req, this.#sim.store, this.#sim.clock, true);
-      ctx.token = auth.token;
-      ctx.app = auth.app;
-      appIdForUsage = auth.app?.id;
-      const nodeId = req.segments[0] ?? '';
-      const edgeName = req.segments[1];
+      ctx.token = auth.token; ctx.app = auth.app; appIdForUsage = auth.app?.id;
+      const nodeId = req.segments[0] ?? ''; const edgeName = req.segments[1];
       const targetObj = this.#sim.store.getObject(nodeId);
       const usageOpts = this.#sim.usage.routeOptions(this.#sim.store, nodeId, edgeName, targetObj?.type);
       Object.assign(responseHeaders, this.#sim.usage.headers(auth.app?.id, nodeId, usageOpts.useCaseType, targetObj?.type, usageOpts));
+      if (this.#sim.faults.isAccountRestricted(nodeId)) throw new GraphError({ status: 403, code: 1404163, type: 'OAuthException', message: `Account ${nodeId} is restricted` });
 
-      if (this.#sim.faults.isAccountRestricted(nodeId)) {
-        throw new GraphError({ status: 403, code: 1404163, type: 'OAuthException', message: `Account ${nodeId} is restricted` });
-      }
-
-      if (req.segments.length === 1) {
-        return this.#finalize(await this.#handleNode(ctx, this.#resolveMeId(ctx, nodeId)), responseHeaders, req);
-      }
-      if (req.segments.length === 2 && edgeName) {
-        return this.#finalize(await this.#handleEdge(ctx, this.#resolveMeId(ctx, nodeId), edgeName), responseHeaders, req);
-      }
+      if (req.segments.length === 1) return done(this.#finalize(await this.#handleNode(ctx, this.#resolveMeId(ctx, nodeId)), responseHeaders, req));
+      if (req.segments.length === 2 && edgeName) return done(this.#finalize(await this.#handleEdge(ctx, this.#resolveMeId(ctx, nodeId), edgeName), responseHeaders, req));
       throw unknownPath(`/${req.segments.slice(1).join('/')}`);
     } catch (err) {
       if (err instanceof GraphError) {
@@ -139,7 +136,7 @@ export class GraphRouter {
         } else if (!responseHeaders['X-App-Usage'] && err.code === 190 && err.message.includes('Page Access Token')) {
           Object.assign(responseHeaders, this.#sim.usage.headers(appIdForUsage));
         }
-        return this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders, req);
+        return done(this.#finalize({ status: err.status, body: toErrorBody(err, traceId) }, responseHeaders, req));
       }
       const cause = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
       console.error(`[chatstage] unhandled error on ${req.method} ${req.path} (${traceId}): ${cause}`);

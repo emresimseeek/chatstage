@@ -37,6 +37,12 @@ Response conventions: bodies are JSON; timestamps are Unix milliseconds; paginat
 | `POST /_sim/backup` | Create a consistent SQLite backup under `<CHATSTAGE_DATA>/backups/` (`{ name? }`) |
 | `POST /_sim/prune` | Trigger an immediate retention pruning pass |
 | `GET /_sim/auth/status`, `POST /_sim/auth/login`, `POST /_sim/auth/logout` | Server-mode session lifecycle |
+| `GET /_sim/chats` | Unified conversation list across WhatsApp, Messenger, and Instagram (`?channel=&q=&cursor=&limit=`) |
+| `GET /_sim/activity` | Combined `to_app` webhooks and `from_app` Graph calls for one conversation (`?channel=&business=&contact=&cursor=&limit=`) |
+| `GET /_sim/connect` | Graph/CA URLs, channel connection status, and reusable credentials in setup order (`?account=`) |
+| `POST /_sim/connect/:channel` | Verify callback (`hub.challenge`), subscribe object with all channel fields, and subscribe app to WABA/Page/IG account |
+| `POST /_sim/connect/:channel/check` | Check callback reachability under outbound rules (`{ reachable, http_status, duration_ms }`) |
+| `DELETE /_sim/connect/:channel` | Remove channel webhook subscription and object `subscribed_apps` entry (`?account=`) |
 
 ## Chat modules: `whatsapp`, `messenger`, `instagram`
 

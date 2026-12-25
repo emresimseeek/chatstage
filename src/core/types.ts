@@ -132,6 +132,36 @@ export interface SimEvent {
   data: Record<string, unknown>;
 }
 
+export interface ActivityRecord {
+  id: string;
+  channel: 'whatsapp' | 'messenger' | 'instagram';
+  business: string;
+  contact: string;
+  direction: 'to_app' | 'from_app';
+  kind: string;
+  at: number;
+  field: string | null;
+  method: string | null;
+  path: string | null;
+  http_status: number | null;
+  duration_ms: number | null;
+  attempts: number | null;
+  state: 'ok' | 'pending' | 'failed' | 'skipped';
+  error: string | null;
+  request: string | null;
+  response: string | null;
+  delivery_id: string | null;
+}
+
+export interface GraphCallRecord {
+  req: IncomingRequest;
+  res: OutgoingResponse;
+  durationMs: number;
+  at: number;
+  token: TokenRecord | null;
+  app: AppRecord | null;
+}
+
 export interface IceServerConfig {
   urls: string | string[];
   username?: string;
@@ -197,6 +227,8 @@ export interface SimContext {
   signMediaQuery?: (mediaId: string, ttlSeconds?: number) => { exp: number; sig: string };
   /** Reset handler registered by server to re-run seed after wiping store. */
   resetWorld?: (mode?: 'full' | 'minimal') => 'full' | 'minimal';
+  /** Optional observer called after a Graph API response is produced. */
+  onGraphCall?: (call: GraphCallRecord) => void;
 }
 
 export interface IncomingRequest {
