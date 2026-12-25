@@ -427,6 +427,27 @@ describe('instagram module', () => {
       );
       assert.equal(badMt.status, 400);
       assert.equal((badMt.body.error as { message: string }).message, '(#100) Param messaging_type must be one of {RESPONSE, UPDATE, MESSAGE_TAG, UTILITY} - got "NOPE".');
+
+      // User Profile API returns documented fields for consented IGSID with Page token.
+      const profOne = await req(
+        'GET',
+        `/v27.0/${SEED_IDS.customerOneId}?fields=name,username,profile_pic`,
+        undefined,
+        { Authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+      );
+      assert.equal(profOne.status, 200);
+      assert.equal(profOne.body.name, 'Sample Customer One');
+      assert.equal(profOne.body.username, 'customer_one');
+      assert.equal(typeof profOne.body.profile_pic, 'string');
+
+      // Unconsented IGSID returns consent error.
+      const profTwo = await req(
+        'GET',
+        `/v27.0/${SEED_IDS.customerTwoId}?fields=name,username,profile_pic`,
+        undefined,
+        { Authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+      );
+      assert.equal(profTwo.status, 400);
     } finally {
       await server.close();
     }

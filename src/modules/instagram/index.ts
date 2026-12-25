@@ -71,9 +71,26 @@ function isInstagramAttachmentTarget(ctx: RequestContext, id: string): boolean {
   return isInstagramHost(ctx.req.host) || isInstagramLoginToken(ctx.token);
 }
 
+function isMessengerOnlyFieldRequest(ctx: RequestContext): boolean {
+  const raw = ctx.req.query.get('fields') ?? '';
+  if (!raw) return false;
+  const fields = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  const messengerOnly = new Set(['first_name', 'last_name', 'locale', 'timezone', 'gender']);
+  return fields.some((f) => messengerOnly.has(f));
+}
+
+function isInstagramUserProfileTarget(ctx: RequestContext, id: string): boolean {
+  if (!id || id === 'me') return false;
+  if (ctx.store.getObject(`igc_${id}`) === null) return false;
+  if (isInstagramHost(ctx.req.host) || isInstagramLoginToken(ctx.token)) return true;
+  return !isMessengerOnlyFieldRequest(ctx);
+}
+
 const instagramModule: SimModule = {
   name: 'instagram',
   routes: [
+    // Instagram User Profile API (GET /{igsid}?fields=name,username,profile_pic,...)
+    { method: 'GET', pattern: '/:igsid', match: (ctx, p) => isInstagramUserProfileTarget(ctx, p.igsid ?? ''), coverage: ['IGUser/profile'], handler: handleGetUserProfile },
     // Messaging API (both /{ig_id}/messages and /me/messages; also /{page_id}/messages when linked).
     { method: 'POST', pattern: '/me/messages', match: (ctx) => isInstagramMessageTarget(ctx, 'me'), coverage: ['IGUser/messages', 'Page/messages'], handler: handleSendMessage },
     { method: 'POST', pattern: '/:id/messages', match: (ctx, p) => isInstagramMessageTarget(ctx, p.id ?? ''), coverage: ['IGUser/messages', 'Page/messages'], handler: handleSendMessage },
