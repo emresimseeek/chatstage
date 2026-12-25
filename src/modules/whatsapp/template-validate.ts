@@ -5,18 +5,14 @@ import type { ErrorLocale } from '../../core/errors.ts';
 import { waExactError, waParamError, waUserError } from './errors.ts';
 import {
   AUTH_COMPONENT_ALLOWED_KEYS,
-  isValidHttpUri,
   TEMPLATE_COMPONENT_LIMITS,
   VALID_PARAMETER_FORMAT_LIST,
   VALID_PARAMETER_FORMATS,
 } from './schema-tables.ts';
 import {
-  BUTTON_REQUIRED_FIELDS,
   MEDIA_HEADER_FORMATS,
   SUPPORTED_TEMPLATE_LANGUAGES,
   templateLanguageLabel,
-  VALID_BUTTON_TYPE_LIST,
-  VALID_BUTTON_TYPES,
   VALID_CATEGORIES,
   VALID_CATEGORY_LIST,
   VALID_COMPONENT_TYPE_LIST,
@@ -26,6 +22,14 @@ import {
   VALID_HEADER_FORMAT_LIST,
   VALID_HEADER_FORMATS,
 } from './template-constants.ts';
+import {
+  allowedButtonTypesForCategory,
+  validateButtonCounts,
+  validateCallPermissionComponent,
+  validateCarouselComponent,
+  validateLimitedTimeOfferComponent,
+  validateSingleButton,
+} from './template-rules.ts';
 import type { WaTemplateComponent } from './types.ts';
 
 export {
@@ -184,15 +188,19 @@ function checkAuthOtpButtons(components: readonly WaTemplateComponent[], locale:
   });
 }
 
-function validateHeaderComponent(comp: WaTemplateComponent, i: number, locale: ErrorLocale): void {
+function validateHeaderComponent(comp: WaTemplateComponent, i: number, category: string, locale: ErrorLocale): void {
   if (comp.format === undefined || comp.format === null || String(comp.format) === '') {
     missingComponentFieldsError('HEADER', ['format'], locale);
   }
-  const fmt = String(comp.format);
+  const rawFmt = String(comp.format);
+  const fmt = rawFmt.toUpperCase();
   if (!VALID_HEADER_FORMATS.has(fmt)) {
     throw waExactError(
-      `(#100) Param components[${i}]['format'] must be one of {${VALID_HEADER_FORMAT_LIST.join(', ')}} - got "${fmt}".`,
+      `(#100) Param components[${i}]['format'] must be one of {${VALID_HEADER_FORMAT_LIST.join(', ')}} - got "${rawFmt}".`,
     );
+  }
+  if (fmt === 'LOCATION' && category === 'AUTHENTICATION') {
+    throw waParamError('LOCATION headers are only supported for UTILITY or MARKETING templates.');
   }
   if (fmt === 'TEXT') {
     if (typeof comp.text !== 'string' || comp.text.length === 0) {
@@ -205,34 +213,36 @@ function validateHeaderComponent(comp: WaTemplateComponent, i: number, locale: E
   }
 }
 
-function validateButtonsComponent(comp: WaTemplateComponent, i: number, locale: ErrorLocale): void {
+function validateButtonsComponent(
+  comp: WaTemplateComponent,
+  i: number,
+  category: string,
+  isLto: boolean,
+  locale: ErrorLocale,
+): void {
   if (!Array.isArray(comp.buttons) || comp.buttons.length === 0) {
     missingComponentFieldsError('BUTTONS', ['buttons'], locale);
   }
+  const allowedSet = allowedButtonTypesForCategory(category);
+  const seenTypes: string[] = [];
   for (let j = 0; j < comp.buttons.length; j += 1) {
     const btn = comp.buttons[j];
     if (!btn || typeof btn !== 'object' || Array.isArray(btn)) {
       throw waExactError(`(#100) Param components[${i}]['buttons'][${j}] must be a JSON object.`);
     }
-    const bType = btn.type === undefined || btn.type === null ? '' : String(btn.type);
-    if (!bType) missingComponentFieldsError('BUTTONS', ['type'], locale);
-    if (!VALID_BUTTON_TYPES.has(bType)) {
-      throw waExactError(
-        `(#100) Param components[${i}]['buttons'][${j}]['type'] must be one of {${VALID_BUTTON_TYPE_LIST.join(', ')}} - got "${bType}".`,
-      );
-    }
-    const required = BUTTON_REQUIRED_FIELDS[bType];
-    if (required) {
-      const missing = required.filter((k) => {
-        const val = btn[k];
-        return val === undefined || val === null || (typeof val === 'string' && val.trim().length === 0);
-      });
-      if (missing.length > 0) missingButtonFieldsError(j, missing, locale);
-    }
-    if (bType === 'URL' && !isValidHttpUri(btn.url)) {
-      throw waExactError(`(#100) Param components[${i}]['buttons'][${j}]['url'] is not a valid URI.`);
-    }
+    const bType = validateSingleButton(
+      btn,
+      i,
+      j,
+      category,
+      allowedSet,
+      (idx, missing) => missingButtonFieldsError(idx, missing, locale),
+      () => missingComponentFieldsError('BUTTONS', ['type'], locale),
+      { isLto },
+    );
+    seenTypes.push(bType);
   }
+  validateButtonCounts(seenTypes);
 }
 
 function unsupportedLanguageError(locale: ErrorLocale): never {
@@ -303,10 +313,48 @@ function validateButtonsGrouping(buttons: Array<Record<string, unknown>>): void 
   }
 }
 
-function validateComponentPreChecks(components: unknown, category: string, locale: ErrorLocale): void {
-  if (!Array.isArray(components)) {
-    throw waExactError('(#100) Param components[0] must be a JSON object.');
+function validateSingleComponent(
+  comp: WaTemplateComponent,
+  i: number,
+  category: string,
+  allTypes: ReadonlySet<string>,
+  isLto: boolean,
+  locale: ErrorLocale,
+): void {
+  const upperType = String(comp.type).toUpperCase();
+  if (category === 'AUTHENTICATION') checkAuthComponentKeys(comp, upperType, locale);
+  if (upperType === 'HEADER') {
+    validateHeaderComponent(comp, i, category, locale);
+  } else if (upperType === 'BODY' && category !== 'AUTHENTICATION') {
+    if (typeof comp.text !== 'string' || comp.text.length === 0) missingComponentFieldsError('BODY', ['text'], locale);
+    const maxBody = isLto ? 600 : (TEMPLATE_COMPONENT_LIMITS.BODY!.maxChars ?? 1024);
+    if (comp.text.length > maxBody) charLimitError('Body (or Content)', maxBody, locale);
+    checkBodyFormatting(comp.text, locale);
+    checkBodyVariables(comp.text, category, locale);
+  } else if (upperType === 'FOOTER' && category !== 'AUTHENTICATION') {
+    if (typeof comp.text !== 'string' || comp.text.length === 0) missingComponentFieldsError('FOOTER', ['text'], locale);
+    if (comp.text.length > (TEMPLATE_COMPONENT_LIMITS.FOOTER!.maxChars ?? 60)) charLimitError('Footer', 60, locale);
+    checkComponentVarLimit('FOOTER', comp.text, locale);
+  } else if (upperType === 'BUTTONS') {
+    validateButtonsComponent(comp, i, category, isLto, locale);
+  } else if (upperType === 'LIMITED_TIME_OFFER') {
+    validateLimitedTimeOfferComponent(comp, category, allTypes);
+  } else if (upperType === 'CALL_PERMISSION_REQUEST') {
+    validateCallPermissionComponent(category, allTypes);
+  } else if (upperType === 'CAROUSEL') {
+    validateCarouselComponent(comp, i, category, (idx, m) => missingButtonFieldsError(idx, m, locale), () => missingComponentFieldsError('BUTTONS', ['type'], locale));
   }
+}
+
+function validateComponentPreChecks(components: unknown, category: string, locale: ErrorLocale): void {
+  if (!Array.isArray(components)) throw waExactError('(#100) Param components[0] must be a JSON object.');
+  const allTypes = new Set<string>(
+    components
+      .filter((r): r is WaTemplateComponent => Boolean(r && typeof r === 'object' && !Array.isArray(r)))
+      .map((r) => (r.type !== undefined && r.type !== null ? String(r.type).toUpperCase() : ''))
+      .filter(Boolean),
+  );
+  const isLto = allTypes.has('LIMITED_TIME_OFFER');
   const seenTypes = new Set<string>();
   for (let i = 0; i < components.length; i += 1) {
     const raw = components[i];
@@ -316,55 +364,19 @@ function validateComponentPreChecks(components: unknown, category: string, local
     const comp = raw as WaTemplateComponent;
     const rawType = comp.type === undefined || comp.type === null ? '' : String(comp.type);
     if (!rawType) missingComponentFieldsError('UNKNOWN', ['type'], locale);
-    if (!VALID_COMPONENT_TYPES.has(rawType)) {
-      throw waExactError(
-        `(#100) Param components[${i}]['type'] must be one of {${VALID_COMPONENT_TYPE_LIST.join(', ')}} - got "${rawType}".`,
-      );
+    const upperType = rawType.toUpperCase();
+    if (!VALID_COMPONENT_TYPES.has(upperType)) {
+      throw waExactError(`(#100) Param components[${i}]['type'] must be one of {${VALID_COMPONENT_TYPE_LIST.join(', ')}} - got "${rawType}".`);
     }
-    if (seenTypes.has(rawType)) {
+    if (seenTypes.has(upperType)) {
       throw waUserError({
-        subcode: 2388044,
-        locale,
-        userTitle: {
-          en: "Message template 'components' parameter contains duplicate components",
-          tr: "Mesaj şablonunun 'components' parametresi yinelenen bileşenler içeriyor",
-        },
-        userMsg: {
-          en: 'The components field contains multiple sub-objects of the same type',
-          tr: 'bileşen alanı aynı türde birden çok alt nesne içeriyor',
-        },
+        subcode: 2388044, locale,
+        userTitle: { en: "Message template 'components' parameter contains duplicate components", tr: "Mesaj şablonunun 'components' parametresi yinelenen bileşenler içeriyor" },
+        userMsg: { en: 'The components field contains multiple sub-objects of the same type', tr: 'bileşen alanı aynı türde birden çok alt nesne içeriyor' },
       });
     }
-    seenTypes.add(rawType);
-    if (category === 'AUTHENTICATION') {
-      checkAuthComponentKeys(comp, rawType, locale);
-    }
-    if (rawType === 'HEADER') {
-      validateHeaderComponent(comp, i, locale);
-    } else if (rawType === 'BODY') {
-      if (category !== 'AUTHENTICATION') {
-        if (typeof comp.text !== 'string' || comp.text.length === 0) {
-          missingComponentFieldsError('BODY', ['text'], locale);
-        }
-        if (comp.text.length > (TEMPLATE_COMPONENT_LIMITS.BODY!.maxChars ?? 1024)) {
-          charLimitError('Body (or Content)', 1024, locale);
-        }
-        checkBodyFormatting(comp.text, locale);
-        checkBodyVariables(comp.text, category, locale);
-      }
-    } else if (rawType === 'FOOTER') {
-      if (category !== 'AUTHENTICATION') {
-        if (typeof comp.text !== 'string' || comp.text.length === 0) {
-          missingComponentFieldsError('FOOTER', ['text'], locale);
-        }
-        if (comp.text.length > (TEMPLATE_COMPONENT_LIMITS.FOOTER!.maxChars ?? 60)) {
-          charLimitError('Footer', 60, locale);
-        }
-        checkComponentVarLimit('FOOTER', comp.text, locale);
-      }
-    } else if (rawType === 'BUTTONS') {
-      validateButtonsComponent(comp, i, locale);
-    }
+    seenTypes.add(upperType);
+    validateSingleComponent(comp, i, category, allTypes, isLto, locale);
   }
   if (components.length > 0 && category === 'AUTHENTICATION') {
     checkAuthOtpButtons(components as WaTemplateComponent[], locale);

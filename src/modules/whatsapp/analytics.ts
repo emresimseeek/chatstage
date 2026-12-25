@@ -350,16 +350,17 @@ export function computeTemplateAnalytics(ctx: RequestContext, waba: GraphObject)
   });
   const { messages } = getWabaMessages(ctx, waba.id, args);
   const wanted = new Set(args.templateIds);
-  const buckets = new Map<string, { template_id: string; start: number; end: number; sent: number; delivered: number; read: number }>();
+  const buckets = new Map<string, { template_id: string; start: number; end: number; sent: number; delivered: number; read: number; clicked: number }>();
 
   for (const m of messages) {
     if (m.direction !== 'out' || m.type !== 'template' || !m.template_id || !wanted.has(m.template_id)) continue;
     const { start, end } = bucketStartEnd(Math.floor(m.at / 1000), 'DAILY');
     const key = `${m.template_id}:${start}`;
-    const entry = buckets.get(key) ?? { template_id: m.template_id, start, end, sent: 0, delivered: 0, read: 0 };
+    const entry = buckets.get(key) ?? { template_id: m.template_id, start, end, sent: 0, delivered: 0, read: 0, clicked: 0 };
     if (isSentStatus(m.status)) entry.sent += 1;
     if (isDeliveredStatus(m.status)) entry.delivered += 1;
     if (m.status === 'read') entry.read += 1;
+    entry.clicked += m.click_count ?? 0;
     buckets.set(key, entry);
   }
   const want = (metric: string): boolean => args.metricTypes.length === 0 || args.metricTypes.includes(metric);
@@ -368,6 +369,9 @@ export function computeTemplateAnalytics(ctx: RequestContext, waba: GraphObject)
     if (want('SENT')) out.sent = dp.sent;
     if (want('DELIVERED')) out.delivered = dp.delivered;
     if (want('READ')) out.read = dp.read;
+    if (dp.clicked > 0 || args.metricTypes.includes('CLICKED')) {
+      out.clicked = [{ type: 'url_button', count: dp.clicked }];
+    }
     if (want('COST')) {
       const spent = Number((dp.delivered * 0.01).toFixed(4));
       out.cost = [

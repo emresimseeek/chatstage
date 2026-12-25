@@ -68,6 +68,7 @@ export function toContractMessage(msg: WaMessageRecord): Record<string, unknown>
   if (msg.reply_to) out.reply_to = msg.reply_to;
   if (msg.direction === 'out' && msg.status) out.status = msg.status;
   if (msg.error) out.error = { code: msg.error.code, title: msg.error.title };
+  if (msg.click_count) out.click_count = msg.click_count;
   return out;
 }
 

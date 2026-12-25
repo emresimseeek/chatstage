@@ -86,6 +86,12 @@ export interface WaReaction {
   emoji: string;
 }
 
+export interface WaRenderedTemplateCard {
+  header?: Record<string, unknown>;
+  body?: string;
+  buttons: Array<Record<string, unknown>>;
+}
+
 export interface WaRenderedTemplate {
   name: string;
   language: string;
@@ -93,6 +99,13 @@ export interface WaRenderedTemplate {
   body: string;
   footer?: string;
   buttons: Array<Record<string, unknown>>;
+  limited_time_offer?: {
+    text?: string;
+    has_expiration?: boolean;
+    expiration_time_ms?: number;
+  };
+  call_permission_request?: boolean;
+  cards?: WaRenderedTemplateCard[];
 }
 
 export interface WaMessageRecord {
@@ -151,6 +164,7 @@ export interface WaMessageRecord {
   original_payload?: Record<string, unknown>;
   is_voice?: boolean;
   template_id?: string;
+  click_count?: number;
 }
 
 export interface WaChatRecord {

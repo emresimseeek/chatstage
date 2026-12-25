@@ -125,9 +125,10 @@ function resolveHeaderMediaParam(
   fmt: string,
   hParams: Array<Record<string, unknown>>,
 ): { renderedHeader: Record<string, unknown>; linkedHeader?: LinkedHeaderMedia } {
-  const kind = fmt.toLowerCase() as 'image' | 'video' | 'document';
+  const rawKind = fmt.toLowerCase();
+  const kind = (rawKind === 'gif' ? 'video' : rawKind) as 'image' | 'video' | 'document';
   const first = hParams[0];
-  const raw = first?.[kind];
+  const raw = first?.[rawKind] ?? first?.[kind];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { renderedHeader: { type: fmt, parameters: hParams } };
   }
@@ -135,7 +136,7 @@ function resolveHeaderMediaParam(
   const hasId = Object.hasOwn(obj, 'id') && obj.id !== undefined && obj.id !== null;
   const hasLink = Object.hasOwn(obj, 'link') && obj.link !== undefined && obj.link !== null;
   if (hasLink && !isValidMediaUri(obj.link)) {
-    throw waExactError(`(#100) Param ${kind}.link is not a valid URI.`);
+    throw waExactError(`(#100) Param ${rawKind}.link is not a valid URI.`);
   }
   const idStr = typeof obj.id === 'string' ? obj.id.trim() : '';
   const linkStr = typeof obj.link === 'string' ? obj.link.trim() : '';
@@ -167,6 +168,78 @@ function resolveHeaderMediaParam(
   };
 }
 
+function renderTemplateButtons(
+  baseButtons: ReadonlyArray<Record<string, unknown>>,
+  sendComps: ReadonlyArray<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  const buttons = baseButtons.map((b) => ({ ...b }));
+  for (const sc of sendComps) {
+    if (String(sc.type ?? '').toLowerCase() !== 'button') continue;
+    const idx = Number.parseInt(String(sc.index ?? ''), 10);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= buttons.length) continue;
+    const btn = buttons[idx]!;
+    const subType = String(sc.sub_type ?? btn.type ?? '').toLowerCase();
+    const params = Array.isArray(sc.parameters) ? (sc.parameters as Array<Record<string, unknown>>) : [];
+    const first = params[0];
+    if (!first) continue;
+    if (subType === 'copy_code' && typeof first.coupon_code === 'string') {
+      if (first.coupon_code.length > 20) throw waGraphError(132018, 'coupon_code exceeds 20 characters.');
+      btn.coupon_code = first.coupon_code;
+    } else if (subType === 'url' && typeof first.text === 'string' && typeof btn.url === 'string') {
+      const placeholderRe = /\{\{[^{}]+\}\}/;
+      btn.url = placeholderRe.test(btn.url) ? btn.url.replace(placeholderRe, first.text) : `${btn.url}${first.text}`;
+      btn.url_param = first.text;
+    } else if (subType === 'quick_reply' && typeof first.payload === 'string') {
+      btn.payload = first.payload;
+    } else if (subType === 'flow' && first.action && typeof first.action === 'object' && !Array.isArray(first.action)) {
+      const act = first.action as Record<string, unknown>;
+      if (typeof act.flow_token === 'string') btn.flow_token = act.flow_token;
+      if (act.flow_action_data && typeof act.flow_action_data === 'object') btn.flow_action_data = act.flow_action_data;
+    } else if (subType === 'otp' && typeof first.text === 'string') {
+      btn.otp_code = first.text;
+    }
+  }
+  return buttons;
+}
+
+function renderTemplateCards(
+  ctx: SimContext,
+  carouselDef: Record<string, unknown> | undefined,
+  sendComps: ReadonlyArray<Record<string, unknown>>,
+  paramFormat: 'POSITIONAL' | 'NAMED',
+): Array<{ header?: Record<string, unknown>; body?: string; buttons: Array<Record<string, unknown>> }> | undefined {
+  const defCards = Array.isArray(carouselDef?.cards) ? (carouselDef.cards as Array<Record<string, unknown>>) : [];
+  if (defCards.length === 0) return undefined;
+  const sendCarousel = sendComps.find((c) => String(c.type ?? '').toLowerCase() === 'carousel');
+  const sendCards = Array.isArray(sendCarousel?.cards) ? (sendCarousel.cards as Array<Record<string, unknown>>) : [];
+  return defCards.map((defCard, cIdx) => {
+    const defComps = Array.isArray(defCard.components) ? (defCard.components as Array<Record<string, unknown>>) : [];
+    const sc = sendCards.find((s) => Number(s.card_index) === cIdx) ?? sendCards[cIdx];
+    const scComps = Array.isArray(sc?.components) ? (sc.components as Array<Record<string, unknown>>) : [];
+    const hDef = defComps.find((c) => String(c.type ?? '').toUpperCase() === 'HEADER');
+    const bDef = defComps.find((c) => String(c.type ?? '').toUpperCase() === 'BODY');
+    const btnsDef = defComps.find((c) => String(c.type ?? '').toUpperCase() === 'BUTTONS');
+    let header: Record<string, unknown> | undefined;
+    if (hDef) {
+      const hSend = scComps.find((c) => String(c.type ?? '').toLowerCase() === 'header');
+      const hParams = Array.isArray(hSend?.parameters) ? (hSend.parameters as Array<Record<string, unknown>>) : [];
+      const fmt = String(hDef.format ?? 'IMAGE').toUpperCase();
+      header = hParams.length > 0 ? resolveHeaderMediaParam(ctx, fmt, hParams).renderedHeader : { type: fmt };
+    }
+    const bSend = scComps.find((c) => String(c.type ?? '').toLowerCase() === 'body');
+    const bParams = Array.isArray(bSend?.parameters) ? (bSend.parameters as Array<Record<string, unknown>>) : [];
+    const body = typeof bDef?.text === 'string'
+      ? (bParams.length > 0 ? fillPlaceholders(bDef.text, bParams, paramFormat) : bDef.text)
+      : undefined;
+    const baseButtons = Array.isArray(btnsDef?.buttons) ? (btnsDef.buttons as Array<Record<string, unknown>>) : [];
+    return {
+      ...(header ? { header } : {}),
+      ...(body !== undefined ? { body } : {}),
+      buttons: renderTemplateButtons(baseButtons, scComps),
+    };
+  });
+}
+
 export function resolveAndRenderTemplate(
   ctx: SimContext,
   wabaId: string,
@@ -190,6 +263,9 @@ export function resolveAndRenderTemplate(
   const bodyDef = tpl.components.find((c) => c.type.toUpperCase() === 'BODY');
   const footerDef = tpl.components.find((c) => c.type.toUpperCase() === 'FOOTER');
   const buttonsDef = tpl.components.find((c) => c.type.toUpperCase() === 'BUTTONS');
+  const ltoDef = tpl.components.find((c) => c.type.toUpperCase() === 'LIMITED_TIME_OFFER');
+  const hasCallPermReq = tpl.components.some((c) => c.type.toUpperCase() === 'CALL_PERMISSION_REQUEST');
+  const carouselDef = tpl.components.find((c) => c.type.toUpperCase() === 'CAROUSEL');
   const bodySend = sendComps.find((c) => String(c.type ?? '').toLowerCase() === 'body');
   const bodyParams = Array.isArray(bodySend?.parameters) ? (bodySend.parameters as Array<Record<string, unknown>>) : [];
   const bodyText = bodyDef?.text ? fillPlaceholders(bodyDef.text, bodyParams, tpl.parameter_format) : '';
@@ -201,14 +277,29 @@ export function resolveAndRenderTemplate(
     const fmt = String(headerDef.format ?? 'TEXT').toUpperCase();
     if (fmt === 'TEXT') {
       renderedHeader = { type: 'TEXT', text: headerDef.text ? fillPlaceholders(headerDef.text, hParams, tpl.parameter_format) : '' };
-    } else if (fmt === 'IMAGE' || fmt === 'VIDEO' || fmt === 'DOCUMENT') {
+    } else if (fmt === 'IMAGE' || fmt === 'VIDEO' || fmt === 'DOCUMENT' || fmt === 'GIF') {
       const resolved = resolveHeaderMediaParam(ctx, fmt, hParams);
       renderedHeader = resolved.renderedHeader;
       linkedHeader = resolved.linkedHeader;
+    } else if (fmt === 'LOCATION') {
+      const locObj = hParams[0]?.location as Record<string, unknown> | undefined;
+      renderedHeader = { type: 'LOCATION', ...(locObj ? { location: locObj } : {}), parameters: hParams };
     } else {
       renderedHeader = { type: fmt, parameters: hParams };
     }
   }
+  const ltoSend = sendComps.find((c) => String(c.type ?? '').toLowerCase() === 'limited_time_offer');
+  const ltoParam = (Array.isArray(ltoSend?.parameters) ? ltoSend.parameters[0] : undefined) as Record<string, unknown> | undefined;
+  const ltoExp = (ltoParam?.limited_time_offer as Record<string, unknown> | undefined)?.expiration_time_ms;
+  const limitedTimeOffer = ltoDef
+    ? {
+        ...(typeof ltoDef.limited_time_offer?.text === 'string' ? { text: ltoDef.limited_time_offer.text } : {}),
+        ...(typeof ltoDef.limited_time_offer?.has_expiration === 'boolean' ? { has_expiration: ltoDef.limited_time_offer.has_expiration } : {}),
+        ...(typeof ltoExp === 'number' ? { expiration_time_ms: ltoExp } : {}),
+      }
+    : undefined;
+  const baseButtons = Array.isArray(buttonsDef?.buttons) ? buttonsDef.buttons : [];
+  const cards = renderTemplateCards(ctx, carouselDef as Record<string, unknown> | undefined, sendComps, tpl.parameter_format);
   return {
     template: tpl,
     rendered: {
@@ -217,7 +308,10 @@ export function resolveAndRenderTemplate(
       ...(renderedHeader ? { header: renderedHeader } : {}),
       body: bodyText,
       ...(footerDef?.text ? { footer: footerDef.text } : {}),
-      buttons: Array.isArray(buttonsDef?.buttons) ? buttonsDef.buttons : [],
+      buttons: renderTemplateButtons(baseButtons, sendComps),
+      ...(limitedTimeOffer ? { limited_time_offer: limitedTimeOffer } : {}),
+      ...(hasCallPermReq ? { call_permission_request: true } : {}),
+      ...(cards ? { cards } : {}),
     },
     ...(linkedHeader ? { linkedHeader } : {}),
   };
