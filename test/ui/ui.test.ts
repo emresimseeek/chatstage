@@ -19,12 +19,12 @@ import { annotateMessageGroups, applyStatusEvent, mergeChatsAndContacts, upsertM
 describe('ui router', () => {
   it('parses phone route with channel, business and contact', () => {
     const r = parseRoute('#/phone?channel=instagram&business=ig_1&contact=u_2');
-    assert.deepEqual(r, { view: 'phone', channel: 'instagram', business: 'ig_1', contact: 'u_2' });
+    assert.deepEqual(r, { view: 'phone', parts: [], channel: 'instagram', business: 'ig_1', contact: 'u_2', waba: '' });
   });
 
   it('falls back safely on unknown view or channel', () => {
     const r = parseRoute('#/nope?channel=sms');
-    assert.deepEqual(r, { view: 'phone', channel: 'whatsapp', business: '', contact: '' });
+    assert.deepEqual(r, { view: 'phone', parts: [], channel: 'whatsapp', business: '', contact: '', waba: '' });
   });
 
   it('round-trips non-phone routes', () => {

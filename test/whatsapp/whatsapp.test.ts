@@ -311,8 +311,17 @@ describe('whatsapp window, statuses, templates and faults', () => {
     const authTpl = await h.graph({
       method: 'POST',
       path: `/${SEED_IDS.wabaId}/message_templates`,
-      params: { name: 'otp_code', language: 'en_US', category: 'AUTHENTICATION', components: [{ type: 'BODY', text: 'Code {{1}}' }] },
+      params: {
+        name: 'otp_code',
+        language: 'en_US',
+        category: 'AUTHENTICATION',
+        components: [
+          { type: 'BODY', add_security_recommendation: true },
+          { type: 'BUTTONS', buttons: [{ type: 'OTP', otp_type: 'COPY_CODE' }] },
+        ],
+      },
     });
+    assert.equal(authTpl.status, 200);
     await h.control('POST', `/templates/${(authTpl.body as { id: string }).id}/review`, { status: 'APPROVED' });
     const bsuidErr = await h.graph({
       method: 'POST',
@@ -407,7 +416,9 @@ describe('whatsapp window, statuses, templates and faults', () => {
     assert.match((badCat.body as { error: { message: string } }).error.message, /Param category must be one of/);
 
     const profile = await h.graph({ path: `/${SEED_IDS.phoneId}/whatsapp_business_profile` });
-    assert.deepEqual(profile.body, { data: [{ messaging_product: 'whatsapp', vertical: 'RETAIL' }] });
+    assert.deepEqual(profile.body, { data: [{ messaging_product: 'whatsapp' }] });
+    const profileVertical = await h.graph({ path: `/${SEED_IDS.phoneId}/whatsapp_business_profile`, query: { fields: 'vertical' } });
+    assert.deepEqual(profileVertical.body, { data: [{ messaging_product: 'whatsapp', vertical: 'RETAIL' }] });
 
     const commerce = await h.graph({ path: `/${SEED_IDS.phoneId}/whatsapp_commerce_settings` });
     assert.deepEqual(commerce.body, { data: [] });

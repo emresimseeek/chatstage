@@ -2,7 +2,7 @@
 // Uses FakeClock, temp directories, and injected DNS/fetch stubs (no network, no sleep).
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -431,6 +431,17 @@ describe('follow-up security hardening', () => {
   });
 
   it('rejects unregistered redirect_uri in server mode and gates dialog/screen by host and login', async () => {
+    const requestWithHost = (port: number, path: string, host: string, method = 'GET'): Promise<{ status: number; body: string }> =>
+      new Promise((resolve, reject) => {
+        const req = httpRequest({ hostname: '127.0.0.1', port, path, method, headers: { Host: host } }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+        });
+        req.on('error', reject);
+        req.end();
+      });
+
     const dir = makeTempDir();
     const pwPath = join(dir, 'pw.txt');
     writeFileSync(pwPath, 'dialog-gate-password-12345', 'utf8');
@@ -449,26 +460,25 @@ describe('follow-up security hardening', () => {
       assert.equal(isRedirectUriAllowed(srv.context.store, SEED_IDS.appId, 'http://127.0.0.1:9999/unregistered', null, true), false);
       assert.equal(isRedirectUriAllowed(srv.context.store, SEED_IDS.appId, 'https://www.facebook.com/connect/login_success.html', null, true), true);
 
-      const pubRoot = await fetch(`http://127.0.0.1:${srv.httpPort}/`, { headers: { Host: 'public.example.invalid' } });
+      const pubRoot = await requestWithHost(srv.httpPort, '/', 'public.example.invalid');
       assert.equal(pubRoot.status, 404);
-      const pubUi = await fetch(`http://127.0.0.1:${srv.httpPort}/ui/`, { headers: { Host: 'public.example.invalid' } });
+      const pubUi = await requestWithHost(srv.httpPort, '/ui/', 'public.example.invalid');
       assert.equal(pubUi.status, 404);
-      const pubSim = await fetch(`http://127.0.0.1:${srv.httpPort}/_sim/secrets`, { headers: { Host: 'public.example.invalid' } });
+      const pubSim = await requestWithHost(srv.httpPort, '/_sim/secrets', 'public.example.invalid');
       assert.equal(pubSim.status, 404);
-      const adminRoot = await fetch(`http://127.0.0.1:${srv.httpPort}/`, { headers: { Host: 'admin.example.invalid' } });
+      const adminRoot = await requestWithHost(srv.httpPort, '/', 'admin.example.invalid');
       assert.equal(adminRoot.status, 200);
 
-      const dialogUnauth = await fetch(`http://127.0.0.1:${srv.httpPort}/dialog/oauth?client_id=${SEED_IDS.appId}&redirect_uri=https://www.facebook.com/connect/login_success.html&state=s1`, {
-        headers: { Host: 'public.example.invalid' },
-      });
+      const dialogUnauth = await requestWithHost(
+        srv.httpPort,
+        `/dialog/oauth?client_id=${SEED_IDS.appId}&redirect_uri=https://www.facebook.com/connect/login_success.html&state=s1`,
+        'public.example.invalid',
+      );
       assert.equal(dialogUnauth.status, 401);
-      const gateHtml = await dialogUnauth.text();
-      assert.match(gateHtml, /oauth-gate\.js/);
-      assert.match(gateHtml, /state=s1/);
+      assert.match(dialogUnauth.body, /oauth-gate\.js/);
+      assert.match(dialogUnauth.body, /state=s1/);
 
-      const submitUnauth = await fetch(`http://127.0.0.1:${srv.httpPort}/oauth/dialog/submit`, {
-        method: 'POST', headers: { Host: 'public.example.invalid' },
-      });
+      const submitUnauth = await requestWithHost(srv.httpPort, '/oauth/dialog/submit', 'public.example.invalid', 'POST');
       assert.equal(submitUnauth.status, 401);
     } finally {
       await srv.close();

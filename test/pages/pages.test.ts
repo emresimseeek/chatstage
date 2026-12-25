@@ -98,7 +98,7 @@ describe('pages module', () => {
         makeReq({
           method: 'GET',
           path: `/v27.0/${SEED_IDS.pageId}`,
-          headers: { authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+          headers: { authorization: `Bearer ${SEED_SECRETS.limitedPageToken}` },
         }),
       );
       assert.equal(deniedDefault.status, 400);
@@ -108,7 +108,7 @@ describe('pages module', () => {
         makeReq({
           method: 'GET',
           path: `/v27.0/${SEED_IDS.pageId}/feed`,
-          headers: { authorization: `Bearer ${SEED_SECRETS.pageToken}` },
+          headers: { authorization: `Bearer ${SEED_SECRETS.limitedPageToken}` },
         }),
       );
       assert.equal(deniedFeed.status, 400);

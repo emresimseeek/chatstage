@@ -62,7 +62,7 @@ function createHarness() {
     router.handle(buildReq(method, path, params, query));
 
   function enableAllowedRecipients(): void {
-    const phone = store.getObject(SEED_IDS.waPhoneId)!;
+    const phone = store.getObject(SEED_IDS.phoneId)!;
     store.putObject({
       ...phone,
       fields: { ...phone.fields, allowed_recipients_enabled: true, allowed_recipients: [] },
@@ -84,7 +84,7 @@ describe('whatsapp and calling round-5 real API rules', () => {
   it('enforces message schema ordering, scalar coercion, interactive keys, and template send rules', async () => {
     const h = createHarness();
     h.enableAllowedRecipients();
-    const p = `/${SEED_IDS.waPhoneId}/messages`;
+    const p = `/${SEED_IDS.phoneId}/messages`;
 
     const voice = await h.graph('POST', p, { messaging_product: 'whatsapp', to: '15550001111', type: 'audio', audio: { id: '1', voice: 'x' } });
     assert.equal(errOf(voice).code, 100);
@@ -183,7 +183,7 @@ describe('whatsapp and calling round-5 real API rules', () => {
     assert.equal(lib.status, 200);
     assert.ok((lib.body as { paging?: { next?: string } }).paging?.next);
 
-    const autoBad = await h.graph('POST', `/${SEED_IDS.waPhoneId}/conversational_automation`, { enable_welcome_message: 'x' });
+    const autoBad = await h.graph('POST', `/${SEED_IDS.phoneId}/conversational_automation`, { enable_welcome_message: 'x' });
     assert.equal(errOf(autoBad).message, '(#100) Param enable_welcome_message must be a boolean');
 
     const phoneCreate = await h.graph('POST', `${w}/phone_numbers`, { cc: '1' });
@@ -195,10 +195,10 @@ describe('whatsapp and calling round-5 real API rules', () => {
     const uploadEmpty = await h.graph('POST', '/app/uploads', {});
     assert.equal(uploadEmpty.status, 200);
 
-    const callAct = await h.graph('POST', `/${SEED_IDS.waPhoneId}/calls`, { messaging_product: 'whatsapp', action: 5 });
+    const callAct = await h.graph('POST', `/${SEED_IDS.phoneId}/calls`, { messaging_product: 'whatsapp', action: 5 });
     assert.match(errOf(callAct).message ?? '', /constraint 'enum'.*action.*'5'/);
 
-    const callSess = await h.graph('POST', `/${SEED_IDS.waPhoneId}/calls`, { messaging_product: 'whatsapp', to: '15550001111', action: 'connect', session: 'x' });
+    const callSess = await h.graph('POST', `/${SEED_IDS.phoneId}/calls`, { messaging_product: 'whatsapp', to: '15550001111', action: 'connect', session: 'x' });
     assert.match(errOf(callSess).message ?? '', /\[object, null\]/);
   });
 });

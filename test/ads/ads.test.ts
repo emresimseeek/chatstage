@@ -117,6 +117,7 @@ describe('ads module validation and lifecycle', () => {
       assert.equal((bothBudgets.body as { error: { code: number } }).error.code, 1885621);
 
       // validate_only creates nothing
+      const campaignsBeforeDry = h.sim.store.listConnected(SEED_IDS.adAccountId, 'campaigns').length;
       const dry = await call(h.router, 'POST', `/${SEED_IDS.adAccountId}/campaigns`, {
         params: {
           name: 'Dry Run',
@@ -128,9 +129,13 @@ describe('ads module validation and lifecycle', () => {
       });
       assert.equal(dry.status, 200);
       assert.deepEqual(dry.body, { success: true });
-      assert.equal(h.sim.store.listConnected(SEED_IDS.adAccountId, 'campaigns').length, 0);
+      assert.equal(h.sim.store.listConnected(SEED_IDS.adAccountId, 'campaigns').length, campaignsBeforeDry);
 
       // Valid campaign (CBO)
+      // Pause any seeded campaigns so this assertion isolates the $25.00/day ad set below
+      for (const seeded of h.sim.store.listConnected(SEED_IDS.adAccountId, 'campaigns')) {
+        await call(h.router, 'POST', `/${seeded.id}`, { params: { status: 'PAUSED' } });
+      }
       const camp = await call(h.router, 'POST', `/${SEED_IDS.adAccountId}/campaigns`, {
         params: {
           name: 'Main Campaign',
@@ -225,6 +230,10 @@ describe('ads module validation and lifecycle', () => {
         updatedAt: h.clock.nowMs(),
       });
 
+      // Pause any seeded campaigns so this assertion isolates the $25.00/day ad set below
+      for (const seeded of h.sim.store.listConnected(SEED_IDS.adAccountId, 'campaigns')) {
+        await call(h.router, 'POST', `/${seeded.id}`, { params: { status: 'PAUSED' } });
+      }
       const camp = await call(h.router, 'POST', `/${SEED_IDS.adAccountId}/campaigns`, {
         params: { name: 'Sales', objective: 'OUTCOME_SALES', special_ad_categories: ['NONE'], status: 'ACTIVE' },
       });

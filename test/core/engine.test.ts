@@ -270,8 +270,9 @@ describe('batch and ids lookup', () => {
         }),
       );
       assert.equal(batchRes.status, 200);
-      const rows = batchRes.body as Array<{ code: number; body: string }>;
-      assert.equal(rows[0]?.code, 200);
+      const rows = batchRes.body as Array<{ code: number; body: string } | null>;
+      // Observed on real API: named batch item referenced via {result=...} is implicitly omitted (null).
+      assert.equal(rows[0], null);
       assert.equal(rows[1]?.code, 200);
       assert.equal((JSON.parse(rows[1]?.body ?? '{}') as { name: string }).name, 'BatchCamp');
 

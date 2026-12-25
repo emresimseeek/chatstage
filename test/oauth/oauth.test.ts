@@ -213,7 +213,8 @@ describe('oauth dialog and code exchange', () => {
 
       const sdkRes = await h.router.handle(makeReq({ path: '/sdk.js' }));
       assert.equal(sdkRes.status, 200);
-      assert.ok((sdkRes.raw?.toString('utf8') ?? '').includes('FB.init'));
+      const sdkText = sdkRes.raw?.toString('utf8') ?? '';
+      assert.ok(sdkText.includes('var FB =') && sdkText.includes('init: function'));
     } finally {
       h.close();
     }
