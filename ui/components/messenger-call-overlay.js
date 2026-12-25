@@ -239,6 +239,9 @@ export function createMessengerCallOverlay({ onCallEnded } = {}) {
       if (err && typeof err === 'object' && err.code === 'rtc_unsupported') {
         errorMsg = t('mcall.rtcUnsupported');
         render();
+      } else {
+        noticeMsg = err instanceof Error ? err.message : String(err);
+        render();
       }
     } finally {
       if (answeringReqId === pending.request_id) answeringReqId = '';

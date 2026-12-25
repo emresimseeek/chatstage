@@ -5,6 +5,8 @@ const KNOWN_EVENTS = [
   'chat.typing',
   'chat.read',
   'call.changed',
+  'messenger_call.changed',
+  'messenger.call_permission_request',
   'ads.changed',
   'webhook.delivered',
   'webhook.failed',
