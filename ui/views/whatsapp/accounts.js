@@ -69,7 +69,7 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
           clear(errHost); errHost.hidden = true;
           try {
             const w = await waCtrl.createAccount({ name: nameIn.value.trim(), currency: curSel.value, timezone_id: tzVal, business_id: businessId });
-            adding = false; curId = w.id; showToast(t('wa.saved'), 'ok'); await onReload(w.id);
+            adding = false; curId = w.id; showToast(t('wa.saved.accCreated'), 'ok'); await onReload(w.id);
           } catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
         } }, t('chat.create')),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { adding = false; drawDetail(); } }, t('chat.cancel')),
@@ -117,7 +117,7 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
         subAppsHost.appendChild(el('div', { class: 'wa-note-item' },
           copyableId(info.id, info.name || info.id),
           el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
-            try { await graph.del(`/${waba.id}/subscribed_apps`); showToast(t('wa.saved'), 'ok'); await loadExtras(); }
+            try { await graph.del(`/${waba.id}/subscribed_apps`); showToast(t('wa.saved.accAppUnsubscribed'), 'ok'); await loadExtras(); }
             catch (err) { showErr(err); }
           } }, t('wa.acc.unsubscribe')),
         ));
@@ -177,14 +177,14 @@ export function renderAccountsView({ wabas, businessId, apps, selectedId, onSele
           try {
             await waCtrl.updateAccountMeta(waba.id, { name: nameIn.value.trim(), currency: curSel.value, timezone_id: tzVal });
             await api.setWabaState(waba.id, { health_state: healthSel.value, account_review_status: reviewSel.value });
-            showToast(t('wa.saved'), 'ok'); await onReload(waba.id);
+            showToast(t('wa.saved.accUpdated'), 'ok'); await onReload(waba.id);
           } catch (err) { showErr(err); }
         } }, t('chat.save'))),
       ),
       el('div', { class: 'wa-section' },
         el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.acc.subApps')),
           apps.length > 0 ? el('div', { class: 'wa-inline' }, appSel, el('button', { type: 'button', class: 'btn btn-sm', onClick: async () => {
-            try { await graph.post(`/${waba.id}/subscribed_apps`, {}); showToast(t('wa.saved'), 'ok'); await loadExtras(); }
+            try { await graph.post(`/${waba.id}/subscribed_apps`, {}); showToast(t('wa.saved.accAppSubscribed'), 'ok'); await loadExtras(); }
             catch (err) { showErr(err); }
           } }, t('wa.acc.subscribe'))) : null,
         ),

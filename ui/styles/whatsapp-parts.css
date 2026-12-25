@@ -63,13 +63,21 @@
 .wa-fl-opt { font-size: 12.5px; color: var(--text-primary); }
 .wa-flow-field-mock { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 7px 10px; font-size: 12px; color: var(--text-secondary); background: var(--bg-subtle); }
 
+/* Daily SVG chart in template detail */
+.wa-chart-box { border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-subtle); padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 6px; }
+.wa-chart-svg { width: 100%; height: 150px; display: block; overflow: visible; }
+.wa-chart-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-secondary); }
+.wa-chart-dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; margin-right: 5px; vertical-align: middle; }
+.wa-chart-empty { font-size: var(--t-12); color: var(--text-muted); padding: 22px 0; text-align: center; }
+.wa-card-btns { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 8px; }
+
 /* Responsive layouts: 1024px tablet and 390px narrow mobile */
 @media (max-width: 1120px) {
   .wa-editor-split, .wa-profile-split, .wa-flow-split { grid-template-columns: minmax(0, 1fr); }
   .wa-editor-form-pane { border-right: 0; border-bottom: 1px solid var(--border); }
   .wa-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wa-kv-grid, .wa-grid-3, .wa-body-grid { grid-template-columns: minmax(0, 1fr); }
-  .wa-subtab { padding: 8px 9px; font-size: 12.5px; }
+  .wa-subtab { padding: 8px 0 10px; font-size: 12.5px; }
   .wa-table th, .wa-table td { padding: 8px 7px; }
   .wa-table th.num, .wa-table td.num { width: auto; }
 }

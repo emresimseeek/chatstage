@@ -22,9 +22,13 @@ function statusBadge(value) {
   return el('span', { class: `pill ${tone}` }, label);
 }
 
-function qualityBadge(score) {
-  const tone = waQualityTone(score);
-  const label = waQualityLabel(score);
+function qualityBadge(score, status) {
+  const s = score || 'UNKNOWN';
+  if (s === 'UNKNOWN' && status && status !== 'APPROVED') {
+    return el('span', { class: 'muted' }, '—');
+  }
+  const tone = waQualityTone(s);
+  const label = waQualityLabel(s);
   if (!tone) return el('span', { class: 'status-quiet' }, label);
   return el('span', { class: `pill ${tone}` }, label);
 }
@@ -117,12 +121,16 @@ export function renderTemplatesList({
   }
 
   function renderQualityCell(list) {
-    const uniq = [...new Set(list.map((x) => x.quality_score?.score || 'UNKNOWN'))];
-    if (uniq.length === 1) return qualityBadge(uniq[0]);
+    const keyOf = (x) => {
+      const s = x.quality_score?.score || 'UNKNOWN';
+      return s === 'UNKNOWN' && x.status !== 'APPROVED' ? 'NONE' : s;
+    };
+    const uniq = [...new Set(list.map(keyOf))];
+    if (uniq.length === 1) return qualityBadge(list[0].quality_score?.score || 'UNKNOWN', list[0].status);
     return el('div', { class: 'wa-cell-stack' }, list.map((tpl) =>
       el('div', { class: 'wa-cell-line' },
         el('span', { class: 'muted mono', style: { fontSize: '11px' } }, tpl.language),
-        qualityBadge(tpl.quality_score?.score || 'UNKNOWN'),
+        qualityBadge(tpl.quality_score?.score || 'UNKNOWN', tpl.status),
       ),
     ));
   }
@@ -166,7 +174,7 @@ export function renderTemplatesList({
                 showErr(null);
                 try {
                   await waCtrl.duplicateTemplate(primary.id, { name: `${primary.name}_copy` });
-                  showToast(t('wa.saved'), 'ok');
+                  showToast(t('wa.saved.tplDuplicated'), 'ok');
                   await onReload();
                 } catch (err) { showErr(err); }
               },
@@ -184,7 +192,7 @@ export function renderTemplatesList({
                   try {
                     const q = list.length > 1 ? { name } : { name, hsm_id: primary.id };
                     await graph.del(`/${wabaId}/message_templates`, q);
-                    showToast(t('wa.deleted'), 'ok');
+                    showToast(t('wa.deleted.tpl'), 'ok');
                     await onReload();
                   } catch (err) { showErr(err); }
                 },

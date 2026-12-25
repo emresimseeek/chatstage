@@ -161,7 +161,7 @@ export function createWhatsappView() {
       const tpl = templates.find((x) => x.id === subId);
       if (tpl) {
         body.appendChild(renderTemplateReviewPage({
-          template: tpl, stats: statsMap.get(tpl.id),
+          wabaId, template: tpl, stats: statsMap.get(tpl.id),
           onBack: () => go(['templates']),
           onChanged: () => loadData(),
         }));

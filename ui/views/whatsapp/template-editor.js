@@ -9,7 +9,7 @@ import { showToast } from '../../components/modals.js';
 import { buildSelect, extractTemplateVars, uploadResumableMedia, WA_LANGUAGES } from './helpers.js';
 import { waLabel, waLanguageLabel } from './labels.js';
 import { attachPopover, createLanguagePicker } from './pickers.js';
-import { renderButtonsEditor, renderCarouselEditor } from './template-editor-components.js';
+import { renderButtonsEditor, renderCarouselEditor, renderMediaUploadSlot } from './template-editor-components.js';
 import { buildRequestPayload, createEmptyState, mapApiErrorField } from './template-editor-payload.js';
 import { renderTemplatePreview } from './template-preview.js';
 
@@ -98,7 +98,7 @@ export function createTemplateEditor({ mode, template, wabaId, appId, onBack, on
       const handle = await uploadResumableMedia(appId, file);
       target.headerHandle = handle;
       if (file.type.startsWith('image/')) target.previewUrl = URL.createObjectURL(file);
-      showToast(t('wa.saved'), 'ok', 1500);
+      showToast(t('wa.saved.headerUploaded'), 'ok', 1500);
       markDirty('header'); renderForm();
     } catch (err) {
       fieldErrors.header = err instanceof Error ? err.message : String(err);
@@ -115,7 +115,7 @@ export function createTemplateEditor({ mode, template, wabaId, appId, onBack, on
     try {
       if (mode === 'edit' && template?.id) {
         await graph.post(`/${template.id}`, buildRequestPayload(state, 'edit'));
-        showToast(t('wa.saved'), 'ok');
+        showToast(t('wa.saved.tplUpdated'), 'ok');
       } else {
         let ok = 0;
         for (const lang of state.languages) {
@@ -148,9 +148,9 @@ export function createTemplateEditor({ mode, template, wabaId, appId, onBack, on
         ),
         el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void submit() }, mode === 'edit' ? t('wa.tpl.saveChanges') : t('wa.tpl.submit')),
       ),
-      errHost,
     );
     renderGeneralError();
+    if (generalError) formPane.appendChild(errHost);
     if (mode === 'edit' && template?.status === 'APPROVED') {
       formPane.appendChild(el('div', { class: 'wa-warn-line' }, t('wa.tpl.editLimitNote')));
     }
@@ -220,8 +220,15 @@ export function createTemplateEditor({ mode, template, wabaId, appId, onBack, on
       } else if (state.headerFormat === 'LOCATION') {
         hSec.appendChild(el('span', { class: 'inline-hint' }, t('wa.tpl.headerLocationHint')));
       } else if (state.headerFormat !== 'NONE') {
-        const up = el('input', { type: 'file', onChange: (ev) => void doUpload(ev.target.files?.[0], { get headerHandle() { return state.headerHandle; }, set headerHandle(v) { state.headerHandle = v; }, get previewUrl() { return state.headerPreviewUrl; }, set previewUrl(v) { state.headerPreviewUrl = v; } }) });
-        hSec.appendChild(el('div', { class: 'wa-grid-2' }, up, el('input', { type: 'text', class: 'input mono', value: state.headerHandle, placeholder: t('wa.tpl.headerHandle'), onInput: (ev) => { state.headerHandle = ev.target.value; markDirty('header'); } })));
+        const target = { get headerHandle() { return state.headerHandle; }, set headerHandle(v) { state.headerHandle = v; }, get previewUrl() { return state.headerPreviewUrl; }, set previewUrl(v) { state.headerPreviewUrl = v; } };
+        hSec.appendChild(renderMediaUploadSlot({
+          format: state.headerFormat,
+          handle: state.headerHandle,
+          previewUrl: state.headerPreviewUrl,
+          onPickFile: (f) => void doUpload(f, target),
+          onClear: () => { state.headerHandle = ''; state.headerPreviewUrl = ''; markDirty('header'); renderForm(); },
+          onHandleInput: (v) => { state.headerHandle = v; markDirty('header'); },
+        }));
       }
       hSec.appendChild(errLine('header'));
       formPane.appendChild(hSec);
@@ -277,7 +284,7 @@ export function createTemplateEditor({ mode, template, wabaId, appId, onBack, on
       formPane.appendChild(el('div', { class: 'wa-section' },
         el('div', { class: 'wa-section-head' },
           el('span', {}, t('wa.tpl.buttons')),
-          el('button', { type: 'button', class: 'btn btn-sm', disabled: state.buttons.length >= 10, onClick: () => { state.buttons.push({ type: 'QUICK_REPLY', text: 'Reply' }); markDirty('buttons'); renderForm(); } }, t('wa.tpl.addButton')),
+          el('button', { type: 'button', class: 'btn btn-sm', disabled: state.buttons.length >= 10, onClick: () => { state.buttons.push({ type: 'QUICK_REPLY', text: '' }); markDirty('buttons'); renderForm(); } }, t('wa.tpl.addButton')),
         ),
         renderButtonsEditor({ state, markDirty, renderForm }),
         errLine('buttons'),

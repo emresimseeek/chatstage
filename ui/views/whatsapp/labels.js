@@ -27,8 +27,12 @@ const LABELS = {
     APPROVED: 'Approved', PENDING: 'In review', REJECTED: 'Rejected', PAUSED: 'Paused',
     DISABLED: 'Disabled', IN_APPEAL: 'In appeal', PENDING_DELETION: 'Pending deletion',
     DELETED: 'Deleted', ARCHIVED: 'Archived', LIMIT_EXCEEDED: 'Limit exceeded',
-    // Quality
-    GREEN: 'High', YELLOW: 'Medium', RED: 'Low', UNKNOWN: 'Pending',
+    // Quality (WhatsApp Manager wording)
+    GREEN: 'High quality', YELLOW: 'Medium quality', RED: 'Low quality', UNKNOWN: 'Quality pending',
+    // Media & button types
+    IMAGE: 'Image', VIDEO: 'Video', DOCUMENT: 'Document', LOCATION: 'Location', TEXT: 'Text',
+    QUICK_REPLY: 'Quick reply', URL: 'Website URL', PHONE_NUMBER: 'Phone number',
+    FLOW: 'Flow', CATALOG: 'Catalog', MPM: 'Multi-product', VOICE_CALL: 'Voice call',
     // Phone / Flow / Account statuses
     CONNECTED: 'Connected', DISCONNECTED: 'Disconnected', RESTRICTED: 'Restricted',
     BANNED: 'Banned', FLAGGED: 'Flagged', VERIFIED: 'Verified', NOT_VERIFIED: 'Not verified',
@@ -70,7 +74,10 @@ const LABELS = {
     APPROVED: 'Onaylı', PENDING: 'İncelemede', REJECTED: 'Reddedildi', PAUSED: 'Duraklatıldı',
     DISABLED: 'Devre dışı', IN_APPEAL: 'İtirazda', PENDING_DELETION: 'Silinmeyi bekliyor',
     DELETED: 'Silindi', ARCHIVED: 'Arşivlendi', LIMIT_EXCEEDED: 'Limit aşıldı',
-    GREEN: 'Yüksek', YELLOW: 'Orta', RED: 'Düşük', UNKNOWN: 'Bekliyor',
+    GREEN: 'Yüksek kalite', YELLOW: 'Orta kalite', RED: 'Düşük kalite', UNKNOWN: 'Kalite bekleniyor',
+    IMAGE: 'Görsel', VIDEO: 'Video', DOCUMENT: 'Belge', LOCATION: 'Konum', TEXT: 'Metin',
+    QUICK_REPLY: 'Hızlı yanıt', URL: 'Web bağlantısı', PHONE_NUMBER: 'Telefon numarası',
+    FLOW: 'Flow', CATALOG: 'Katalog', MPM: 'Çoklu ürün', VOICE_CALL: 'Sesli arama',
     CONNECTED: 'Bağlı', DISCONNECTED: 'Bağlı değil', RESTRICTED: 'Kısıtlı',
     BANNED: 'Yasaklı', FLAGGED: 'İşaretli', VERIFIED: 'Doğrulandı', NOT_VERIFIED: 'Doğrulanmadı',
     DECLINED: 'Reddedildi', PENDING_REVIEW: 'İncelemede', DRAFT: 'Taslak',

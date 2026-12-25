@@ -8,6 +8,7 @@ import { showToast } from '../../components/modals.js';
 import { buildSelect, extractTemplateVars, kvRow, QUALITY_LEVELS, REJECTION_REASONS, waCtrl } from './helpers.js';
 import { waLabel, waLanguageLabel, waQualityLabel, waStatusTone } from './labels.js';
 import { createEmptyState } from './template-editor-payload.js';
+import { renderTemplateChartSection } from './template-chart.js';
 import { renderTemplatePreview } from './template-preview.js';
 
 function statusTag(status) {
@@ -149,7 +150,7 @@ export function renderSendTemplatePage({ template, phones, contacts, onBack }) {
   return root;
 }
 
-export function renderTemplateReviewPage({ template, stats, onBack, onChanged }) {
+export function renderTemplateReviewPage({ wabaId, template, stats, onBack, onChanged }) {
   const root = el('div', { class: 'wa-editor-split' });
   const formPane = el('div', { class: 'wa-editor-form-pane' });
   const previewPane = el('div', { class: 'wa-editor-preview-pane' });
@@ -157,27 +158,49 @@ export function renderTemplateReviewPage({ template, stats, onBack, onChanged })
 
   const errHost = el('div', { class: 'wa-err-slot', hidden: true });
   const rejectRow = el('div', { class: 'wa-inline', hidden: true });
+  const appealRow = el('div', { class: 'wa-inline', hidden: true });
+  const appealNoteIn = el('input', { type: 'text', class: 'input', style: { minWidth: '220px', flex: '1' }, placeholder: t('wa.tpl.appealHint') });
   const reasonSel = buildSelect(REJECTION_REASONS, template.rejected_reason && template.rejected_reason !== 'NONE' ? template.rejected_reason : 'INVALID_FORMAT', null, (r) => `${waLabel(r)} (${r})`);
+  const isUnrated = (template.quality_score?.score || 'UNKNOWN') === 'UNKNOWN' && template.status !== 'APPROVED';
   const qualSel = buildSelect(QUALITY_LEVELS, template.quality_score?.score || 'UNKNOWN', null, waQualityLabel);
   const catSel = buildSelect(['UTILITY', 'MARKETING', 'AUTHENTICATION'], template.category || 'UTILITY', null, waLabel);
   const impChk = el('input', { type: 'checkbox' });
   const delayIn = el('input', { type: 'number', min: 1, max: 60, class: 'input tabular wa-sec-input', value: '3' });
 
-  const run = async (fn) => {
+  const run = async (fn, toastKey) => {
     clear(errHost); errHost.hidden = true;
-    try { await fn(); showToast(t('wa.saved'), 'ok'); await onChanged(); }
+    try { await fn(); showToast(t(toastKey), 'ok'); await onChanged(); }
     catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
   };
-  qualSel.addEventListener('change', () => void run(() => api.updateTemplateQuality(template.id, qualSel.value)));
+  qualSel.addEventListener('change', () => void run(() => api.updateTemplateQuality(template.id, qualSel.value), 'wa.saved.tplQuality'));
 
+  const isInAppeal = template.status === 'IN_APPEAL';
   rejectRow.append(
     el('span', { class: 'muted', style: { fontSize: '12px' } }, t('wa.tpl.reason')),
     reasonSel,
-    el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'REJECTED', reasonSel.value)) }, t('wa.tpl.confirmReject')),
+    el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'REJECTED', reasonSel.value), 'wa.saved.tplRejected') }, t('wa.tpl.confirmReject')),
     el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { rejectRow.hidden = true; } }, t('chat.cancel')),
+  );
+  appealRow.append(
+    appealNoteIn,
+    el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'IN_APPEAL', template.rejected_reason || 'NONE'), 'wa.saved.tplAppealed') }, t('wa.tpl.submitAppeal')),
+    el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { appealRow.hidden = true; } }, t('chat.cancel')),
   );
 
   const st = stats || { sent: 0, delivered: 0, read: 0, clicked: 0 };
+  const reviewBtns = isInAppeal
+    ? el('div', { class: 'wa-inline' },
+      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'APPROVED', 'NONE'), 'wa.saved.tplApproved') }, t('wa.tpl.approveAppeal')),
+      el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => { rejectRow.hidden = false; } }, t('wa.tpl.denyAppeal')),
+    )
+    : el('div', { class: 'wa-inline' },
+      el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'APPROVED', 'NONE'), 'wa.saved.tplApproved') }, t('wa.tpl.approve')),
+      el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => { rejectRow.hidden = false; appealRow.hidden = true; } }, t('wa.tpl.reject')),
+      template.status === 'REJECTED' ? el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { appealRow.hidden = false; rejectRow.hidden = true; } }, t('wa.tpl.appeal')) : null,
+      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'PAUSED', 'NONE'), 'wa.saved.tplPaused') }, t('wa.tpl.pause')),
+      el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'DISABLED', 'NONE'), 'wa.saved.tplDisabled') }, t('wa.tpl.disable')),
+    );
+
   formPane.append(
     el('div', { class: 'wa-page-head' },
       el('div', { class: 'wa-page-title-wrap' },
@@ -196,28 +219,26 @@ export function renderTemplateReviewPage({ template, stats, onBack, onChanged })
         el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, t('wa.tpl.col.read')), el('span', { class: 'wa-kpi-val' }, String(st.read))),
         el('div', { class: 'wa-kpi' }, el('span', { class: 'wa-kpi-label' }, t('wa.tpl.col.clicked')), el('span', { class: 'wa-kpi-val' }, String(st.clicked))),
       ),
+      renderTemplateChartSection({ wabaId, templateId: template.id }),
     ),
     el('div', { class: 'wa-section' },
       el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.tpl.reviewTitle'))),
       el('div', { class: 'wa-kv-grid' },
         kvRow(t('wa.tpl.status'), statusTag(template.status)),
-        kvRow(t('wa.tpl.quality'), qualSel),
+        kvRow(t('wa.tpl.quality'), isUnrated ? el('span', { class: 'muted' }, '—') : qualSel),
         template.rejected_reason && template.rejected_reason !== 'NONE'
           ? kvRow(t('wa.tpl.reason'), el('span', { class: 'pill danger' }, waLabel(template.rejected_reason)))
           : null,
       ),
-      el('div', { class: 'wa-inline' },
-        el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'APPROVED', 'NONE')) }, t('wa.tpl.approve')),
-        el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => { rejectRow.hidden = false; } }, t('wa.tpl.reject')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'PAUSED', 'NONE')) }, t('wa.tpl.pause')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => api.reviewTemplate(template.id, 'DISABLED', 'NONE')) }, t('wa.tpl.disable')),
-      ),
+      isUnrated ? el('div', { class: 'wa-inline' }, el('span', { class: 'muted', style: { fontSize: '12px' } }, t('wa.tpl.setQualityOverride')), qualSel) : null,
+      reviewBtns,
+      appealRow,
       rejectRow,
       el('div', { class: 'wa-auto-sentence' },
         el('span', {}, t('wa.tpl.autoSentence')),
         delayIn,
         el('span', {}, t('wa.tpl.seconds')),
-        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.scheduleReview(template.id, Number(delayIn.value) * 1000)) }, t('wa.tpl.scheduleBtn')),
+        el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.scheduleReview(template.id, Number(delayIn.value) * 1000), 'wa.tpl.scheduled') }, t('wa.tpl.scheduleBtn')),
       ),
     ),
     el('div', { class: 'wa-section' },
@@ -230,7 +251,7 @@ export function renderTemplateReviewPage({ template, stats, onBack, onChanged })
             method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ category: catSel.value, impending: impChk.checked }),
           });
-        }) }, t('wa.tpl.changeCategory')),
+        }, 'wa.saved.tplCategory') }, t('wa.tpl.changeCategory')),
       ),
     ),
     foldableJson(t('wa.rawJson'), template, false),

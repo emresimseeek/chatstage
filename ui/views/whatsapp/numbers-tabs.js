@@ -26,7 +26,7 @@ export function renderProfileTab({ phone, appId, errHost }) {
         cur.profile_picture_handle = await uploadResumableMedia(appId, f);
         previewPic = URL.createObjectURL(f);
         drawPreview(); drawForm();
-        showToast(t('wa.saved'), 'ok', 1500);
+        showToast(t('wa.saved.numPicUploaded'), 'ok', 1500);
       } catch (err) { clear(errHost); errHost.hidden = false; errHost.textContent = err.message; }
     },
   });
@@ -74,7 +74,7 @@ export function renderProfileTab({ phone, appId, errHost }) {
           email: cur.email, vertical: cur.vertical, websites,
           ...(cur.profile_picture_handle ? { profile_picture_handle: cur.profile_picture_handle } : {}),
         });
-        showToast(t('wa.saved'), 'ok');
+        showToast(t('wa.saved.numProfile'), 'ok');
       } catch (err) { showToast(err.message, 'error'); }
     };
     left.append(
@@ -135,7 +135,7 @@ export function renderCallingTab({ phone, onReload }) {
         call_hours: hoursChk.checked ? { status: 'ENABLED', timezone_id: tzIn.value.trim() || 'UTC', weekly_operating_hours: [{ day_of_week: 'MONDAY', open_time: '0900', close_time: '1800' }] } : { status: 'DISABLED' },
         sip: sipSel.value === 'ENABLED' && sipHostIn.value.trim() ? { status: 'ENABLED', servers: [{ hostname: sipHostIn.value.trim(), port: Number(sipPortIn.value) || 5061 }] } : { status: 'DISABLED' },
       };
-      try { await graph.post(`/${phone.id}/settings`, { calling }); showToast(t('wa.saved'), 'ok'); await load(); }
+      try { await graph.post(`/${phone.id}/settings`, { calling }); showToast(t('wa.saved.numCalling'), 'ok'); await load(); }
       catch (err) { showToast(err.message, 'error'); }
     };
 
@@ -161,7 +161,7 @@ export function renderCallingTab({ phone, onReload }) {
       el('div', { class: 'wa-section' },
         el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.num.callRestrict'))),
         el('div', { class: 'wa-inline' }, rTypeSel, el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
-          try { await api.setCallingRestriction(phone.id, rTypeSel.value); showToast(t('wa.saved'), 'ok'); await load(); onReload?.(); }
+          try { await api.setCallingRestriction(phone.id, rTypeSel.value); showToast(t('wa.saved.numCallRestrict'), 'ok'); await load(); onReload?.(); }
           catch (err) { showToast(err.message, 'error'); }
         } }, t('biz.phone.restrictCall'))),
         restrictions.length > 0 ? el('div', { class: 'wa-note-list' }, restrictions.map((r) => el('div', { class: 'wa-note-item' },
@@ -185,7 +185,7 @@ export function renderAutomationTab({ phone }) {
   const cartChk = el('input', { type: 'checkbox' });
   const catChk = el('input', { type: 'checkbox' });
   const saveCommerce = async (ev) => {
-    try { await graph.post(`/${phone.id}/whatsapp_commerce_settings`, { is_cart_enabled: cartChk.checked, is_catalog_visible: catChk.checked }); showToast(t('wa.saved'), 'ok', 1400); }
+    try { await graph.post(`/${phone.id}/whatsapp_commerce_settings`, { is_cart_enabled: cartChk.checked, is_catalog_visible: catChk.checked }); showToast(t('wa.saved.numCommerce'), 'ok', 1400); }
     catch (err) { if (ev?.target) ev.target.checked = !ev.target.checked; showToast(err.message, 'error'); }
   };
   cartChk.addEventListener('change', saveCommerce);
@@ -205,7 +205,7 @@ export function renderAutomationTab({ phone }) {
           const i = line.indexOf(':');
           return i >= 0 ? { command_name: line.slice(0, i).trim(), command_description: line.slice(i + 1).trim() } : { command_name: line, command_description: line };
         });
-        try { await graph.post(`/${phone.id}/conversational_automation`, { enable_welcome_message: welcomeChk.checked, prompts, commands }); showToast(t('wa.saved'), 'ok'); }
+        try { await graph.post(`/${phone.id}/conversational_automation`, { enable_welcome_message: welcomeChk.checked, prompts, commands }); showToast(t('wa.saved.numAutomation'), 'ok'); }
         catch (err) { showToast(err.message, 'error'); }
       } }, t('chat.save'))),
     ),
@@ -234,14 +234,14 @@ export function renderQrTab({ phone }) {
           el('div', {}, el('div', { class: 'mono', style: { fontWeight: 600 } }, q.code), el('div', {}, q.prefilled_message), el('div', { class: 'muted mono', style: { fontSize: '11px' } }, q.deep_link_url)),
         ),
         el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: async () => {
-          try { await graph.del(`/${phone.id}/message_qrdls/${encodeURIComponent(q.code)}`); showToast(t('wa.deleted'), 'ok'); await load(); }
+          try { await graph.del(`/${phone.id}/message_qrdls/${encodeURIComponent(q.code)}`); showToast(t('wa.deleted.numQr'), 'ok'); await load(); }
           catch (err) { showToast(err.message, 'error'); }
         } }, t('chat.delete')),
       ));
     }
   };
   host.append(el('div', { class: 'wa-inline' }, msgIn, fmtSel, el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: async () => {
-    try { await graph.post(`/${phone.id}/message_qrdls`, { prefilled_message: msgIn.value.trim(), generate_qr_image: fmtSel.value }); msgIn.value = ''; showToast(t('wa.saved'), 'ok'); await load(); }
+    try { await graph.post(`/${phone.id}/message_qrdls`, { prefilled_message: msgIn.value.trim(), generate_qr_image: fmtSel.value }); msgIn.value = ''; showToast(t('wa.saved.numQrCreated'), 'ok'); await load(); }
     catch (err) { showToast(err.message, 'error'); }
   } }, t('wa.num.qrCreate'))), listHost);
   void load();
@@ -274,7 +274,7 @@ export function renderBlockedTab({ phone }) {
     const entry = v.includes('.') ? { user_id: v } : { user: v };
     try {
       const res = await graph.post(`/${phone.id}/block_users`, { messaging_product: 'whatsapp', block_users: [entry] });
-      if (res?.error?.message) showToast(res.error.message, 'error'); else showToast(t('wa.saved'), 'ok');
+      if (res?.error?.message) showToast(res.error.message, 'error'); else showToast(t('wa.saved.numBlocked'), 'ok');
       userIn.value = ''; await load();
     } catch (err) { showToast(err.message, 'error'); }
   } }, t('wa.num.blockBtn'))), listHost);

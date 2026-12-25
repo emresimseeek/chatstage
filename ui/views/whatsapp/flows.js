@@ -188,7 +188,7 @@ export function renderFlowsView({ wabaId, flows, selectedId, onSelect, onReload 
               name: nameIn.value.trim(), categories: [catSel.value], flow_json: editor.getValue(),
               ...(epIn.value.trim() ? { endpoint_uri: epIn.value.trim() } : {}),
             });
-            adding = false; curId = res.id; showToast(t('wa.saved'), 'ok'); await onReload(res.id);
+            adding = false; curId = res.id; showToast(t('wa.saved.flowCreated'), 'ok'); await onReload(res.id);
           } catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
         } }, t('chat.create')),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { adding = false; drawDetail(); } }, t('chat.cancel')),
@@ -244,12 +244,12 @@ export function renderFlowsView({ wabaId, flows, selectedId, onSelect, onReload 
         const res = await fetch(`/v27.0/${encodeURIComponent(fl.id)}/assets`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, body: fd });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error(data?.error?.message || `Upload failed (${res.status})`);
-        showToast(t('wa.saved'), 'ok'); await onReload(fl.id);
+        showToast(t('wa.saved.flowJson'), 'ok'); await onReload(fl.id);
       } catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
     };
     const runAction = async (act) => {
       clear(errHost); errHost.hidden = true;
-      try { await graph.post(`/${fl.id}/${act}`, {}); showToast(t('wa.saved'), 'ok'); await onReload(fl.id); }
+      try { await graph.post(`/${fl.id}/${act}`, {}); showToast(t(act === 'publish' ? 'wa.saved.flowPublished' : 'wa.saved.flowDeprecated'), 'ok'); await onReload(fl.id); }
       catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
     };
     const tone = waStatusTone(fl.status);

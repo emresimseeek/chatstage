@@ -4,6 +4,7 @@ import { extractTemplateVars } from './helpers.js';
 export const BUTTON_TYPES = [
   'QUICK_REPLY', 'URL', 'PHONE_NUMBER', 'COPY_CODE', 'FLOW', 'CATALOG', 'MPM', 'VOICE_CALL',
 ];
+export const CAROUSEL_BUTTON_TYPES = ['QUICK_REPLY', 'URL', 'PHONE_NUMBER'];
 
 export function createEmptyState(preset) {
   const base = {
@@ -29,8 +30,8 @@ export function createEmptyState(preset) {
     ltoText: 'Expiring offer!',
     ltoHasExp: true,
     cards: [
-      { headerFormat: 'IMAGE', headerHandle: '', previewUrl: '', body: '', buttons: [{ type: 'QUICK_REPLY', text: 'Learn more' }] },
-      { headerFormat: 'IMAGE', headerHandle: '', previewUrl: '', body: '', buttons: [{ type: 'QUICK_REPLY', text: 'Learn more' }] },
+      { headerFormat: 'IMAGE', headerHandle: '', previewUrl: '', body: '', bodyExamples: {}, buttons: [{ type: 'QUICK_REPLY', text: '' }] },
+      { headerFormat: 'IMAGE', headerHandle: '', previewUrl: '', body: '', bodyExamples: {}, buttons: [{ type: 'QUICK_REPLY', text: '' }] },
     ],
   };
   if (!preset) return base;
@@ -75,12 +76,22 @@ export function createEmptyState(preset) {
         const ch = (card.components || []).find((x) => String(x.type).toUpperCase() === 'HEADER');
         const cb = (card.components || []).find((x) => String(x.type).toUpperCase() === 'BODY');
         const cbt = (card.components || []).find((x) => String(x.type).toUpperCase() === 'BUTTONS');
+        const cbExamples = {};
+        const cbtArr = cb?.example?.body_text;
+        if (Array.isArray(cbtArr) && Array.isArray(cbtArr[0])) cbtArr[0].forEach((v, i) => { cbExamples[String(i + 1)] = String(v); });
+        if (Array.isArray(cb?.example?.body_text_named_params)) {
+          for (const p of cb.example.body_text_named_params) cbExamples[p.param_name] = p.example;
+        }
         return {
           headerFormat: String(ch?.format || 'IMAGE').toUpperCase(),
           headerHandle: ch?.example?.header_handle?.[0] || '',
           previewUrl: '',
           body: cb?.text || '',
-          buttons: (cbt?.buttons || []).map((b) => ({ ...b })),
+          bodyExamples: cbExamples,
+          buttons: (cbt?.buttons || []).map((b) => ({
+            ...b,
+            urlEx: Array.isArray(b.example) ? String(b.example[0] || '') : '',
+          })),
         };
       });
     } else if (type === 'BUTTONS') {
@@ -196,7 +207,16 @@ export function buildTemplateComponents(state) {
         const cardComps = [
           { type: 'HEADER', format: c.headerFormat || 'IMAGE', example: { header_handle: [c.headerHandle || ''] } },
         ];
-        if (c.body) cardComps.push({ type: 'BODY', text: c.body });
+        if (c.body) {
+          const cardBody = { type: 'BODY', text: c.body };
+          const cVars = extractTemplateVars(c.body, state.paramFormat);
+          if (cVars.length > 0) {
+            cardBody.example = state.paramFormat === 'NAMED'
+              ? { body_text_named_params: cVars.map((v) => ({ param_name: v, example: c.bodyExamples?.[v] || 'sample' })) }
+              : { body_text: [cVars.map((v) => c.bodyExamples?.[v] || 'sample')] };
+          }
+          cardComps.push(cardBody);
+        }
         if (Array.isArray(c.buttons) && c.buttons.length > 0) {
           cardComps.push({ type: 'BUTTONS', buttons: c.buttons.map(serializeButton) });
         }

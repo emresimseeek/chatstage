@@ -74,7 +74,7 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
           clear(errHost); errHost.hidden = true;
           try {
             const created = await waCtrl.createPhone(wabaId, { display_phone_number: numIn.value.trim(), verified_name: nameIn.value.trim(), country_code: ccIn.value.trim() || 'US' });
-            adding = false; curId = created.id; showToast(t('wa.saved'), 'ok'); await onReload(created.id);
+            adding = false; curId = created.id; showToast(t('wa.saved.numCreated'), 'ok'); await onReload(created.id);
           } catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
         } }, t('chat.create')),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { adding = false; drawDetail(); } }, t('chat.cancel')),
@@ -97,8 +97,8 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
     if (!verified || editingStep === 'verify') {
       if (!hasCode && editingStep !== 'verify') {
         sec.appendChild(el('div', { class: 'wa-inline' },
-          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'SMS', language: 'en_US' })) }, t('wa.num.reqSms')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'VOICE', language: 'en_US' })) }, t('wa.num.reqVoice')),
+          el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'SMS', language: 'en_US' }), 'wa.saved.numCodeRequested') }, t('wa.num.reqSms')),
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'VOICE', language: 'en_US' }), 'wa.saved.numCodeRequested') }, t('wa.num.reqVoice')),
         ));
       } else {
         const codeIn = el('input', { type: 'text', class: 'input mono wa-code-input', placeholder: '123456', value: f.verification_code || '' });
@@ -108,8 +108,8 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
             el('label', { class: 'field-label', style: { flexDirection: 'row', alignItems: 'center', gap: '8px' } },
               el('span', {}, t('wa.num.verifyCode')), codeIn,
             ),
-            el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(async () => { await graph.post(`/${phone.id}/verify_code`, { code: codeIn.value.trim() }); editingStep = ''; }) }, t('wa.num.verifyCode')),
-            el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'SMS', language: 'en_US' })) }, t('wa.num.reqSms')),
+            el('button', { type: 'button', class: 'btn btn-primary btn-sm', onClick: () => void run(async () => { await graph.post(`/${phone.id}/verify_code`, { code: codeIn.value.trim() }); editingStep = ''; }, 'wa.saved.numVerified') }, t('wa.num.verifyCode')),
+            el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/request_code`, { code_method: 'SMS', language: 'en_US' }), 'wa.saved.numCodeRequested') }, t('wa.num.reqSms')),
           ),
         );
       }
@@ -128,7 +128,7 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
           const body = registered ? { pin: pinIn.value.trim() } : { messaging_product: 'whatsapp', pin: pinIn.value.trim() };
           await graph.post(endpoint, body);
           editingStep = '';
-        }) }, registered ? t('wa.num.setPin') : t('wa.num.register')),
+        }, registered ? 'wa.saved.numPin' : 'wa.saved.numRegistered') }, registered ? t('wa.num.setPin') : t('wa.num.register')),
         editingStep === 'pin' ? el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { editingStep = ''; drawDetail(); } }, t('chat.cancel')) : null,
       ));
     } else {
@@ -136,7 +136,7 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
         doneRow(t('wa.num.stepRegistered'), 'pin'),
         el('div', { class: 'wa-inline' },
           el('button', { type: 'button', class: 'btn btn-sm', onClick: () => { editingStep = 'pin'; drawDetail(); } }, t('wa.num.changePin')),
-          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/deregister`, {})) }, t('wa.num.deregister')),
+          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => graph.post(`/${phone.id}/deregister`, {}), 'wa.saved.numDeregistered') }, t('wa.num.deregister')),
         ),
       );
     }
@@ -149,16 +149,16 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
     const recipients = Array.isArray(f.allowed_recipients) ? [...f.allowed_recipients] : [];
     const newRecIn = el('input', { type: 'text', class: 'input mono', placeholder: '+1 555 010 0101' });
 
-    const run = async (fn) => {
+    const run = async (fn, toastKey = 'wa.saved.numState') => {
       clear(errHost); errHost.hidden = true;
-      try { await fn(); showToast(t('wa.saved'), 'ok', 1600); await loadAndDraw(); await onReload(phone.id); }
+      try { await fn(); showToast(t(toastKey), 'ok', 1600); await loadAndDraw(); await onReload(phone.id); }
       catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
     };
     const instantSelect = (key, opts, cur, labelFn) => {
       const sel = buildSelect(opts, cur, async (next) => {
         const prev = cur;
         sel.disabled = true;
-        try { await api.setPhoneState(phone.id, { [key]: next }); showToast(t('wa.saved'), 'ok', 1400); await onReload(phone.id); }
+        try { await api.setPhoneState(phone.id, { [key]: next }); showToast(t('wa.saved.numState'), 'ok', 1400); await onReload(phone.id); }
         catch (err) { sel.value = prev; clear(errHost); errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
         finally { sel.disabled = false; }
       }, labelFn);
@@ -170,7 +170,7 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
         el('span', { class: 'mono' }, num),
         el('button', { type: 'button', class: 'btn btn-sm', onClick: () => {
           recipients.splice(idx, 1);
-          void run(() => api.setPhoneState(phone.id, { allowed_recipients: recipients }));
+          void run(() => api.setPhoneState(phone.id, { allowed_recipients: recipients }), 'wa.saved.numRecipients');
         } }, t('wa.num.remove')),
       ),
     ));
@@ -187,9 +187,9 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
         el('div', { class: 'wa-section-head' }, el('span', {}, t('wa.num.displayName'))),
         el('div', { class: 'wa-inline' },
           dispIn,
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'submit', new_display_name: dispIn.value.trim() })) }, t('wa.num.submitName')),
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'approve' })) }, t('wa.tpl.approve')),
-          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'reject' })) }, t('wa.tpl.reject')),
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'submit', new_display_name: dispIn.value.trim() }), 'wa.saved.numDisplayName') }, t('wa.num.submitName')),
+          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'approve' }), 'wa.saved.numDisplayName') }, t('wa.tpl.approve')),
+          el('button', { type: 'button', class: 'btn btn-danger btn-sm', onClick: () => void run(() => waCtrl.phoneDisplayName(phone.id, { action: 'reject' }), 'wa.saved.numDisplayName') }, t('wa.tpl.reject')),
         ),
       ),
       el('div', { class: 'wa-section' },
@@ -201,14 +201,14 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
           el('label', { class: 'field-label' }, t('biz.phone.health'), instantSelect('health_state', HEALTH_STATES, f.health_state || 'ok', healthLabel)),
         ),
         el('label', { class: 'check-row' },
-          toggleSwitch(Boolean(f.allowed_recipients_enabled), (next) => void run(() => api.setPhoneState(phone.id, { allowed_recipients_enabled: next })), t('wa.num.allowedEnabled')),
+          toggleSwitch(Boolean(f.allowed_recipients_enabled), (next) => void run(() => api.setPhoneState(phone.id, { allowed_recipients_enabled: next }), 'wa.saved.numRecipients'), t('wa.num.allowedEnabled')),
           el('span', {}, t('wa.num.allowedEnabled')),
         ),
         recList,
         el('div', { class: 'wa-inline' }, newRecIn, el('button', { type: 'button', class: 'btn btn-sm', onClick: () => {
           const val = newRecIn.value.trim(); if (!val) return;
           recipients.push(val);
-          void run(() => api.setPhoneState(phone.id, { allowed_recipients: recipients }));
+          void run(() => api.setPhoneState(phone.id, { allowed_recipients: recipients }), 'wa.saved.numRecipients');
         } }, t('wa.num.addRecipient'))),
       ),
       foldableJson(t('wa.rawJson'), f, false),
@@ -221,7 +221,7 @@ export function renderNumbersView({ wabaId, appId, phones, selectedId, onSelect,
     const tokIn = el('input', { type: 'text', class: 'input mono', value: phone.fields?.webhook_verify_token || '', placeholder: 'verify-token' });
     const run = async (override) => {
       clear(errHost); errHost.hidden = true;
-      try { await waCtrl.setPhoneWebhook(phone.id, { override_callback_uri: override, verify_token: tokIn.value.trim() }); showToast(t('wa.saved'), 'ok'); await onReload(phone.id); }
+      try { await waCtrl.setPhoneWebhook(phone.id, { override_callback_uri: override, verify_token: tokIn.value.trim() }); showToast(t(override ? 'wa.saved.numWebhook' : 'wa.saved.numWebhookCleared'), 'ok'); await onReload(phone.id); }
       catch (err) { errHost.hidden = false; errHost.appendChild(graphErrorBox(err)); }
     };
     return el('div', { class: 'wa-section' },
