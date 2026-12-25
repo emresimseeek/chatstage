@@ -34,7 +34,7 @@ export const VALID_SUBSCRIPTION_FIELDS: Record<string, ReadonlySet<string>> = {
     'leadgen_fat', 'name', 'picture', 'phone', 'website', 'hours', 'description',
     'emails', 'company_overview', 'general_info', 'personal_info', 'inbox_labels',
     'marketing_message_deliveries', 'marketing_message_reads', 'marketing_message_echoes',
-    'marketing_message_clicks', 'messaging_integrity', 'calls', 'call_permission_reply',
+    'marketing_message_clicks', 'messaging_integrity', 'calls', 'call_permission_reply', 'call_settings_update',
     'response_feedback', 'send_cart', 'group_feed', 'live_videos', 'videos',
   ]),
   instagram: new Set([

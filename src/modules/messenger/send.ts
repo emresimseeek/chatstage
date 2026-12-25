@@ -300,6 +300,37 @@ function resolveSendRecipient(ctx: RequestContext, page: GraphObject, rec: Valid
   return { recipientId, isPrivateReply };
 }
 
+function assertCallingTemplateAllowed(
+  ctx: RequestContext,
+  pageId: string,
+  recipientId: string,
+  built: { templateType?: string; template?: Record<string, unknown> },
+): void {
+  const tpl = built.template;
+  const checkButtons = (list: unknown): boolean => Array.isArray(list) && list.some((b) => isRecord(b) && b.type === 'audio_call');
+  const hasAudioCallButton = Boolean(
+    tpl && (checkButtons(tpl.buttons) || (Array.isArray(tpl.elements) && tpl.elements.some((el) => isRecord(el) && checkButtons(el.buttons)))),
+  );
+  if (built.templateType === 'calling_optin' || built.templateType === 'call_prompt' || hasAudioCallButton) {
+    if (ctx.store.getObject(`msgr_call_sim_settings_${pageId}`)?.fields.feature_enabled === false) {
+      throw messengerInvalidParam('Calling is not enabled for this Page', undefined, 'message');
+    }
+    if (ctx.store.getObject(`msgr_call_settings_${pageId}`)?.fields.audio_enabled === false) {
+      throw messengerInvalidParam('Audio calling is not enabled for this Page', undefined, 'message');
+    }
+  }
+  if (built.templateType === 'calling_optin') {
+    const permObj = ctx.store.getObject(`msgr_call_perm_${pageId}_${recipientId}`);
+    const cutoff = ctx.clock.nowMs() - MESSENGER_LIMITS.standardWindowMs;
+    const recentReqs = Array.isArray(permObj?.fields.request_timestamps)
+      ? permObj.fields.request_timestamps.filter((ts): ts is number => typeof ts === 'number' && ts >= cutoff && ts <= ctx.clock.nowMs())
+      : [];
+    if (recentReqs.length >= 2) {
+      throw messengerInvalidParam('Rate limit reached: at most 2 call permission requests per thread per day', undefined, 'message');
+    }
+  }
+}
+
 export async function handleSendMessage(
   ctx: RequestContext,
   pathParams: Record<string, string>,
@@ -356,15 +387,48 @@ export async function handleSendMessage(
   if (meta.tag === 'CUSTOMER_FEEDBACK' && built.templateType !== 'customer_feedback') {
     throw messengerInvalidParam('CUSTOMER_FEEDBACK tag can only be used with customer_feedback template', undefined, 'tag');
   }
+  assertCallingTemplateAllowed(ctx, page.id, recipientId, built);
 
   const replyToMid = asNonEmptyString(parseJsonObject(ctx.req.params.reply_to, 'reply_to')?.mid);
   const replyTarget = replyToMid ? getMessage(ctx, replyToMid) : null;
   const now = ctx.clock.nowMs();
-  const msg: MessengerMessageRecord = {
+  const msg = createOutboundRecord({
+    ctx, pageId: page.id, threadId: thread.id, recipientId, built, meta, now,
+    ...(replyToMid ? { replyToMid, isSelfReply: replyTarget?.direction === 'out' } : {}),
+    ...(personaId ? { personaId } : {}),
+    ...(isPrivateReply ? { privateReplyTarget: rec.id } : {}),
+  });
+  saveMessage(ctx, msg);
+  thread.updated_at = now;
+  saveThread(ctx, thread);
+  if (built.templateType === 'calling_optin') {
+    ctx.events.emit('messenger.call_permission_request', { business: page.id, contact: recipientId, message_id: msg.id });
+  }
+  await emitOutboundLifecycle(ctx, page.id, recipientId, thread, msg, settings);
+  const responseBody: Record<string, unknown> = { recipient_id: recipientId, message_id: msg.id };
+  if (built.attachmentId) responseBody.attachment_id = built.attachmentId;
+  return { status: 200, body: responseBody };
+}
+
+function createOutboundRecord(input: {
+  ctx: RequestContext;
+  pageId: string;
+  threadId: string;
+  recipientId: string;
+  built: ReturnType<typeof buildOutboundMessageFields>;
+  meta: ReturnType<typeof validateMessagingTypeAndTag>;
+  now: number;
+  replyToMid?: string;
+  isSelfReply?: boolean;
+  personaId?: string;
+  privateReplyTarget?: string;
+}): MessengerMessageRecord {
+  const { ctx, built, meta, now } = input;
+  return {
     id: `m_${ctx.ids.nextId()}`,
-    thread_id: thread.id,
-    page_id: page.id,
-    contact_id: recipientId,
+    thread_id: input.threadId,
+    page_id: input.pageId,
+    contact_id: input.recipientId,
     platform: 'messenger',
     direction: 'out',
     type: built.messageType,
@@ -376,26 +440,17 @@ export async function handleSendMessage(
     ...(built.template ? { template: built.template } : {}),
     ...(built.quickReplies ? { quick_replies: built.quickReplies } : {}),
     ...(built.metadata ? { metadata: built.metadata } : {}),
-    ...(replyToMid ? { reply_to: replyToMid, is_self_reply: replyTarget?.direction === 'out' } : {}),
+    ...(input.replyToMid ? { reply_to: input.replyToMid, is_self_reply: input.isSelfReply } : {}),
     ...(ctx.app?.id ? { app_id: ctx.app.id } : {}),
-    ...(personaId ? { persona_id: personaId } : {}),
+    ...(input.personaId ? { persona_id: input.personaId } : {}),
     messaging_type: meta.messagingType,
     ...(meta.tag ? { tag: meta.tag } : {}),
     notification_type: meta.notificationType,
-    ...(isPrivateReply ? { private_reply_target: rec.id } : {}),
+    ...(input.privateReplyTarget ? { private_reply_target: input.privateReplyTarget } : {}),
     reactions: [],
     status: 'accepted',
     edited: false,
     edit_count: 0,
     unsent: false,
   };
-  saveMessage(ctx, msg);
-  thread.updated_at = now;
-  saveThread(ctx, thread);
-
-  await emitOutboundLifecycle(ctx, page.id, recipientId, thread, msg, settings);
-
-  const responseBody: Record<string, unknown> = { recipient_id: recipientId, message_id: msg.id };
-  if (built.attachmentId) responseBody.attachment_id = built.attachmentId;
-  return { status: 200, body: responseBody };
 }

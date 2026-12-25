@@ -136,7 +136,7 @@ export function validateButtons(raw: unknown, allowedTypes?: ReadonlySet<string>
   if (!Array.isArray(raw)) {
     throw messengerInvalidParam('buttons must be an array', undefined, 'message');
   }
-  const validTypes = allowedTypes ?? new Set(['web_url', 'postback', 'phone_number', 'account_link', 'account_unlink', 'game_play']);
+  const validTypes = allowedTypes ?? new Set(['web_url', 'postback', 'phone_number', 'account_link', 'account_unlink', 'game_play', 'audio_call']);
   const out: Array<Record<string, unknown>> = [];
   for (const item of raw) {
     if (!isRecord(item)) throw messengerInvalidParam('Each button must be an object', undefined, 'message');
@@ -155,6 +155,12 @@ export function validateButtons(raw: unknown, allowedTypes?: ReadonlySet<string>
     }
     if (type === 'phone_number' && !asNonEmptyString(item.payload)) {
       throw messengerInvalidParam('phone_number button requires payload', undefined, 'message');
+    }
+    if (type === 'audio_call' && item.expires_in_days !== undefined) {
+      const days = typeof item.expires_in_days === 'number' ? item.expires_in_days : Number(item.expires_in_days);
+      if (!Number.isInteger(days) || days < 1 || days > 7) {
+        throw messengerInvalidParam('audio_call button expires_in_days must be an integer between 1 and 7', undefined, 'message');
+      }
     }
     if (item.webview_height_ratio !== undefined) {
       const ratio = String(item.webview_height_ratio);
@@ -437,6 +443,16 @@ export function validateTemplateAttachment(
     validateTemplateImageGrid(payload);
   } else if (templateType === 'customer_feedback') {
     validateTemplateFeedback(payload);
+  } else if (templateType === 'calling_optin') {
+    // docs: business-messaging/messenger-platform/calling/biz2consumer/check-permissions.md
+  } else if (templateType === 'call_prompt') {
+    // docs: business-messaging/messenger-platform/calling/callsettings.md#send-a-call-prompt-message-using-messenger-send-api
+    if (payload.ttl_days !== undefined) {
+      const days = typeof payload.ttl_days === 'number' ? payload.ttl_days : Number(payload.ttl_days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        throw messengerInvalidParam('call_prompt ttl_days must be a positive integer', undefined, 'message');
+      }
+    }
   }
   return templateType;
 }

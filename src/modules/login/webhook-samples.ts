@@ -151,6 +151,38 @@ export const WEBHOOK_SAMPLE_BUILDERS: Record<string, SampleBuilder> = {
   'page:inbox_labels': (id, t) => pageChangeEnvelope(id, t, 'inbox_labels', {
     label_id: '100000000601', page_label_name: 'VIP', action: 'add',
   }),
+  'page:calls': (id, t) => ({
+    object: 'page',
+    entry: [{
+      id,
+      time: t,
+      calls: [{
+        id: `c_sample_${t}`,
+        to: id,
+        from: '15550100099',
+        event: 'connect',
+        timestamp: t,
+        call_direction: 'user_initiated',
+      }],
+    }],
+  }),
+  'page:call_permission_reply': (id, t) => ({
+    object: 'page',
+    entry: [{
+      sender: { id: '15550100099' },
+      recipient: { id },
+      timestamp: t,
+      call_permission_reply: { response: 'approve', expiration_timestamp: t + 7 * 86400 },
+    }],
+  }),
+  'page:call_settings_update': (id, t) => ({
+    object: 'page',
+    entry: [{
+      id,
+      time: t,
+      call_settings: { audio_enabled: true, icon_enabled: true, call_routing: 'PARTNERS' },
+    }],
+  }),
 
   // Instagram
   'instagram:messages': (id, t) => igMessagingEnvelope(id, t, {
