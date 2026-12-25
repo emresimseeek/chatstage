@@ -68,8 +68,10 @@ function seedConnections(ctx: SimContext): void {
 function seedTokens(ctx: SimContext, nowSec: number): void {
   const allScopes = [
     'public_profile', 'pages_show_list', 'pages_messaging', 'pages_manage_metadata',
+    'pages_manage_ads', 'page_events', 'leads_retrieval', 'catalog_management',
     'instagram_basic', 'instagram_manage_messages', 'whatsapp_business_management',
-    'whatsapp_business_messaging', 'business_management', 'ads_management', 'ads_read',
+    'whatsapp_business_messaging', 'whatsapp_business_manage_events',
+    'business_management', 'ads_management', 'ads_read',
   ];
   ctx.store.putToken({
     token: SEED_SECRETS.userToken, appId: SEED_IDS.appId, type: 'user', userId: SEED_IDS.userId,
