@@ -90,6 +90,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   });
 
   const composer = createComposer({
+    channel: state.channel,
     onSendText: (text, replyTo) => sendCustomerPayload({ type: 'text', text, reply_to: replyTo }),
     onSendFile: async (file, caption, voice) => {
       const data_base64 = await fileToBase64(file);
@@ -98,6 +99,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
     },
     onSendLocation: (location) => sendCustomerPayload({ type: 'location', location }),
     onSendContact: (contact) => sendCustomerPayload({ type: 'contacts', contacts: [contact] }),
+    onSendUnsupported: () => sendCustomerPayload({ type: 'unsupported' }),
     onEditSave: async (msg, text) => {
       try {
         const updated = await api.editMessage(state.channel, state.businessId, state.contactId, msg.id, text);
@@ -297,6 +299,7 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
 
   async function loadChannel() {
     frame.dataset.channel = state.channel;
+    composer.setChannel(state.channel);
     try {
       const [bizRes, contactsRes] = await Promise.all([api.listBusinesses(state.channel), api.listContacts(state.channel)]);
       state.businesses = bizRes?.data || [];
@@ -373,6 +376,9 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
   bindScrollVisibility(stream);
   stream.addEventListener('scroll', () => { if (stream.scrollTop < 48 && state.nextCursor && !state.loadingOlder) void loadOlderMessages(); });
   wireDropZone(frame, dropOverlay, (f) => composer.attachFile(f));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && root.isConnected) void refreshSetupIssue();
+  });
 
   dropOverlay.textContent = t('chat.dropHere');
   frame.append(statusBar, phoneHeader, setupBanner, stream, composer.el, homeBar, callOverlay.el, dropOverlay);
@@ -397,6 +403,13 @@ export function createPhoneView({ onRouteChange, getSimNowMs }) {
         const biz = getBiz();
         const objId = state.channel === 'whatsapp' ? (biz?.waba_id || biz?.id) : biz?.id;
         if (!d.objectId || d.objectId === objId) { state.setupIssue = d; renderSetupBanner(); }
+      } else if (
+        ev.type === 'subscribed_apps.updated'
+        || ev.type === 'subscribed_apps.deleted'
+        || ev.type === 'subscription.updated'
+        || ev.type === 'subscription.deleted'
+      ) {
+        void refreshSetupIssue();
       } else if (ev.type.startsWith('webhook.')) {
         if (ev.type === 'webhook.delivered') void refreshSetupIssue();
         if (state.inspectorOpen) void loadInspectorData();
