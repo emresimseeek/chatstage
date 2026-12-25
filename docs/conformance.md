@@ -1,6 +1,6 @@
 # Conformance report
 
-Checked commit: `5119260` | SDK: `facebook-nodejs-business-sdk@27.0.0` (devDependency only, Meta Platform License) | Runtime: 2.10s
+Checked commit: `6c3f0a0` | SDK: `facebook-nodejs-business-sdk@27.0.0` (devDependency only, Meta Platform License) | Runtime: 1.52s
 
 ## Summary
 
