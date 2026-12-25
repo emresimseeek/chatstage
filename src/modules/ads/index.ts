@@ -72,6 +72,10 @@ function normalizeStatusParam(params: Params): Params {
 function accountHooks(): NodeHooks {
   return {
     beforeUpdate(ctx: RequestContext, obj: GraphObject, params: Params): Params {
+      if (params.spend_cap !== undefined || params.spend_cap_action !== undefined) {
+        const res = ctx.usage.checkNamedLimit('ads_spend_cap', `ads_spend_cap:${obj.id}`);
+        if (!res.allowed) throw ctx.usage.limits.toGraphError(res);
+      }
       return validateAdAccountUpdate(ctx, obj, params);
     },
     afterUpdate(ctx: RequestContext, obj: GraphObject): void {
@@ -91,6 +95,9 @@ function accountHooks(): NodeHooks {
 function campaignHooks(): NodeHooks {
   return {
     beforeUpdate(ctx: RequestContext, obj: GraphObject, params: Params): Params {
+      const appId = ctx.app?.id ?? 'default';
+      const editRes = ctx.usage.checkNamedLimit('ads_object_edit', `ads_object_edit:${appId}:${obj.id}`);
+      if (!editRes.allowed) throw ctx.usage.limits.toGraphError(editRes);
       const account = getAdAccountById(ctx, String(obj.fields.account_id ?? ''));
       if (!account) return normalizeStatusParam(params);
       const checked = validateCampaignParams(ctx, account, params, obj);
@@ -111,6 +118,13 @@ function campaignHooks(): NodeHooks {
 function adSetHooks(): NodeHooks {
   return {
     beforeUpdate(ctx: RequestContext, obj: GraphObject, params: Params): Params {
+      const appId = ctx.app?.id ?? 'default';
+      const editRes = ctx.usage.checkNamedLimit('ads_object_edit', `ads_object_edit:${appId}:${obj.id}`);
+      if (!editRes.allowed) throw ctx.usage.limits.toGraphError(editRes);
+      if (params.daily_budget !== undefined || params.lifetime_budget !== undefined) {
+        const bRes = ctx.usage.checkNamedLimit('ads_adset_budget', `ads_adset_budget:${obj.id}`);
+        if (!bRes.allowed) throw ctx.usage.limits.toGraphError(bRes);
+      }
       const account = getAdAccountById(ctx, String(obj.fields.account_id ?? ''));
       const campaignId = asString(obj.fields.campaign_id);
       const campaign = campaignId ? ctx.store.getObject(campaignId) : null;
@@ -133,6 +147,9 @@ function adSetHooks(): NodeHooks {
 function adHooks(): NodeHooks {
   return {
     beforeUpdate(ctx: RequestContext, obj: GraphObject, params: Params): Params {
+      const appId = ctx.app?.id ?? 'default';
+      const editRes = ctx.usage.checkNamedLimit('ads_object_edit', `ads_object_edit:${appId}:${obj.id}`);
+      if (!editRes.allowed) throw ctx.usage.limits.toGraphError(editRes);
       const account = getAdAccountById(ctx, String(obj.fields.account_id ?? ''));
       const adsetId = asString(obj.fields.adset_id);
       const adset = adsetId ? ctx.store.getObject(adsetId) : null;

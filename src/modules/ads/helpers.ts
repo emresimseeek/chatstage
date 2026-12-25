@@ -3,6 +3,7 @@
 // docs: ads-commerce/marketing-api/overview/rate-limiting.md
 // docs: ads-commerce/marketing-api/ads-webhooks/ads-webhooks-overview.md
 import { adAccountPermissionError, unknownObject } from '../../core/errors.ts';
+import { computeAdsBucLimit } from '../../core/limit-rules.ts';
 import type { GraphObject, RequestContext, SimContext } from '../../core/types.ts';
 import { ACCOUNT_STATUS, CURRENCIES, adsError, type CurrencySpec } from './constants.ts';
 
@@ -206,52 +207,55 @@ export function applyAdsHeadersAndThrottle(
 ): void {
   const numericAccount = accountId ? stripActPrefix(accountId) : '0';
   const settings = getAdsSettings(ctx);
+  const tier: 'development_access' | 'standard_access' = 'development_access';
   if (settings.throttleNextCall) {
     saveAdsSettings(ctx, { throttleNextCall: false });
     const code = settings.throttleErrorCode;
     const subcode = code === 613 ? 1487742 : code === 17 ? 2446079 : code === 4 ? 1504022 : undefined;
     ctx.responseHeaders['X-Business-Use-Case-Usage'] = JSON.stringify({
-      [numericAccount]: [{
-        type: kind === 'insights' ? 'ads_insights' : 'ads_management',
-        call_count: 100,
-        total_cputime: 95,
-        total_time: 98,
-        estimated_time_to_regain_access: 5,
-      }],
+      [numericAccount]: [{ type: kind === 'insights' ? 'ads_insights' : 'ads_management', call_count: 100, total_cputime: 95, total_time: 98, estimated_time_to_regain_access: 5, ads_api_access_tier: tier }],
     });
     if (kind === 'insights') {
-      ctx.responseHeaders['X-FB-Ads-Insights-Throttle'] = JSON.stringify({
-        app_id_util_pct: 100,
-        acc_id_util_pct: 100,
-        ads_api_access_tier: 'development_access',
-      });
+      ctx.responseHeaders['X-FB-Ads-Insights-Throttle'] = JSON.stringify({ app_id_util_pct: 100, acc_id_util_pct: 100, ads_api_access_tier: tier });
     }
     throw adsError({
-      status: 429,
-      code,
-      subcode,
+      status: 429, code, subcode,
       message: `(#${code}) There have been too many calls from this ad-account. Wait a bit and try again.`,
-      userTitle: 'Rate limit reached',
-      userMessage: 'Too many Marketing API calls were made. Wait briefly and retry.',
-      isTransient: true,
+      userTitle: 'Rate limit reached', userMessage: 'Too many Marketing API calls were made. Wait briefly and retry.', isTransient: true,
     });
   }
 
-  const pct = accountId ? Math.min(99, 1 + ((hashSeed(`${accountId}:${ctx.clock.nowSeconds()}`) % 12))) : 5;
+  const isWrite = ctx.req.method === 'POST' || ctx.req.method === 'DELETE' || ctx.req.method === 'PUT';
+  const weight = isWrite ? 3 : 1;
+  const appId = ctx.app?.id ?? 'default';
+  const scoreRule = 'ads_score_dev';
+  const scoreKey = `${scoreRule}:${accountId ?? numericAccount}`;
+  const scoreDefault = ctx.usage.limits.peek(`${scoreRule}:default`);
+  const scoreRes = scoreDefault && !scoreDefault.allowed && ctx.usage.limits.isRuleEnabled(scoreRule)
+    ? scoreDefault
+    : ctx.usage.limits.consumeScore(scoreRule, scoreKey, weight);
+  const activeAds = accountId ? ctx.store.listConnected(accountId, 'ads').filter((a) => a.fields.status === 'ACTIVE').length : 0;
+  const bucRuleKey = kind === 'insights' ? 'buc_ads_insights' : 'buc_ads_management';
+  const bucLimit = computeAdsBucLimit(kind === 'insights' ? 'ads_insights' : 'ads_management', tier, activeAds);
+  const bucRes = ctx.usage.checkNamedLimit(bucRuleKey, `${bucRuleKey}:${accountId ?? numericAccount}`, { limit: bucLimit });
+  const qpsRes = isWrite && accountId
+    ? ctx.usage.checkNamedLimit('ads_qps', `ads_qps:${appId}:${accountId}`)
+    : null;
+  const pct = Math.max(scoreRes.pct, bucRes.pct, qpsRes?.pct ?? 0);
+  const estMin = Math.max(scoreRes.estimatedMinutes, bucRes.estimatedMinutes, qpsRes?.estimatedMinutes ?? 0);
   ctx.responseHeaders['X-Business-Use-Case-Usage'] = JSON.stringify({
-    [numericAccount]: [{
-      type: kind === 'insights' ? 'ads_insights' : 'ads_management',
-      call_count: pct,
-      total_cputime: Math.max(1, Math.floor(pct * 0.5)),
-      total_time: Math.max(1, Math.floor(pct * 0.7)),
-      estimated_time_to_regain_access: 0,
-    }],
+    [numericAccount]: [{ type: kind === 'insights' ? 'ads_insights' : 'ads_management', call_count: pct, total_cputime: Math.min(100, Math.floor(pct * 0.5)), total_time: Math.min(100, Math.floor(pct * 0.7)), estimated_time_to_regain_access: estMin, ads_api_access_tier: tier }],
   });
+  ctx.responseHeaders['X-Ad-Account-Usage'] = JSON.stringify({ acc_id_util_pct: pct, reset_time_duration: Math.max(0, Math.ceil(Math.max(scoreRes.retryAfterMs, bucRes.retryAfterMs) / 1000) || 300), ads_api_access_tier: tier });
   if (kind === 'insights') {
-    ctx.responseHeaders['X-FB-Ads-Insights-Throttle'] = JSON.stringify({
-      app_id_util_pct: pct,
-      acc_id_util_pct: pct,
-      ads_api_access_tier: 'development_access',
+    ctx.responseHeaders['X-FB-Ads-Insights-Throttle'] = JSON.stringify({ app_id_util_pct: bucRes.pct, acc_id_util_pct: pct, ads_api_access_tier: tier });
+  }
+  const failed = !scoreRes.allowed ? scoreRes : !bucRes.allowed ? bucRes : (qpsRes && !qpsRes.allowed ? qpsRes : null);
+  if (failed) {
+    throw adsError({
+      status: 429, code: failed.rule.code, subcode: failed.rule.subcode,
+      message: `(#${failed.rule.code}) ${failed.rule.message}`,
+      userTitle: 'Rate limit reached', userMessage: 'Too many Marketing API calls were made. Wait briefly and retry.', isTransient: true,
     });
   }
 }

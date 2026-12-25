@@ -336,6 +336,19 @@ export async function handleSendMessage(
   }
 
   const built = buildOutboundMessageFields(ctx, page.id, rawMessage);
+  const isAudioVideo = built.attachments.some((a) => a.type === 'audio' || a.type === 'video');
+  const sendRule = isAudioVideo ? 'msgr_send_media' : 'msgr_send_text';
+  const sendLimit = ctx.usage.checkNamedLimit(sendRule, `${sendRule}:${page.id}`);
+  if (!sendLimit.allowed) throw ctx.usage.limits.toGraphError(sendLimit);
+  const hvLimit = ctx.usage.checkNamedLimit('msgr_high_volume', `msgr_high_volume:${page.id}`);
+  if (!hvLimit.allowed) throw ctx.usage.limits.toGraphError(hvLimit);
+  if (isPrivateReply) {
+    const prLimit = ctx.usage.checkNamedLimit('msgr_private_reply', `msgr_private_reply:${page.id}`);
+    if (!prLimit.allowed) throw ctx.usage.limits.toGraphError(prLimit);
+  }
+  const engagedUsers = Math.max(1, ctx.store.listObjects('MessengerThread', 500).filter((t) => t.fields.page_id === page.id).length);
+  const dailyLimit = ctx.usage.checkNamedLimit('msgr_24h', `msgr_24h:${page.id}`, { limit: 200 * engagedUsers });
+  if (!dailyLimit.allowed) throw ctx.usage.limits.toGraphError(dailyLimit);
   const settings = getSettings(ctx, page.id);
   if (!isPrivateReply && settings.enforce_window && rec.kind === 'psid' && !hasOpenWindow(ctx, thread, meta.tag, built.templateType)) {
     throw outsideMessagingWindow();

@@ -372,6 +372,19 @@ export async function handleSendMessage(
   if (!msgObj) throw missingParameter('message');
   const replyToMid = asNonEmptyString(parseJsonObject(ctx.req.params.reply_to)?.mid);
   const content = buildOutboundContent(ctx, target.igUser.id, msgObj);
+  const isAudioVideo = content.attachments?.some((a) => a.type === 'audio' || a.type === 'video') ?? false;
+  const igSendRule = isAudioVideo ? 'ig_send_media' : 'ig_send_text';
+  const igSendLimit = ctx.usage.checkNamedLimit(igSendRule, `${igSendRule}:${target.igUser.id}`);
+  if (!igSendLimit.allowed) throw ctx.usage.limits.toGraphError(igSendLimit);
+  if (privateReplyCommentId) {
+    const commentObj = ctx.store.getObject(privateReplyCommentId);
+    const mediaId = typeof commentObj?.fields.media_id === 'string' ? commentObj.fields.media_id : '';
+    const mediaObj = mediaId ? ctx.store.getObject(mediaId) : null;
+    const isLive = mediaObj?.fields.media_product_type === 'LIVE';
+    const prRule = isLive ? 'ig_private_reply_live' : 'ig_private_reply';
+    const prLimit = ctx.usage.checkNamedLimit(prRule, `${prRule}:${target.igUser.id}`);
+    if (!prLimit.allowed) throw ctx.usage.limits.toGraphError(prLimit);
+  }
   const now = ctx.clock.nowMs();
   const messageId = ctx.ids.nextOpaque('ig_mid');
   const settings = getIgSettings(ctx);

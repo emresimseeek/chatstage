@@ -183,6 +183,8 @@ export function handleMessengerProfile(
       // Observed on real API (December 2026): missing or unknown fields return empty data list.
       return { status: 200, body: { data: [] } };
     }
+    const profLimit = ctx.usage.checkNamedLimit('msgr_profile', `msgr_profile:${page.id}`);
+    if (!profLimit.allowed) throw ctx.usage.limits.toGraphError(profLimit);
     const profile = getMessengerProfile(ctx, page.id);
     const result: Record<string, unknown> = {};
     for (const field of requested) {
@@ -231,6 +233,8 @@ export function handleMessengerProfile(
     if (Object.keys(patch).length === 0) {
       throw messengerInvalidParam(`Requires one of the params: ${PROFILE_REQUIRED_ONE_OF.join(',')}`);
     }
+    const profLimit = ctx.usage.checkNamedLimit('msgr_profile', `msgr_profile:${page.id}`);
+    if (!profLimit.allowed) throw ctx.usage.limits.toGraphError(profLimit);
     saveMessengerProfile(ctx, page.id, patch);
     return { status: 200, body: { result: 'success' } };
   }
@@ -240,6 +244,8 @@ export function handleMessengerProfile(
     if (fields.length === 0) {
       throw messengerInvalidParam('fields array is required', undefined, 'fields');
     }
+    const profLimit = ctx.usage.checkNamedLimit('msgr_profile', `msgr_profile:${page.id}`);
+    if (!profLimit.allowed) throw ctx.usage.limits.toGraphError(profLimit);
     const patch: Record<string, unknown> = {};
     for (const field of fields) {
       if (!WRITABLE_PROFILE_FIELDS.has(field)) {
@@ -262,6 +268,8 @@ export function handleCustomUserSettings(
   assertMessagingAccess(ctx, page);
   const psid = asNonEmptyString(ctx.req.query.get('psid') ?? ctx.req.params.psid);
   if (!psid) throw messengerInvalidParam('psid is required', undefined, 'psid');
+  const usLimit = ctx.usage.checkNamedLimit('msgr_user_settings', `msgr_user_settings:${page.id}:${psid}`);
+  if (!usLimit.allowed) throw ctx.usage.limits.toGraphError(usLimit);
   const id = userSettingsObjectId(page.id, psid);
 
   if (ctx.req.method === 'GET') {

@@ -246,8 +246,16 @@ export function handlePublishMedia(ctx: RequestContext, pathParams: Record<strin
   }
 
   const settings = getIgSettings(ctx);
+  const pubDefault = ctx.usage.limits.peek('ig_publishing:default');
+  if (pubDefault && !pubDefault.allowed && ctx.usage.limits.isRuleEnabled('ig_publishing')) {
+    throw igQuotaExceeded();
+  }
   const used = countPublishEventsSince(ctx, target.igUser.id, ctx.clock.nowMs() - MS_24_HOURS);
   if (used >= settings.publishing_quota_total) {
+    throw igQuotaExceeded();
+  }
+  const igPubRes = ctx.usage.checkNamedLimit('ig_publishing', `ig_publishing:${target.igUser.id}`, { limit: settings.publishing_quota_total });
+  if (!igPubRes.allowed) {
     throw igQuotaExceeded();
   }
 

@@ -113,6 +113,8 @@ export function handleGetConversations(
   }
   const target = resolveIgTarget(ctx, rawId);
   assertMessagesScope(ctx, target.loginMode);
+  const convLimit = ctx.usage.checkNamedLimit('ig_conversations', `ig_conversations:${target.igUser.id}`);
+  if (!convLimit.allowed) throw ctx.usage.limits.toGraphError(convLimit);
   const userIdFilter = asNonEmptyString(ctx.req.query.get('user_id') ?? ctx.req.params.user_id);
   let convs = listConversationsForBusiness(ctx, target.igUser.id);
   if (userIdFilter) {

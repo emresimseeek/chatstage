@@ -144,6 +144,8 @@ export function handleGetConversations(
       throw messengerServiceUnavailable();
     }
   }
+  const convLimit = ctx.usage.checkNamedLimit('msgr_conversations', `msgr_conversations:${page.id}`);
+  if (!convLimit.allowed) throw ctx.usage.limits.toGraphError(convLimit);
   const threads = listThreadsForPage(ctx, page.id, platform, userId);
   const rawFields = ctx.req.query.get('fields') ?? asNonEmptyString(ctx.req.params.fields);
   const selections = parseFields(rawFields);
