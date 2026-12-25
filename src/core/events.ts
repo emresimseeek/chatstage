@@ -60,6 +60,7 @@ export class EventBus {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
     });
     res.write(': connected\n\n');
     this.#sseClients.add(res);

@@ -3,6 +3,7 @@ import { createServer as createHttpServer, type IncomingMessage, type Server as 
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { join } from 'node:path';
 import { createControlHandler } from '../control/index.ts';
+import { tryServeUiFile } from '../control/static.ts';
 import { seedWorld } from '../../seed/index.ts';
 import { SystemClock, type Clock } from './clock.ts';
 import { loadConfig } from './config.ts';
@@ -83,10 +84,16 @@ function makeRequestHandler(
       if (!isHttps && pathname.startsWith('/_sim/')) {
         if (!isAllowedControlAddress(req.socket.remoteAddress ?? '', config.controlFrom)) {
           status = 403;
-          sendOutgoingResponse(res, { status: 403, body: { error: { message: 'Control API is restricted to loopback addresses' } } });
+          sendOutgoingResponse(res, { status: 403, body: { error: { code: 'forbidden', message: 'Control API is restricted to loopback addresses' } } });
           return;
         }
         if (await controlHandler(req, res, pathname)) {
+          status = res.statusCode || 200;
+          return;
+        }
+      }
+      if (!isHttps && !/^\/v\d+\.\d+(\/|$)/.test(pathname) && (pathname === '/' || pathname === '/index.html' || pathname === '/ui' || pathname.startsWith('/ui/') || pathname.includes('.'))) {
+        if (isAllowedControlAddress(req.socket.remoteAddress ?? '', config.controlFrom) && tryServeUiFile(method, pathname, res)) {
           status = res.statusCode || 200;
           return;
         }

@@ -11,6 +11,10 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   sendOutgoingResponse(res, { status, body });
 }
 
+function sendControlError(res: ServerResponse, status: number, code: string, message: string): void {
+  sendJson(res, status, { error: { code, message } });
+}
+
 async function readJsonParams(req: IncomingMessage, maxBytes: number): Promise<Params> {
   const method = (req.method ?? 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD') return {};
@@ -87,6 +91,27 @@ async function handleCoreControl(
   }
   if (subPath === '/coverage' && method === 'GET') {
     sendJson(res, 200, buildCoverageSummary(sim, router));
+    return true;
+  }
+  if (subPath.startsWith('/media/') && method === 'GET') {
+    const mediaId = decodeURIComponent(subPath.slice('/media/'.length));
+    if (!mediaId || mediaId.includes('/')) {
+      sendControlError(res, 400, 'invalid_media_id', 'Invalid media ID');
+      return true;
+    }
+    const media = sim.store.getMedia(mediaId);
+    if (!media) {
+      sendControlError(res, 404, 'not_found', `Media '${mediaId}' not found`);
+      return true;
+    }
+    res.statusCode = 200;
+    sendOutgoingResponse(res, {
+      status: 200,
+      body: null,
+      raw: media.data,
+      contentType: media.mimeType,
+      headers: { 'Cache-Control': 'private, max-age=3600' },
+    });
     return true;
   }
   return handleDataControl(sim, req, res, method, subPath, url);
@@ -174,6 +199,11 @@ async function handleModuleControl(
   const segments = subPath.split('/').filter(Boolean);
   const modName = segments[0];
   const rest = segments.slice(1);
+  const lowerHeaders: Record<string, string> = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (typeof v === 'string') lowerHeaders[k.toLowerCase()] = v;
+    else if (Array.isArray(v)) lowerHeaders[k.toLowerCase()] = v.join(', ');
+  }
   for (const mod of modules) {
     if (mod.name !== modName || !mod.control) continue;
     for (const route of mod.control) {
@@ -186,14 +216,15 @@ async function handleModuleControl(
           ...sim,
           req: {
             method, rawMethod: method, host: '127.0.0.1', path: pathname, version: sim.spec.latestVersion,
-            explicitVersion: false, segments: rest, query: url.searchParams, headers: {}, params: bodyParams,
+            explicitVersion: false, segments: rest, query: url.searchParams, headers: lowerHeaders, params: bodyParams,
             files: [], rawBody: Buffer.alloc(0), remoteAddress: req.socket.remoteAddress ?? '', isHttps: false,
           },
           token: null, app: null, traceId: sim.ids.nextTraceId(), responseHeaders: {},
         },
         matched,
       );
-      sendJson(res, out.status, out.body);
+      res.statusCode = out.status;
+      sendOutgoingResponse(res, out);
       return true;
     }
   }
