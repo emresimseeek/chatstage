@@ -345,7 +345,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
   const ids = opts.ids ?? new SequentialIdSource(1000000000000n, { randomOpaque: config.mode === 'server' });
   const dbPath = opts.dbPath ?? join(config.dataDir, 'chatstage.sqlite');
   const store = new SimStore(dbPath);
-  const access = new AccessController(config, store);
+  const access = new AccessController(config, store, clock);
   const events = new EventBus(clock, ids);
   const faults = new FaultManager();
   const usage = new UsageTracker({ clock });
@@ -360,7 +360,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     store.clampFutureTokens(Math.floor(nowMs / 1000));
   });
   const modules = opts.modules ?? MODULES;
-  const simContext: SimContext = { config, spec, store, clock, ids, events, webhooks, faults, usage };
+  const simContext: SimContext = { config, spec, store, clock, ids, events, webhooks, faults, usage, signMediaQuery: (id, ttl) => access.signMediaQuery(id, ttl) };
 
   const runSeed = (mode?: 'full' | 'minimal'): 'full' | 'minimal' => {
     const resolved = resolveSeedMode(mode);

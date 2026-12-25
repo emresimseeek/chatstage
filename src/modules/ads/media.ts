@@ -6,7 +6,7 @@ import { unknownObject, unsupportedRequest } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { resolvePublicBaseUrl } from '../../core/url.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { ACCOUNT_STATUS, adsError } from './constants.ts';
 import {
   applyAdsHeadersAndThrottle,
@@ -20,7 +20,7 @@ import {
 } from './helpers.ts';
 import { syncEffectiveStatusCascade } from './status.ts';
 
-function pickResponseFields(obj: GraphObject, rawFields: string | null): Record<string, unknown> {
+function pickResponseFields(ctx: RequestContext, obj: GraphObject, rawFields: string | null): Record<string, unknown> {
   const selections = parseFields(rawFields);
   // Default response for Marketing API ad objects is `id` only.
   if (selections.length === 0) {
@@ -29,7 +29,12 @@ function pickResponseFields(obj: GraphObject, rawFields: string | null): Record<
   const out: Record<string, unknown> = { id: obj.id };
   for (const sel of selections) {
     if (Object.hasOwn(obj.fields, sel.name)) {
-      out[sel.name] = obj.fields[sel.name];
+      const val = obj.fields[sel.name];
+      if ((sel.name === 'url' || sel.name === 'url_128' || sel.name === 'permalink_url' || sel.name === 'source' || sel.name === 'picture') && typeof val === 'string' && val.length > 0) {
+        out[sel.name] = toAbsoluteUrl(ctx, val, { req: ctx.req });
+      } else {
+        out[sel.name] = val;
+      }
     } else if (sel.name === 'created_time') {
       out[sel.name] = formatIsoTime(obj.created);
     } else if (sel.name === 'updated_time') {
@@ -74,16 +79,20 @@ export function handleAccountAdImages(ctx: RequestContext, pathParams: Record<st
     const wanted = hashes ? new Set(JSON.parse(hashes) as string[]) : null;
     const items = ctx.store.listConnected(account.id, 'adimages')
       .filter((img) => !wanted || wanted.has(String(img.fields.hash)))
-      .map((img) => ({
-        id: img.id,
-        hash: img.fields.hash,
-        name: img.fields.name,
-        url: img.fields.url,
-        url_128: img.fields.url_128,
-        width: img.fields.width,
-        height: img.fields.height,
-        status: img.fields.status,
-      }));
+      .map((img) => {
+        const rawUrl = typeof img.fields.url === 'string' ? toAbsoluteUrl(ctx, img.fields.url, { req: ctx.req }) : img.fields.url;
+        const rawUrl128 = typeof img.fields.url_128 === 'string' ? toAbsoluteUrl(ctx, img.fields.url_128, { req: ctx.req }) : img.fields.url_128;
+        return {
+          id: img.id,
+          hash: img.fields.hash,
+          name: img.fields.name,
+          url: rawUrl,
+          url_128: rawUrl128,
+          width: img.fields.width,
+          height: img.fields.height,
+          status: img.fields.status,
+        };
+      });
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
     return { status: 200, body: paginate(items, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
   }
@@ -103,13 +112,14 @@ export function handleAccountAdImages(ctx: RequestContext, pathParams: Record<st
   const mediaId = ctx.ids.nextId();
   const now = ctx.clock.nowMs();
   ctx.store.putMedia({ id: mediaId, ownerId: account.id, mimeType: contentType, sha256: hash, fileSize: data.length, data, createdAt: now });
-  const url = `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${mediaId}`;
+  const relUrl = `/_sim/media/${mediaId}`;
+  const outUrl = toAbsoluteUrl(ctx, relUrl, { req: ctx.req });
   const id = `${stripActPrefix(account.id)}:${hash}`;
   const imgObj: GraphObject = {
     id,
     type: 'AdImage',
     fields: {
-      id, account_id: stripActPrefix(account.id), hash, name: filename, url, url_128: url, permalink_url: url,
+      id, account_id: stripActPrefix(account.id), hash, name: filename, url: relUrl, url_128: relUrl, permalink_url: relUrl,
       width: 1200, height: 628, original_width: 1200, original_height: 628, status: 'ACTIVE',
     },
     created: now,
@@ -121,7 +131,7 @@ export function handleAccountAdImages(ctx: RequestContext, pathParams: Record<st
   emitAdsChanged(ctx, 'AdImage', id);
   return {
     status: 200,
-    body: { images: { [filename]: { hash, url, url_128: url, name: filename, width: 1200, height: 628, status: 1 } } },
+    body: { images: { [filename]: { hash, url: outUrl, url_128: outUrl, name: filename, width: 1200, height: 628, status: 1 } } },
   };
 }
 
@@ -131,7 +141,7 @@ export function handleAccountAdVideos(ctx: RequestContext, pathParams: Record<st
 
   if (ctx.req.method === 'GET') {
     const rawFields = ctx.req.query.get('fields') ?? asString(ctx.req.params.fields) ?? null;
-    const list = ctx.store.listConnected(account.id, 'advideos').map((v) => pickResponseFields(v, rawFields));
+    const list = ctx.store.listConnected(account.id, 'advideos').map((v) => pickResponseFields(ctx, v, rawFields));
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
     return { status: 200, body: paginate(list, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
   }
@@ -140,7 +150,7 @@ export function handleAccountAdVideos(ctx: RequestContext, pathParams: Record<st
   const now = ctx.clock.nowMs();
   const title = asString(ctx.req.params.title) ?? asString(ctx.req.params.name) ?? `Video ${id}`;
   const uploaded = ctx.req.files[0];
-  let url = asString(ctx.req.params.file_url) ?? `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${id}`;
+  let url = asString(ctx.req.params.file_url) ?? `/_sim/media/${id}`;
   if (uploaded) {
     ctx.store.putMedia({
       id,
@@ -151,7 +161,7 @@ export function handleAccountAdVideos(ctx: RequestContext, pathParams: Record<st
       data: uploaded.data,
       createdAt: now,
     });
-    url = `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${id}`;
+    url = `/_sim/media/${id}`;
   }
   const obj: GraphObject = {
     id,

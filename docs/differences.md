@@ -32,6 +32,7 @@ Nothing in this repository copies or guarantees undocumented server quirks, live
   - Unexpected `500` errors return `500/1 OAuthException` (`"An unknown error has occurred."`) and write details only to the server log.
 - **Webhook signing encoding**: `X-Hub-Signature-256` is computed over the exact raw UTF-8 JSON bytes transmitted over the wire (some Messenger docs describe `\uXXXX` escaping, which matches HMAC verification against received body bytes).
 - **Local webhook callbacks**: loopback HTTP/HTTPS callback URLs are permitted in `local` mode for offline testing; `server` mode enforces outbound host guards (see [Configuration](configuration.md)).
+- **Signed media URL lifetime (`server` mode)**: outward-facing `/_sim/media/<id>` URLs carry `exp` and `sig` HMAC query parameters with a 7-day TTL (matching Meta docs saying Messenger/Instagram CDN and profile URLs expire after a few days). WhatsApp media keeps its separate 5-minute tokenized download route.
 - **Spec additions**: `WhatsAppBusinessPhoneNumber` and four referenced helper types (`WhatsAppBusinessAccountToNumberCurrentStatus`, `ApplicationSubscriptions`, `WhatsAppApplication`, `WhatsAppBusinessHSM`) are absent from the upstream Graph API JSON specs and are supplied via `spec/additions/`.
 
 ## Business and OAuth

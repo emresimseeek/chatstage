@@ -352,8 +352,10 @@ export function saveServerSecrets(store: SimStore, secrets: ServerSecrets): void
   store.setMeta(META_SECRETS_KEY, JSON.stringify(secrets));
 }
 
+export const OUTWARD_MEDIA_TTL_SECONDS = 7 * 24 * 60 * 60;
+
 export function signMediaQuery(mediaId: string, ttlSeconds: number, nowMs: number, keyHex: string): { exp: number; sig: string } {
-  const exp = Math.floor(nowMs / 1000) + Math.max(1, Math.min(ttlSeconds, 24 * 60 * 60));
+  const exp = Math.floor(nowMs / 1000) + Math.max(1, Math.min(ttlSeconds, OUTWARD_MEDIA_TTL_SECONDS));
   const sig = createHmac('sha256', Buffer.from(keyHex, 'hex')).update(`media:${mediaId}:${exp}`, 'utf8').digest('base64url');
   return { exp, sig };
 }
@@ -396,37 +398,29 @@ export class AccessController {
   readonly #password: string | null;
   readonly #controlKey: string | null;
   readonly #store: SimStore;
+  readonly #clock?: Clock;
   readonly #realNow: () => number;
   readonly #config: SimConfig;
   readonly #limiter = new LoginRateLimiter();
   readonly #localMediaKey: string = randomBytes(32).toString('hex');
 
-  constructor(config: SimConfig, store: SimStore, _clock?: Clock, realNow: () => number = () => Date.now()) {
+  constructor(config: SimConfig, store: SimStore, clock?: Clock, realNow: () => number = () => Date.now()) {
     this.mode = config.mode;
     this.#config = config;
     this.#store = store;
+    this.#clock = clock;
     this.#realNow = realNow;
     this.#password = readSecretFile(config.passwordFile, 'CHATSTAGE_PASSWORD_FILE', config.mode === 'server');
     this.#controlKey = readSecretFile(config.controlKeyFile, 'CHATSTAGE_CONTROL_KEY_FILE', false);
   }
 
-  mediaSigningKey(): string {
-    if (this.mode === 'server') {
-      return loadOrCreateServerSecrets(this.#store, this.#realNow()).mediaSigningKey;
-    }
-    return this.#localMediaKey;
-  }
-
-  verifySignedMedia(mediaId: string, query: URLSearchParams): boolean {
-    return verifyMediaSignature(mediaId, query, this.#realNow(), this.mediaSigningKey());
-  }
-
+  #mediaNow(): number { return this.#clock ? this.#clock.nowMs() : this.#realNow(); }
+  mediaSigningKey(): string { return this.mode === 'server' ? loadOrCreateServerSecrets(this.#store, this.#realNow()).mediaSigningKey : this.#localMediaKey; }
+  signMediaQuery(mediaId: string, ttlSeconds = OUTWARD_MEDIA_TTL_SECONDS): { exp: number; sig: string } { return signMediaQuery(mediaId, ttlSeconds, this.#mediaNow(), this.mediaSigningKey()); }
+  verifySignedMedia(mediaId: string, query: URLSearchParams): boolean { return verifyMediaSignature(mediaId, query, this.#mediaNow(), this.mediaSigningKey()); }
   signMedia(mediaId: string, ttlSeconds = 300, lastAppOrigin?: string): { url: string; exp: number; sig: string } {
-    const { exp, sig } = signMediaQuery(mediaId, ttlSeconds, this.#realNow(), this.mediaSigningKey());
-    const base = resolvePublicBaseUrl({
-      config: this.#config,
-      lastAppOrigin,
-    } as Parameters<typeof resolvePublicBaseUrl>[0]);
+    const { exp, sig } = this.signMediaQuery(mediaId, ttlSeconds);
+    const base = resolvePublicBaseUrl({ config: this.#config, lastAppOrigin } as Parameters<typeof resolvePublicBaseUrl>[0]);
     return { url: `${base}/_sim/media/${encodeURIComponent(mediaId)}?exp=${exp}&sig=${encodeURIComponent(sig)}`, exp, sig };
   }
 

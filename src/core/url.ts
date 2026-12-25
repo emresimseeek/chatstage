@@ -83,20 +83,57 @@ export function resolvePublicBaseUrl(
   return listeningBaseUrl(config, preferHttps);
 }
 
+function stripMediaSignature(relativeUrl: string): string {
+  const hashIdx = relativeUrl.indexOf('#');
+  const hash = hashIdx >= 0 ? relativeUrl.slice(hashIdx) : '';
+  const withoutHash = hashIdx >= 0 ? relativeUrl.slice(0, hashIdx) : relativeUrl;
+  const qIdx = withoutHash.indexOf('?');
+  if (qIdx < 0) return relativeUrl;
+  const pathname = withoutHash.slice(0, qIdx);
+  const params = new URLSearchParams(withoutHash.slice(qIdx + 1));
+  params.delete('exp');
+  params.delete('sig');
+  const rest = params.toString();
+  return `${pathname}${rest ? `?${rest}` : ''}${hash}`;
+}
+
 export function toRelativeSimMediaUrl(url: string): string {
   if (!url) return '';
-  if (url.startsWith('/_sim/media/')) return url;
+  if (url.startsWith('/_sim/media/')) return stripMediaSignature(url);
   if (/^https?:\/\//i.test(url)) {
     try {
       const parsed = new URL(url);
       if (parsed.pathname.startsWith('/_sim/media/')) {
-        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+        return stripMediaSignature(`${parsed.pathname}${parsed.search}${parsed.hash}`);
       }
     } catch {
       return url;
     }
   }
   return url;
+}
+
+function appendMediaSignature(ctx: SimContext, relativeUrl: string): string {
+  if (ctx.config.mode !== 'server' || !ctx.signMediaQuery || !relativeUrl.startsWith('/_sim/media/')) {
+    return relativeUrl;
+  }
+  const hashIdx = relativeUrl.indexOf('#');
+  const hash = hashIdx >= 0 ? relativeUrl.slice(hashIdx) : '';
+  const withoutHash = hashIdx >= 0 ? relativeUrl.slice(0, hashIdx) : relativeUrl;
+  const qIdx = withoutHash.indexOf('?');
+  const pathname = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  let mediaId: string;
+  try {
+    mediaId = decodeURIComponent(pathname.slice('/_sim/media/'.length));
+  } catch {
+    return relativeUrl;
+  }
+  if (!mediaId || mediaId.includes('/')) return relativeUrl;
+  const params = new URLSearchParams(qIdx >= 0 ? withoutHash.slice(qIdx + 1) : '');
+  const { exp, sig } = ctx.signMediaQuery(mediaId);
+  params.set('exp', String(exp));
+  params.set('sig', sig);
+  return `${pathname}?${params.toString()}${hash}`;
 }
 
 export function toAbsoluteUrl(
@@ -107,6 +144,7 @@ export function toAbsoluteUrl(
   if (!url) return '';
   const normalized = toRelativeSimMediaUrl(url);
   if (/^https?:\/\//i.test(normalized)) return normalized;
+  const signed = appendMediaSignature(ctx, normalized);
   const base = resolvePublicBaseUrl(ctx, options);
-  return normalized.startsWith('/') ? `${base}${normalized}` : `${base}/${normalized}`;
+  return signed.startsWith('/') ? `${base}${signed}` : `${base}/${signed}`;
 }

@@ -193,6 +193,8 @@ export interface SimContext {
   usage: UsageTracker;
   /** Last HTTP(S) origin used by the application on Graph API calls. */
   lastAppOrigin?: string;
+  /** Signs outward-facing /_sim/media/<id> URLs in server mode. */
+  signMediaQuery?: (mediaId: string, ttlSeconds?: number) => { exp: number; sig: string };
   /** Reset handler registered by server to re-run seed after wiping store. */
   resetWorld?: (mode?: 'full' | 'minimal') => 'full' | 'minimal';
 }

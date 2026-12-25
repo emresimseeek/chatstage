@@ -9,6 +9,7 @@ import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { GraphObject, OutgoingResponse, Params, RequestContext, SimModule } from '../../core/types.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { seedCatalog, upgradeCatalogSeedMedia } from './seed.ts';
 import {
   catalogControlRoutes,
@@ -50,7 +51,14 @@ function serializeProduct(ctx: RequestContext, obj: GraphObject, fieldsParam: st
   const out: Record<string, unknown> = { id: obj.id };
   for (const sel of selections) {
     if (sel.name === 'id') out.id = obj.id;
-    else if (Object.hasOwn(obj.fields, sel.name)) out[sel.name] = obj.fields[sel.name];
+    else if (Object.hasOwn(obj.fields, sel.name)) {
+      const val = obj.fields[sel.name];
+      if ((sel.name === 'image_link' || sel.name === 'image_url') && typeof val === 'string' && val.length > 0) {
+        out[sel.name] = toAbsoluteUrl(ctx, val, { req: ctx.req });
+      } else {
+        out[sel.name] = val;
+      }
+    }
     else if (ctx.spec.hasField('ProductItem', sel.name)) out[sel.name] = undefined;
     else throw invalidParameter(`Tried accessing nonexisting field (${sel.name}) on node type (ProductItem)`, 'fields');
   }

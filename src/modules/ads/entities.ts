@@ -5,7 +5,7 @@ import { unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { resolvePublicBaseUrl } from '../../core/url.ts';
+import { toAbsoluteUrl } from '../../core/url.ts';
 import { validateEndpointParams } from '../../core/validate.ts';
 import { adsError } from './constants.ts';
 import {
@@ -31,7 +31,7 @@ import {
   validateCreativeParams,
 } from './validate.ts';
 
-function pickResponseFields(obj: GraphObject, rawFields: string | null): Record<string, unknown> {
+function pickResponseFields(ctx: RequestContext, obj: GraphObject, rawFields: string | null): Record<string, unknown> {
   const selections = parseFields(rawFields);
   // Default response for Marketing API ad objects is `id` only.
   if (selections.length === 0) {
@@ -40,7 +40,12 @@ function pickResponseFields(obj: GraphObject, rawFields: string | null): Record<
   const out: Record<string, unknown> = { id: obj.id };
   for (const sel of selections) {
     if (Object.hasOwn(obj.fields, sel.name)) {
-      out[sel.name] = obj.fields[sel.name];
+      const val = obj.fields[sel.name];
+      if (sel.name === 'thumbnail_url' && typeof val === 'string' && val.length > 0) {
+        out[sel.name] = toAbsoluteUrl(ctx, val, { req: ctx.req });
+      } else {
+        out[sel.name] = val;
+      }
     } else if (sel.name === 'created_time') {
       out[sel.name] = formatIsoTime(obj.created);
     } else if (sel.name === 'updated_time') {
@@ -59,7 +64,7 @@ export function handleAccountCampaigns(ctx: RequestContext, pathParams: Record<s
 
   if (ctx.req.method === 'GET') {
     const rawFields = ctx.req.query.get('fields') ?? asString(ctx.req.params.fields) ?? null;
-    const list = ctx.store.listConnected(account.id, 'campaigns').map((c) => pickResponseFields(c, rawFields));
+    const list = ctx.store.listConnected(account.id, 'campaigns').map((c) => pickResponseFields(ctx, c, rawFields));
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
     return { status: 200, body: paginate(list, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
   }
@@ -102,7 +107,7 @@ export function handleAccountAdSets(ctx: RequestContext, pathParams: Record<stri
 
   if (ctx.req.method === 'GET') {
     const rawFields = ctx.req.query.get('fields') ?? asString(ctx.req.params.fields) ?? null;
-    const list = ctx.store.listConnected(account.id, 'adsets').map((c) => pickResponseFields(c, rawFields));
+    const list = ctx.store.listConnected(account.id, 'adsets').map((c) => pickResponseFields(ctx, c, rawFields));
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
     return { status: 200, body: paginate(list, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
   }
@@ -159,7 +164,7 @@ export function handleAccountAds(ctx: RequestContext, pathParams: Record<string,
 
   if (ctx.req.method === 'GET') {
     const rawFields = ctx.req.query.get('fields') ?? asString(ctx.req.params.fields) ?? null;
-    const list = ctx.store.listConnected(account.id, 'ads').map((c) => pickResponseFields(c, rawFields));
+    const list = ctx.store.listConnected(account.id, 'ads').map((c) => pickResponseFields(ctx, c, rawFields));
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
     return { status: 200, body: paginate(list, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
   }
@@ -221,7 +226,7 @@ export function handleAccountCreatives(ctx: RequestContext, pathParams: Record<s
 
   if (ctx.req.method === 'GET') {
     const rawFields = ctx.req.query.get('fields') ?? asString(ctx.req.params.fields) ?? null;
-    const list = ctx.store.listConnected(account.id, 'adcreatives').map((c) => pickResponseFields(c, rawFields));
+    const list = ctx.store.listConnected(account.id, 'adcreatives').map((c) => pickResponseFields(ctx, c, rawFields));
     const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
     return { status: 200, body: paginate(list, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
   }
@@ -241,7 +246,7 @@ export function handleAccountCreatives(ctx: RequestContext, pathParams: Record<s
       id,
       account_id: stripActPrefix(account.id),
       status: 'ACTIVE',
-      thumbnail_url: `${resolvePublicBaseUrl(ctx, { req: ctx.req })}/_sim/media/${id}`,
+      thumbnail_url: `/_sim/media/${id}`,
     },
     created: now,
     updated: now,
