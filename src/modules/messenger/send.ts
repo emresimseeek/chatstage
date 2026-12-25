@@ -3,6 +3,7 @@
 // docs: business-messaging/messenger-platform/reference/messenger-platform-send-api.md
 // docs: business-messaging/messenger-platform/discovery/private-replies.md
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { validateEndpointParams } from '../../core/validate.ts';
 import { handleSingleAttachment, handleUploadAttachment } from './attachments.ts';
 import {
   messengerCannotSendToId,
@@ -32,11 +33,13 @@ import {
 } from './types.ts';
 import {
   parseJsonObject,
+  validateMessageAttachmentTypePrecheck,
   validateMessagingTypeAndTag,
   validateMessagingTypeEnum,
   validateQuickReplies,
   validateRecipient,
   validateSenderAction,
+  validateTagEnumPrecheck,
   type ValidatedRecipient,
 } from './validate-message.ts';
 import {
@@ -265,9 +268,12 @@ export async function handleSendMessage(
 ): Promise<OutgoingResponse> {
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
-  // Real API order (observed December 2026): messaging_type enum -> recipient -> PSID validity -> message/sender_action.
-  validateMessagingTypeEnum(ctx.req.params);
+  // Real API order (observed December 2026): spec param/enum checks -> recipient format -> tag/attachment type -> PSID validity -> message/sender_action.
   const rec = validateRecipient(ctx.req.params.recipient);
+  validateEndpointParams(ctx.spec, 'Page', 'messages', 'POST', ctx.req.params, { skipRequired: true, skipParams: ['recipient', 'tag', 'messaging_type'] });
+  validateMessagingTypeEnum(ctx.req.params);
+  validateTagEnumPrecheck(ctx.req.params);
+  validateMessageAttachmentTypePrecheck(ctx.req.params);
   const { recipientId, isPrivateReply } = resolveSendRecipient(ctx, page, rec);
 
   const thread = getOrCreateThread(ctx, page.id, recipientId, 'messenger');

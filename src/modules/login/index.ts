@@ -1,11 +1,39 @@
 // Login, token, /me, /me/accounts, app subscriptions and node subscribed_apps module.
 // docs: business-messaging/whatsapp/access-tokens.md
 // docs: business-messaging/whatsapp/webhooks/create-webhook-endpoint.md
-import { invalidParameter, missingParameter, missingPermission, pageTokenRequired, unknownField, unknownObject } from '../../core/errors.ts';
+import {
+  appTokenMeError,
+  internalError,
+  invalidParameter,
+  missingParameter,
+  missingPermission,
+  pageTokenRequired,
+  unknownField,
+  unknownObject,
+} from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { assertPageReadPermission } from '../../core/permissions.ts';
+import { validateEndpointParams } from '../../core/validate.ts';
 import type { RequestContext, SimContext, SimModule } from '../../core/types.ts';
+
+const VALID_SUBSCRIPTION_OBJECTS = new Set([
+  'user',
+  'page',
+  'permissions',
+  'payments',
+  'instagram',
+  'whatsapp_business_account',
+  'ad_account',
+  'application',
+  'workplace_security',
+  'certificate_transparency',
+  'group',
+  'link',
+  'messenger_bot',
+  'threads',
+  'product_catalog',
+]);
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
@@ -71,6 +99,7 @@ function serializeMeFields(ctx: RequestContext, obj: { id: string; type: string;
     };
   }
   const out: Record<string, unknown> = { id: obj.id };
+  const ignoreUnknown = selections.length > 1;
   for (const sel of selections) {
     const val = obj.fields[sel.name];
     if (sel.subfields && sel.subfields.length > 0 && typeof val === 'string') {
@@ -90,7 +119,7 @@ function serializeMeFields(ctx: RequestContext, obj: { id: string; type: string;
       out[sel.name] = val;
     } else if (sel.name === 'id') {
       out.id = obj.id;
-    } else {
+    } else if (!ignoreUnknown) {
       throw unknownField(sel.name, obj.type);
     }
   }
@@ -98,6 +127,9 @@ function serializeMeFields(ctx: RequestContext, obj: { id: string; type: string;
 }
 
 function handleMe(ctx: RequestContext): { status: number; body: Record<string, unknown> } {
+  if (ctx.token?.type === 'app') {
+    throw appTokenMeError();
+  }
   const obj = resolveMeObject(ctx);
   if (!obj) {
     throw unknownObject('me');
@@ -166,8 +198,13 @@ async function handleAppSubscriptions(
   }
 
   if (ctx.req.method === 'POST') {
+    validateEndpointParams(ctx.spec, 'Application', 'subscriptions', 'POST', ctx.req.params);
     const object = asString(ctx.req.params.object);
     if (!object) throw missingParameter('object');
+    if (!VALID_SUBSCRIPTION_OBJECTS.has(object.toLowerCase())) {
+      // Observed on real API (December 2026): unsupported subscription object returns code 1 unknown error.
+      throw internalError();
+    }
     const callbackUrl = asString(ctx.req.params.callback_url);
     const verifyToken = asString(ctx.req.params.verify_token) ?? '';
     const fields = parseFieldList(ctx.req.params.fields);
@@ -208,11 +245,12 @@ function handleSubscribedApps(
   ctx: RequestContext,
   pathParams: Record<string, string>,
 ): { status: number; body: Record<string, unknown> } {
-  const objectId = pathParams.id ?? '';
-  const obj = ctx.store.getObject(objectId);
+  const rawObjectId = pathParams.id ?? '';
+  const obj = rawObjectId === 'me' ? resolveMeObject(ctx) : ctx.store.getObject(rawObjectId);
   if (!obj) {
-    throw unknownObject(objectId, ctx.req.method);
+    throw unknownObject(rawObjectId, ctx.req.method);
   }
+  const objectId = obj.id;
   if (obj.type === 'Page' && ctx.token?.type !== 'page' && ctx.token?.type !== 'app' && !ctx.token?.scopes.includes('*')) {
     throw pageTokenRequired(2069032);
   }
@@ -245,7 +283,10 @@ function handleSubscribedApps(
 
   if (ctx.req.method === 'POST') {
     if (!appId) throw missingPermission('valid app token');
-    const fields = parseFieldList(ctx.req.params.subscribed_fields);
+    const validated = validateEndpointParams(ctx.spec, obj.type, 'subscribed_apps', 'POST', ctx.req.params);
+    const fields = Array.isArray(validated?.subscribed_fields)
+      ? validated.subscribed_fields.map((f) => String(f).trim()).filter(Boolean)
+      : parseFieldList(ctx.req.params.subscribed_fields);
     if ((obj.type === 'Page' || obj.type === 'IGUser') && fields.length === 0) {
       throw missingParameter('subscribed_fields');
     }

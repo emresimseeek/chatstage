@@ -80,7 +80,7 @@ const instagramModule: SimModule = {
     { method: 'POST', pattern: '/:id/message_attachments', match: (ctx, p) => isInstagramAttachmentTarget(ctx, p.id ?? ''), coverage: ['Page/message_attachments'], handler: handleUploadAttachment },
     // Conversations & message details
     { method: 'GET', pattern: '/:id/conversations', match: (ctx, p) => isInstagramPlatformTarget(ctx, p.id ?? ''), coverage: ['IGUser/conversations', 'Page/conversations'], handler: handleGetConversations },
-    { method: 'GET', pattern: '/:conversationId/messages', handler: handleGetConversation },
+    { method: 'GET', pattern: '/:conversationId/messages', match: (ctx, p) => nodeType(ctx, p.conversationId ?? '') === 'InstagramSimConversation', handler: handleGetConversation },
     // Messenger profile (ice breakers & persistent menu) & welcome message flows
     { method: 'GET', pattern: '/:id/messenger_profile', match: (ctx, p) => isInstagramPlatformTarget(ctx, p.id ?? ''), coverage: ['IGUser/messenger_profile'], handler: handleMessengerProfile },
     { method: 'POST', pattern: '/:id/messenger_profile', match: (ctx, p) => isInstagramPlatformTarget(ctx, p.id ?? ''), coverage: ['IGUser/messenger_profile'], handler: handleMessengerProfile },

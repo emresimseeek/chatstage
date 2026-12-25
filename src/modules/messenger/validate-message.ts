@@ -49,40 +49,12 @@ export function parseJsonObject(value: unknown, fieldName: string): Record<strin
   throw messengerInvalidParam(`${fieldName} must be an object`, undefined, fieldName);
 }
 
-export interface ValidatedRecipient {
-  kind: 'psid' | 'user_ref' | 'post_id' | 'comment_id' | 'one_time_notif_token' | 'notification_messages_token' | 'customer_matching' | 'login_id';
-  id: string;
-}
-
-export function validateRecipient(raw: unknown): ValidatedRecipient {
-  const rec = parseJsonObject(raw, 'recipient');
-  if (!rec) {
-    // Observed on the real API, December 2026: missing recipient has no error_data.
-    throw messengerInvalidParam('The parameter recipient is required');
-  }
-  const present: ValidatedRecipient[] = [];
-  if (asNonEmptyString(rec.id)) present.push({ kind: 'psid', id: String(rec.id).trim() });
-  if (asNonEmptyString(rec.user_ref)) present.push({ kind: 'user_ref', id: String(rec.user_ref).trim() });
-  if (asNonEmptyString(rec.post_id)) present.push({ kind: 'post_id', id: String(rec.post_id).trim() });
-  if (asNonEmptyString(rec.comment_id)) present.push({ kind: 'comment_id', id: String(rec.comment_id).trim() });
-  if (asNonEmptyString(rec.one_time_notif_token)) {
-    present.push({ kind: 'one_time_notif_token', id: String(rec.one_time_notif_token).trim() });
-  }
-  if (asNonEmptyString(rec.notification_messages_token)) {
-    present.push({ kind: 'notification_messages_token', id: String(rec.notification_messages_token).trim() });
-  }
-  if (asNonEmptyString(rec.phone_number)) {
-    present.push({ kind: 'customer_matching', id: String(rec.phone_number).trim() });
-  }
-  if (asNonEmptyString(rec.login_id)) present.push({ kind: 'login_id', id: String(rec.login_id).trim() });
-  if (present.length === 0) {
-    throw messengerInvalidParam('recipient must include one identifier (id, user_ref, post_id, comment_id, or token)', undefined, 'recipient');
-  }
-  if (present.length > 1) {
-    throw messengerInvalidParam('recipient must include only one identifier', undefined, 'recipient');
-  }
-  return present[0]!;
-}
+export {
+  validateMessageAttachmentTypePrecheck,
+  validateRecipient,
+  validateTagEnumPrecheck,
+  type ValidatedRecipient,
+} from './validate-precheck.ts';
 
 /**
  * Validates messaging_type enum first, matching real API check order (observed December 2026).

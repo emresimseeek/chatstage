@@ -16,6 +16,7 @@ import {
 import {
   DEFAULT_PAGE_SETTINGS,
   handlePageBlocked,
+  handlePageInsights,
   handlePageRatings,
   handlePageRoles,
   handlePageSettings,
@@ -95,6 +96,8 @@ const pagesModule: SimModule = {
     { method: 'POST', pattern: '/:id/settings', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/settings'], handler: handlePageSettings },
     { method: 'GET', pattern: '/me/roles', coverage: ['Page/roles'], handler: handlePageRoles },
     { method: 'GET', pattern: '/:id/roles', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/roles'], handler: handlePageRoles },
+    { method: 'GET', pattern: '/me/insights', match: (ctx) => nodeType(ctx, 'me') === 'Page', coverage: ['Page/insights'], handler: handlePageInsights },
+    { method: 'GET', pattern: '/:id/insights', match: (ctx, p) => nodeType(ctx, p.id ?? '') === 'Page', coverage: ['Page/insights'], handler: handlePageInsights },
     { method: 'GET', pattern: '/me/ratings', coverage: ['Page/ratings'], handler: handlePageRatings },
     { method: 'GET', pattern: '/:id/ratings', coverage: ['Page/ratings'], handler: handlePageRatings },
     { method: 'GET', pattern: '/me/blocked', coverage: ['Page/blocked'], handler: handlePageBlocked },

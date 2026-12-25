@@ -9,7 +9,8 @@
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
-import { messengerEnumError, messengerInvalidParam, messengerInvalidRecipientId } from './errors.ts';
+import { validateEndpointParams } from '../../core/validate.ts';
+import { messengerCannotSendToId, messengerInvalidParam, messengerInvalidRecipientId } from './errors.ts';
 import {
   assertMessagingAccess,
   formatGraphTime,
@@ -43,10 +44,9 @@ export function handleGetConversations(
 ): OutgoingResponse {
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
-  const platform = asNonEmptyString(ctx.req.query.get('platform') ?? ctx.req.params.platform);
-  if (platform && platform !== 'messenger' && platform !== 'instagram') {
-    throw messengerEnumError('platform', ['messenger', 'instagram'], platform);
-  }
+  validateEndpointParams(ctx.spec, 'Page', 'conversations', 'GET', ctx.req.params);
+  const platformRaw = asNonEmptyString(ctx.req.query.get('platform') ?? ctx.req.params.platform);
+  const platform = platformRaw ? platformRaw.toLowerCase() : undefined;
   const userId = asNonEmptyString(ctx.req.query.get('user_id') ?? ctx.req.params.user_id);
   const threads = listThreadsForPage(ctx, page.id, platform, userId);
   const rawFields = ctx.req.query.get('fields') ?? asNonEmptyString(ctx.req.params.fields);
@@ -142,6 +142,10 @@ export async function handleTakeThreadControl(
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
   const psid = extractRecipientId(ctx.req.params.recipient);
+  const contact = ctx.store.getObject(psid);
+  if (!contact || contact.type !== 'User') {
+    throw messengerCannotSendToId();
+  }
   const metadata = typeof ctx.req.params.metadata === 'string' ? ctx.req.params.metadata : undefined;
   const callerAppId = ctx.app?.id ?? ctx.token?.appId ?? '';
   const thread = getOrCreateThread(ctx, page.id, psid, 'messenger');

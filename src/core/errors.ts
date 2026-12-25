@@ -338,7 +338,6 @@ export function internalError(message = 'An unknown error has occurred.'): Graph
     code: 1,
     type: 'OAuthException',
     message,
-    isTransient: true,
   });
 }
 

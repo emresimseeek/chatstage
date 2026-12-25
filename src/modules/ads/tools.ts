@@ -42,8 +42,27 @@ const SAMPLE_INTERESTS = [
   { id: '6003400123456', name: 'Home decor', audience_size_lower_bound: 190000000, audience_size_upper_bound: 230000000, path: ['Interests', 'Hobbies and activities', 'Home and garden'], topic: 'Home' },
 ];
 
+const SUPPORTED_SEARCH_TYPES = new Set([
+  'adinterest',
+  'adinterestsuggestion',
+  'adinterestvalid',
+  'adgeolocation',
+  'adcountry',
+  'targetingoptionstatus',
+  'adlocale',
+  'adeducationschool',
+  'adeducationmajor',
+  'adworkemployer',
+  'adworkposition',
+  'adtargetingcategory',
+  'adradiussuggestion',
+]);
+
 export function handleTargetingSearch(ctx: RequestContext): OutgoingResponse {
-  const type = asString(ctx.req.query.get('type') ?? ctx.req.params.type) ?? 'adinterest';
+  const type = asString(ctx.req.query.get('type') ?? ctx.req.params.type);
+  if (!type || !SUPPORTED_SEARCH_TYPES.has(type.toLowerCase())) {
+    throw unsupportedRequest('GET', '/');
+  }
   const q = (asString(ctx.req.query.get('q') ?? ctx.req.params.q) ?? '').toLowerCase();
 
   if (type === 'adgeolocation') {

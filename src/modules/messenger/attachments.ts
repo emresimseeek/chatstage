@@ -2,6 +2,7 @@
 // docs: business-messaging/messenger-platform/send-messages/saving-assets.md
 // docs: business-messaging/messenger-platform/send-messages.md
 import { createHash } from 'node:crypto';
+import { missingParameter } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { attachmentUploadFailed, messengerInvalidParam } from './errors.ts';
 import {
@@ -197,6 +198,9 @@ export function handleUploadAttachment(
 ): OutgoingResponse {
   const page = resolvePage(ctx, pathParams.id ?? 'me');
   assertMessagingAccess(ctx, page);
+  if (ctx.req.params.message === undefined || ctx.req.params.message === null || ctx.req.params.message === '') {
+    throw missingParameter('message', { period: false });
+  }
   const rawMessage = parseJsonObject(ctx.req.params.message, 'message');
   const att = rawMessage && isRecord(rawMessage.attachment) ? rawMessage.attachment : undefined;
   if (!att) {

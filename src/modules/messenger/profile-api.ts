@@ -8,7 +8,7 @@
 // docs: business-messaging/messenger-platform/reference/manage-custom-labels-for-a-page.md
 // docs: business-messaging/messenger-platform/reference/add-a-label-to-a-thread-for-a-messenger-page.md
 // docs: business-messaging/messenger-platform/identity/user-profile.md
-import { unknownObject } from '../../core/errors.ts';
+import { GraphError, unknownObject } from '../../core/errors.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
 import { messengerInvalidParam, messengerPermissionDenied, noProfileAvailable } from './errors.ts';
@@ -204,13 +204,14 @@ export function handleMessengerProfile(
   if (ctx.req.method === 'GET') {
     const requested = parseStringList(ctx.req.query.get('fields') ?? ctx.req.params.fields);
     if (requested.length === 0) {
-      throw messengerInvalidParam('fields parameter is required', undefined, 'fields');
+      // Observed on real API (December 2026): missing or unknown fields return empty data list.
+      return { status: 200, body: { data: [] } };
     }
     const profile = getMessengerProfile(ctx, page.id);
     const result: Record<string, unknown> = {};
     for (const field of requested) {
       if (!READABLE_PROFILE_FIELDS.has(field)) {
-        throw messengerInvalidParam(`Unknown messenger_profile field: ${field}`, undefined, 'fields');
+        continue;
       }
       const val = (profile as Record<string, unknown>)[field];
       if (val !== undefined) result[field] = val;
@@ -328,7 +329,11 @@ export function handlePersonas(
   if (ctx.req.method === 'POST') {
     const name = asNonEmptyString(ctx.req.params.name);
     const picUrl = asNonEmptyString(ctx.req.params.profile_picture_url);
-    if (!name || name.length > MESSENGER_LIMITS.maxPersonaNameLength) {
+    if (!name) {
+      // Observed on real API (December 2026): exact message without (#100) prefix.
+      throw new GraphError({ status: 400, code: 100, type: 'OAuthException', message: 'name is required' });
+    }
+    if (name.length > MESSENGER_LIMITS.maxPersonaNameLength) {
       throw messengerInvalidParam(`name is required (max ${MESSENGER_LIMITS.maxPersonaNameLength} chars)`, undefined, 'name');
     }
     if (!picUrl) {

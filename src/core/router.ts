@@ -2,6 +2,8 @@
 import { assertScopes, resolveAuth } from './auth.ts';
 import { handleBatchRequest, handleIdsLookup } from './batch.ts';
 import {
+  adAccountPermissionError,
+  appTokenMeError,
   GraphError,
   internalError,
   toErrorBody,
@@ -136,10 +138,10 @@ export class GraphRouter {
       }
 
       if (req.segments.length === 1) {
-        return this.#finalize(await this.#handleNode(ctx, nodeId), responseHeaders);
+        return this.#finalize(await this.#handleNode(ctx, this.#resolveMeId(ctx, nodeId)), responseHeaders);
       }
       if (req.segments.length === 2 && edgeName) {
-        return this.#finalize(await this.#handleEdge(ctx, nodeId, edgeName), responseHeaders);
+        return this.#finalize(await this.#handleEdge(ctx, this.#resolveMeId(ctx, nodeId), edgeName), responseHeaders);
       }
       throw unknownPath(`/${req.segments.slice(1).join('/')}`);
     } catch (err) {
@@ -200,18 +202,21 @@ export class GraphRouter {
   }
 
   #finalize(res: OutgoingResponse, headers: Record<string, string>): OutgoingResponse {
-    return {
-      ...res,
-      headers: { ...headers, ...(res.headers ?? {}) },
-    };
+    return { ...res, headers: { ...headers, ...(res.headers ?? {}) } };
+  }
+
+  #resolveMeId(ctx: RequestContext, nodeId: string): string {
+    if (nodeId !== 'me') return nodeId;
+    if (ctx.token?.type === 'app') throw appTokenMeError();
+    if (ctx.token?.type === 'page' && ctx.token.pageId) return ctx.token.pageId;
+    return ctx.token?.userId ?? nodeId;
   }
 
   #requireNode(id: string, method = 'GET'): GraphObject {
     const obj = this.#sim.store.getObject(id);
-    if (!obj) {
-      throw unknownObject(id, method);
-    }
-    return obj;
+    if (obj) return obj;
+    if (method === 'GET' && /^act_\d+$/.test(id)) throw adAccountPermissionError();
+    throw unknownObject(id, method);
   }
 
   #handleNode(ctx: RequestContext, nodeId: string): OutgoingResponse {

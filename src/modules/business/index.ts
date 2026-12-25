@@ -8,6 +8,7 @@
 // docs: development/build-and-test/app-roles.md
 // docs: development/build-and-test/app-modes.md
 import { GraphError, invalidParameter, missingParameter, unknownObject } from '../../core/errors.ts';
+import { paginate, parsePagingParams } from '../../core/paging.ts';
 import { nodeType } from '../../core/route-match.ts';
 import type { OutgoingResponse, RequestContext, SimContext, SimModule } from '../../core/types.ts';
 import { buildBusinessControlRoutes } from './control.ts';
@@ -195,7 +196,9 @@ function handleAssignedUsers(ctx: RequestContext, pp: Record<string, string>): O
 function handleAppRoles(ctx: RequestContext, pp: Record<string, string>): OutgoingResponse {
   const appId = pp.appId ?? '';
   if (!ctx.store.getApp(appId)) throw unknownObject(appId);
-  return { status: 200, body: { data: getAppRoles(ctx.store, appId) } };
+  const data = getAppRoles(ctx.store, appId).map((r) => ({ app_id: appId, role: r.role, user: r.user }));
+  const baseUrl = `${ctx.req.isHttps ? ctx.config.publicUrl : ctx.config.httpPublicUrl}${ctx.req.path}`;
+  return { status: 200, body: paginate(data, parsePagingParams(ctx.req.query, ctx.req.params), baseUrl, ctx.req.query) };
 }
 
 function handleAppPermissions(ctx: RequestContext, pp: Record<string, string>): OutgoingResponse {
@@ -283,13 +286,13 @@ const businessModule: SimModule = {
     { method: 'POST', pattern: '/:businessId/client_apps', coverage: ['Business/client_apps'], handler: (ctx, pp) => handleLinkAsset(ctx, pp.businessId ?? '', 'client_apps', asString(ctx.req.params.app_id), 'Application') },
     { method: 'DELETE', pattern: '/:businessId/pages', coverage: ['Business/pages'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_pages', 'client_pages', 'page_id') },
     { method: 'DELETE', pattern: '/:businessId/ad_accounts', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/ad_accounts'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_ad_accounts', 'client_ad_accounts', 'adaccount_id') },
-    { method: 'DELETE', pattern: '/:businessId/instagram_accounts', coverage: ['Business/instagram_accounts'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_instagram_accounts', 'instagram_accounts', 'instagram_account') },
-    { method: 'GET', pattern: '/:businessId/owned_instagram_accounts', coverage: ['Business/owned_instagram_accounts'], handler: (ctx, pp) => handleGetInstagramEdge(ctx, pp, 'owned_instagram_accounts') },
-    { method: 'GET', pattern: '/:businessId/instagram_accounts', coverage: ['Business/instagram_accounts'], handler: (ctx, pp) => handleGetInstagramEdge(ctx, pp, 'instagram_accounts') },
-    { method: 'GET', pattern: '/:businessId/agencies', coverage: ['Business/agencies'], handler: (ctx, pp) => handleGetAgenciesOrClients(ctx, pp.businessId ?? '', 'agencies') },
-    { method: 'DELETE', pattern: '/:businessId/agencies', coverage: ['Business/agencies'], handler: (ctx, pp) => handleDeleteAgencyOrClient(ctx, pp.businessId ?? '', 'agencies') },
-    { method: 'GET', pattern: '/:businessId/clients', coverage: ['Business/clients'], handler: (ctx, pp) => handleGetAgenciesOrClients(ctx, pp.businessId ?? '', 'clients') },
-    { method: 'DELETE', pattern: '/:businessId/clients', coverage: ['Business/clients'], handler: (ctx, pp) => handleDeleteAgencyOrClient(ctx, pp.businessId ?? '', 'clients') },
+    { method: 'DELETE', pattern: '/:businessId/instagram_accounts', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/instagram_accounts'], handler: (ctx, pp) => handleDeleteBizAsset(ctx, pp.businessId ?? '', 'owned_instagram_accounts', 'instagram_accounts', 'instagram_account') },
+    { method: 'GET', pattern: '/:businessId/owned_instagram_accounts', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/owned_instagram_accounts'], handler: (ctx, pp) => handleGetInstagramEdge(ctx, pp, 'owned_instagram_accounts') },
+    { method: 'GET', pattern: '/:businessId/instagram_accounts', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/instagram_accounts'], handler: (ctx, pp) => handleGetInstagramEdge(ctx, pp, 'instagram_accounts') },
+    { method: 'GET', pattern: '/:businessId/agencies', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/agencies'], handler: (ctx, pp) => handleGetAgenciesOrClients(ctx, pp.businessId ?? '', 'agencies') },
+    { method: 'DELETE', pattern: '/:businessId/agencies', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/agencies'], handler: (ctx, pp) => handleDeleteAgencyOrClient(ctx, pp.businessId ?? '', 'agencies') },
+    { method: 'GET', pattern: '/:businessId/clients', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/clients'], handler: (ctx, pp) => handleGetAgenciesOrClients(ctx, pp.businessId ?? '', 'clients') },
+    { method: 'DELETE', pattern: '/:businessId/clients', match: (ctx, p) => nodeType(ctx, p.businessId ?? '') === 'Business', coverage: ['Business/clients'], handler: (ctx, pp) => handleDeleteAgencyOrClient(ctx, pp.businessId ?? '', 'clients') },
     { method: 'GET', pattern: '/:assetId/assigned_users', coverage: ['Page/assigned_users', 'AdAccount/assigned_users', 'WhatsAppBusinessAccount/assigned_users'], handler: handleAssignedUsers },
     { method: 'POST', pattern: '/:assetId/assigned_users', coverage: ['Page/assigned_users', 'AdAccount/assigned_users', 'WhatsAppBusinessAccount/assigned_users'], handler: handleAssignedUsers },
     { method: 'DELETE', pattern: '/:assetId/assigned_users', coverage: ['Page/assigned_users', 'AdAccount/assigned_users', 'WhatsAppBusinessAccount/assigned_users'], handler: handleAssignedUsers },

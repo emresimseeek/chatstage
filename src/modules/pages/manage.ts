@@ -1,7 +1,7 @@
 // Pages API management endpoints: settings, roles, ratings, blocked users and control helpers.
 // docs: pages-api/manage-pages.md
 // docs: pages-api/overview.md
-import { invalidParameter, missingParameter } from '../../core/errors.ts';
+import { GraphError, invalidParameter, localizedErrorText, missingParameter, resolveLocale } from '../../core/errors.ts';
 import type { OutgoingResponse, RequestContext, Route } from '../../core/types.ts';
 import { emitPageFeedWebhook } from './feed.ts';
 import { assertPageAccess, getUserTasksForPage, resolvePageNode } from './permissions.ts';
@@ -164,6 +164,32 @@ export function handlePageBlocked(
   }
 
   throw invalidParameter(`Unsupported method ${ctx.req.method}`);
+}
+
+export function handlePageInsights(
+  ctx: RequestContext,
+  pathParams: Record<string, string>,
+): OutgoingResponse {
+  const page = resolvePageNode(ctx, pathParams.id ?? 'me');
+  // Observed on real API (December 2026): missing metric check runs before pages_read_engagement permission check.
+  const metric = asNonEmptyString(ctx.req.query.get('metric') ?? ctx.req.params.metric);
+  if (!metric) {
+    const locale = resolveLocale(ctx.req);
+    throw new GraphError({
+      status: 400,
+      code: 3001,
+      subcode: 1504028,
+      type: 'OAuthException',
+      message: 'Invalid query',
+      userTitle: localizedErrorText('no_metric_specified_title', locale),
+      userMessage: localizedErrorText('no_metric_specified_msg', locale),
+      isTransient: true,
+    });
+  }
+  assertPageAccess(ctx, page, {
+    anyScopes: ['pages_read_engagement', 'read_insights'],
+  });
+  return { status: 200, body: { data: [] } };
 }
 
 export const pagesControlRoutes: Route[] = [

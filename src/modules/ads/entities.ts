@@ -5,6 +5,7 @@ import { unknownObject } from '../../core/errors.ts';
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext } from '../../core/types.ts';
+import { validateEndpointParams } from '../../core/validate.ts';
 import { adsError } from './constants.ts';
 import {
   applyAdsHeadersAndThrottle,
@@ -49,6 +50,9 @@ function pickResponseFields(obj: GraphObject, rawFields: string | null): Record<
 }
 
 export function handleAccountCampaigns(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
+  if (ctx.req.method === 'POST') {
+    validateEndpointParams(ctx.spec, 'AdAccount', 'campaigns', 'POST', ctx.req.params);
+  }
   const account = requireAdAccount(ctx, pathParams.id ?? '');
   applyAdsHeadersAndThrottle(ctx, account.id, 'management');
 

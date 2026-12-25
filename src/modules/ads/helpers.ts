@@ -2,7 +2,7 @@
 // usage headers, deterministic PRNG, webhook emission and control settings.
 // docs: ads-commerce/marketing-api/overview/rate-limiting.md
 // docs: ads-commerce/marketing-api/ads-webhooks/ads-webhooks-overview.md
-import { unknownObject } from '../../core/errors.ts';
+import { adAccountPermissionError, unknownObject } from '../../core/errors.ts';
 import type { GraphObject, RequestContext, SimContext } from '../../core/types.ts';
 import { ACCOUNT_STATUS, CURRENCIES, adsError, type CurrencySpec } from './constants.ts';
 
@@ -132,6 +132,9 @@ export function getAdAccountById(ctx: SimContext, rawId: string): GraphObject | 
 export function requireAdAccount(ctx: RequestContext, rawId: string): GraphObject {
   const acct = getAdAccountById(ctx, rawId);
   if (!acct) {
+    if (ctx.req.method === 'GET' && /^act_\d+$/.test(rawId)) {
+      throw adAccountPermissionError();
+    }
     throw unknownObject(rawId);
   }
   return acct;
