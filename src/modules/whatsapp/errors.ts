@@ -208,6 +208,16 @@ export function waGraphError(code: number, details?: string, subcode?: number): 
   });
 }
 
+export function waExactError(message: string, code = 100, subcode?: number): GraphError {
+  return new GraphError({
+    status: 400,
+    code,
+    subcode,
+    type: 'OAuthException',
+    message,
+  });
+}
+
 export function waParamError(details: string, code = 100, subcode?: number): GraphError {
   return new GraphError({
     status: 400,

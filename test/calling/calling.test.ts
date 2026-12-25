@@ -190,6 +190,7 @@ describe('Calling API lifecycle and state machine', () => {
         messaging_product: 'whatsapp', call_id: callId, action: 'pre_accept', session: { sdp_type: 'answer', sdp: answer },
       });
       assert.equal(pre.status, 200);
+      assert.deepEqual(pre.json, { success: true });
 
       const mismatch = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
         messaging_product: 'whatsapp', call_id: callId, action: 'accept', session: { sdp_type: 'answer', sdp: makeSdp('passive') },
@@ -201,6 +202,7 @@ describe('Calling API lifecycle and state machine', () => {
         biz_opaque_callback_data: 'opaque-1',
       });
       assert.equal(acc.status, 200);
+      assert.deepEqual(acc.json, { success: true });
 
       const accTwice = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
         messaging_product: 'whatsapp', call_id: callId, action: 'accept', session: { sdp_type: 'answer', sdp: answer },
@@ -212,6 +214,7 @@ describe('Calling API lifecycle and state machine', () => {
         messaging_product: 'whatsapp', call_id: callId, action: 'terminate',
       });
       assert.equal(term.status, 200);
+      assert.deepEqual(term.json, { success: true });
       const termAgain = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
         messaging_product: 'whatsapp', call_id: callId, action: 'terminate',
       });
@@ -262,6 +265,7 @@ describe('Calling API lifecycle and state machine', () => {
       const denied = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
         messaging_product: 'whatsapp', to: '15550100092', action: 'connect', session: { sdp_type: 'offer', sdp: makeSdp('actpass') },
       });
+      assert.equal(denied.status, 400);
       assert.equal((denied.json.error as { code: number }).code, 138006);
 
       await h.req('POST', `/_sim/calling/permissions/${SEED_IDS.phoneId}/15550100092`, { state: 'temporary' });
@@ -313,6 +317,43 @@ describe('Calling API lifecycle and state machine', () => {
       const connectDelivery = (deliveries.json.data as Array<{ field: string; status: string }>)
         .find((d) => d.field === 'calls' && d.status === 'pending');
       assert.ok(connectDelivery);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('matches real API 138000 error, default settings shape and calls JSON schema errors', async () => {
+    const h = await createTestHarness();
+    try {
+      const defSettings = await h.req('GET', `/${SEED_IDS.phoneId}/settings`);
+      assert.equal(defSettings.status, 200);
+      assert.deepEqual(Object.keys(defSettings.json).sort(), ['calling', 'storage_configuration']);
+      assert.deepEqual(Object.keys(defSettings.json.calling as object).sort(), [
+        'call_icon_visibility',
+        'call_permission_mode',
+        'callback_permission_status',
+        'status',
+      ]);
+
+      const notEnabled = await h.req('GET', `/${SEED_IDS.phoneId}/call_permissions?user_wa_id=15550100091`);
+      assert.equal(notEnabled.status, 400);
+      const err = notEnabled.json.error as Record<string, unknown>;
+      assert.equal(err.code, 138000);
+      assert.equal(err.error_subcode, 2593051);
+      assert.equal(err.is_transient, false);
+      assert.equal(typeof err.error_user_title, 'string');
+      assert.equal(typeof err.error_user_msg, 'string');
+      assert.equal((err.error_data as { messaging_product: string }).messaging_product, 'whatsapp');
+
+      const emptyCalls = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {});
+      assert.equal(emptyCalls.status, 400);
+      assert.match((emptyCalls.json.error as { message: string }).message, /missing : 'messaging_product'/);
+
+      const badAction = await h.req('POST', `/${SEED_IDS.phoneId}/calls`, {
+        messaging_product: 'whatsapp', to: '0', action: 'nope',
+      });
+      assert.equal(badAction.status, 400);
+      assert.match((badAction.json.error as { message: string }).message, /constraint 'enum' for the JSON field 'action'/);
     } finally {
       await h.close();
     }

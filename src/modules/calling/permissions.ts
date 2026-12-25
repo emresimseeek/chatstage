@@ -30,6 +30,7 @@ import {
   UNANSWERED_WARN_SANDBOX,
   WEEK_MS,
   callingError,
+  callingNotEnabledError,
   isNonEmptyString,
   normalizeDigits,
   type CallPermissionState,
@@ -109,7 +110,7 @@ export function handleGetCallPermissions(
 
   const settings = getCallingSettings(phone);
   if (settings.status !== 'ENABLED') {
-    throw callingError(401, 138000, 'Calling not enabled', 'Enable calling settings on this phone number first.');
+    throw callingNotEnabledError();
   }
   enforceCheckRateLimit(ctx, phoneId);
 
@@ -179,10 +180,10 @@ export function checkBusinessCallPermission(ctx: SimContext, phone: GraphObject,
   const hasPermission = eff.state === 'temporary' || eff.state === 'permanent';
   if (isQualityMode) {
     if (perm.declined) {
-      throw callingError(401, 138006, 'No approved call permission found', 'User declined or revoked call permission.');
+      throw callingError(400, 138006, 'No approved call permission found', 'User declined or revoked call permission.');
     }
   } else if (!hasPermission) {
-    throw callingError(401, 138006, 'No approved call permission found', 'Obtain temporary or permanent call permission before placing a business-initiated call.');
+    throw callingError(400, 138006, 'No approved call permission found', 'Obtain temporary or permanent call permission before placing a business-initiated call.');
   }
   const conn24h = pruneTimestamps(perm.connected_call_timestamps, nowMs - DAY_MS);
   if (conn24h.length >= CONNECTED_CALLS_LIMIT_24H) {
@@ -194,7 +195,7 @@ export function checkBusinessCallPermission(ctx: SimContext, phone: GraphObject,
 export function recordPermissionRequest(ctx: SimContext, phone: GraphObject, contact: string): StoredPermission {
   const settings = getCallingSettings(phone);
   if (settings.status !== 'ENABLED') {
-    throw callingError(401, 138000, 'Calling not enabled');
+    throw callingNotEnabledError();
   }
   if (getActiveRestrictions(ctx, settings).some((r) => r.type === 'RESTRICTED_BUSINESS_INITIATED_CALLING')) {
     throw callingError(400, 138014, 'Calling is temporarily disabled');

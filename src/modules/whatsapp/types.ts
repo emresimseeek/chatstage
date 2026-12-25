@@ -23,7 +23,7 @@ export type WaMessageType =
   | 'system'
   | 'unsupported';
 
-export type WaHealthState = 'ok' | 'locked' | 'unregistered' | 'payment_missing';
+export type WaHealthState = 'ok' | 'unverified' | 'locked' | 'unregistered' | 'payment_missing';
 
 export interface WaSettings {
   delivery: 'auto' | 'manual';
@@ -198,6 +198,8 @@ export interface WaTemplateRecord {
   library_template_name?: string;
   message_send_ttl_seconds?: number;
   allow_category_change?: boolean;
+  disable_ios_autofill?: boolean;
+  is_primary_device_delivery_only?: boolean;
   correct_category?: string;
   previous_category?: string;
   edit_timestamps: number[];

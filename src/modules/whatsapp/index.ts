@@ -17,7 +17,14 @@ import {
 } from './media.ts';
 import { handleSendMessage } from './messages.ts';
 import {
+  PHONE_DEFAULT_FIELDS,
+  WABA_DEFAULT_FIELDS,
   computeHealthStatus,
+  computePhoneThroughput,
+  computePhoneWebhookConfig,
+  computeWabaOwnershipType,
+  computeWabaReviewStatus,
+  computeWabaVerificationStatus,
   handleBlockUsers,
   handleBusinessProfile,
   handleCommerceSettings,
@@ -97,6 +104,7 @@ const whatsappModule: SimModule = {
   ],
   hooks: {
     [TYPE_PHONE]: {
+      defaultFields: PHONE_DEFAULT_FIELDS,
       beforeUpdate: (_ctx, _obj, params) => {
         if (params.pin !== undefined) {
           const pin = String(params.pin).trim();
@@ -109,11 +117,17 @@ const whatsappModule: SimModule = {
       },
       read: {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'PHONE_NUMBER'),
+        throughput: (_ctx, obj) => computePhoneThroughput(obj),
+        webhook_configuration: (ctx, obj) => computePhoneWebhookConfig(ctx, obj),
       },
     },
     [TYPE_WABA]: {
+      defaultFields: WABA_DEFAULT_FIELDS,
       read: {
         health_status: (ctx, obj) => computeHealthStatus(ctx, obj, 'WABA'),
+        account_review_status: (_ctx, obj) => computeWabaReviewStatus(obj),
+        business_verification_status: (ctx, obj) => computeWabaVerificationStatus(ctx, obj),
+        ownership_type: (_ctx, obj) => computeWabaOwnershipType(obj),
       },
     },
     [TYPE_TEMPLATE]: {

@@ -215,8 +215,11 @@ async function handleSetRestrictionControl(ctx: RequestContext, params: Record<s
     expiration,
   };
   const nextList = [...others, nextEntry];
-  calling.restrictions = { restrictions_list: nextList };
-  envelope.calling = calling;
+  const rawCalling = envelope.calling && typeof envelope.calling === 'object' && !Array.isArray(envelope.calling)
+    ? { ...(envelope.calling as Record<string, unknown>) }
+    : {};
+  rawCalling.restrictions = { restrictions_list: nextList };
+  envelope.calling = rawCalling;
   savePhoneSettingsEnvelope(ctx, phone, envelope);
   await sendAccountRestrictionWebhook(ctx, phone, nextList);
   return { status: 200, body: { restrictions_list: nextList } };
@@ -229,8 +232,11 @@ function handleClearRestrictionControl(ctx: RequestContext, params: Record<strin
   const envelope = readPhoneSettingsEnvelope(phone);
   const calling = getCallingSettings(phone);
   const nextList = getActiveRestrictions(ctx, calling).filter((r) => r.type !== params.type);
-  calling.restrictions = { restrictions_list: nextList };
-  envelope.calling = calling;
+  const rawCalling = envelope.calling && typeof envelope.calling === 'object' && !Array.isArray(envelope.calling)
+    ? { ...(envelope.calling as Record<string, unknown>) }
+    : {};
+  rawCalling.restrictions = { restrictions_list: nextList };
+  envelope.calling = rawCalling;
   savePhoneSettingsEnvelope(ctx, phone, envelope);
   return { status: 200, body: { restrictions_list: nextList } };
 }

@@ -3,8 +3,10 @@
 // docs: business-messaging/whatsapp/webhooks/reference/messages/*.md
 import { paginateControl, windowOpenUntil } from '../../core/chat/index.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
+import { handleAccountStateControl, handlePhoneStateControl, handleTemplateControl } from './control-state.ts';
 import { controlError } from './errors.ts';
 import { issueMediaDownloadUrl, storeMediaAsset } from './media.ts';
+import { computeHealthStatus } from './health.ts';
 import { applyMessageStatus, toContractMessage } from './messages.ts';
 import {
   ensureContact,
@@ -12,7 +14,6 @@ import {
   getChat,
   getMessage,
   getSettings,
-  getTemplate,
   listChatsForBusiness,
   listContacts,
   listMessagesForChat,
@@ -27,7 +28,6 @@ import {
   saveSettings,
   TYPE_PHONE,
 } from './state.ts';
-import { reviewTemplate, updateTemplateCategory, updateTemplateQuality } from './templates.ts';
 import type { WaContactRecord, WaMessageRecord, WaMessageStatus, WaMessageType, WaSettings } from './types.ts';
 import { dispatchAccountWebhook, dispatchInboundWebhook, dispatchValueErrorWebhook } from './webhooks.ts';
 
@@ -37,12 +37,20 @@ function asRecord(val: unknown): Record<string, unknown> | null {
 
 function handleGetBusinesses(ctx: RequestContext): OutgoingResponse {
   const phones = ctx.store.listObjects(TYPE_PHONE, 100);
-  const data = phones.map((p) => ({
-    id: p.id,
-    name: String(p.fields.verified_name ?? p.fields.display_phone_number ?? p.id),
-    handle: String(p.fields.display_phone_number ?? p.id),
-    picture: String(p.fields.picture ?? ''),
-  }));
+  const data = phones.map((p) => {
+    const waba = findWabaForPhone(ctx, p.id);
+    const healthStatus = computeHealthStatus(ctx, p, 'PHONE_NUMBER');
+    return {
+      id: p.id,
+      name: String(p.fields.verified_name ?? p.fields.display_phone_number ?? p.id),
+      handle: String(p.fields.display_phone_number ?? p.id),
+      picture: String(p.fields.picture ?? ''),
+      ...(waba ? { waba_id: waba.id } : {}),
+      health_state: typeof p.fields.health_state === 'string' ? p.fields.health_state : 'ok',
+      account_health_state: typeof waba?.fields.health_state === 'string' ? waba.fields.health_state : 'ok',
+      health_status: healthStatus,
+    };
+  });
   return { status: 200, body: { data, next: null } };
 }
 
@@ -367,46 +375,6 @@ function handleControlSettings(ctx: RequestContext): OutgoingResponse {
   return { status: 200, body: saveSettings(ctx, ctx.req.params as Partial<WaSettings>) };
 }
 
-async function handleTemplateControl(ctx: RequestContext, pathParams: Record<string, string>, op: 'review' | 'quality' | 'category'): Promise<OutgoingResponse> {
-  const tpl = getTemplate(ctx, pathParams.id ?? '');
-  if (!tpl) return controlError(404, 'not_found', 'Template not found');
-  if (op === 'review') {
-    const status = String(ctx.req.params.status ?? 'APPROVED').toUpperCase();
-    const reason = typeof ctx.req.params.reason === 'string' ? ctx.req.params.reason : 'NONE';
-    const rejectionInfo = asRecord(ctx.req.params.rejection_info) as { reason: string; recommendation: string } | null;
-    return { status: 200, body: await reviewTemplate(ctx, tpl, status, reason, rejectionInfo ?? undefined) };
-  }
-  if (op === 'quality') {
-    const score = String(ctx.req.params.quality_score ?? 'GREEN').toUpperCase();
-    return { status: 200, body: await updateTemplateQuality(ctx, tpl, score) };
-  }
-  const category = String(ctx.req.params.category ?? tpl.category).toUpperCase();
-  return { status: 200, body: await updateTemplateCategory(ctx, tpl, category, ctx.req.params.impending === true) };
-}
-
-async function handlePhoneStateControl(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
-  const phone = ctx.store.getObject(pathParams.id ?? '');
-  if (!phone || phone.type !== TYPE_PHONE) return controlError(404, 'not_found', 'Phone not found');
-  const patch: Record<string, unknown> = {};
-  for (const k of ['status', 'quality_rating', 'code_verification_status', 'name_status', 'messaging_limit_tier']) {
-    if (ctx.req.params[k] !== undefined) patch[k] = ctx.req.params[k];
-  }
-  if (typeof ctx.req.params.health_state === 'string') {
-    saveSettings(ctx, { business_health_state: ctx.req.params.health_state as WaSettings['business_health_state'] });
-  }
-  const updated = { ...phone, fields: { ...phone.fields, ...patch, id: phone.id }, updated: ctx.clock.nowMs() };
-  ctx.store.putObject(updated);
-  const waba = findWabaForPhone(ctx, phone.id);
-  if (waba && ctx.req.params.messaging_limit_tier) {
-    await dispatchAccountWebhook(ctx, waba.id, 'phone_number_quality_update', {
-      display_phone_number: normalizeDigits(String(phone.fields.display_phone_number ?? '')),
-      event: 'THROUGHPUT_UPGRADE',
-      current_limit: String(ctx.req.params.messaging_limit_tier),
-    });
-  }
-  return { status: 200, body: updated.fields };
-}
-
 export function buildWhatsappControlRoutes(): Array<{
   method: 'GET' | 'POST';
   pattern: string;
@@ -430,7 +398,10 @@ export function buildWhatsappControlRoutes(): Array<{
     { method: 'POST', pattern: '/templates/:id/review', handler: (ctx, p) => handleTemplateControl(ctx, p, 'review') },
     { method: 'POST', pattern: '/templates/:id/quality', handler: (ctx, p) => handleTemplateControl(ctx, p, 'quality') },
     { method: 'POST', pattern: '/templates/:id/category', handler: (ctx, p) => handleTemplateControl(ctx, p, 'category') },
+    { method: 'GET', pattern: '/phones/:id/state', handler: handlePhoneStateControl },
     { method: 'POST', pattern: '/phones/:id/state', handler: handlePhoneStateControl },
+    { method: 'GET', pattern: '/accounts/:id/state', handler: handleAccountStateControl },
+    { method: 'POST', pattern: '/accounts/:id/state', handler: handleAccountStateControl },
     {
       method: 'POST',
       pattern: '/errors',

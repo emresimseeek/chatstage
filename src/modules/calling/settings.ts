@@ -79,28 +79,33 @@ export function isWithinCallHours(settings: CallingSettings, nowMs: number): boo
 function sanitizeCallingForResponse(
   ctx: SimContext,
   settings: CallingSettings,
+  rawStored: Record<string, unknown> | null,
   includeSipCredentials: boolean,
 ): Record<string, unknown> {
-  const sipServers = settings.sip.servers.map((srv) => {
-    const out: Record<string, unknown> = { hostname: srv.hostname };
-    if (srv.port !== undefined) out.port = srv.port;
-    if (srv.request_uri_user_params) out.request_uri_user_params = srv.request_uri_user_params;
-    if (includeSipCredentials && srv.sip_user_password) out.sip_user_password = srv.sip_user_password;
-    return out;
-  });
   const activeRestrictions = getActiveRestrictions(ctx, settings);
   const out: Record<string, unknown> = {
     status: settings.status,
     call_icon_visibility: settings.call_icon_visibility,
-    ...(settings.call_icons ? { call_icons: settings.call_icons } : {}),
     callback_permission_status: settings.callback_permission_status,
     call_permission_mode: settings.call_permission_mode,
-    call_hours: settings.call_hours,
-    sip: { status: settings.sip.status, servers: sipServers },
-    audio: settings.audio,
-    voicemail: settings.voicemail,
-    ...(settings.srtp_key_exchange_protocol ? { srtp_key_exchange_protocol: settings.srtp_key_exchange_protocol } : {}),
   };
+  if (rawStored?.call_icons && settings.call_icons) out.call_icons = settings.call_icons;
+  if (rawStored?.call_hours) out.call_hours = settings.call_hours;
+  if (rawStored?.sip) {
+    const sipServers = settings.sip.servers.map((srv) => {
+      const s: Record<string, unknown> = { hostname: srv.hostname };
+      if (srv.port !== undefined) s.port = srv.port;
+      if (srv.request_uri_user_params) s.request_uri_user_params = srv.request_uri_user_params;
+      if (includeSipCredentials && srv.sip_user_password) s.sip_user_password = srv.sip_user_password;
+      return s;
+    });
+    out.sip = { status: settings.sip.status, servers: sipServers };
+  }
+  if (rawStored?.audio) out.audio = settings.audio;
+  if (rawStored?.voicemail) out.voicemail = settings.voicemail;
+  if (rawStored?.srtp_key_exchange_protocol && settings.srtp_key_exchange_protocol) {
+    out.srtp_key_exchange_protocol = settings.srtp_key_exchange_protocol;
+  }
   if (activeRestrictions.length > 0) out.restrictions = { restrictions_list: activeRestrictions };
   return out;
 }
@@ -110,11 +115,22 @@ export function handleGetSettings(ctx: RequestContext, pathParams: Record<string
   const phone = getPhoneObject(ctx, phoneId);
   if (!phone) throw unknownObject(phoneId);
   const envelope = readPhoneSettingsEnvelope(phone);
+  const rawCalling = envelope.calling && typeof envelope.calling === 'object' && !Array.isArray(envelope.calling)
+    ? (envelope.calling as Record<string, unknown>)
+    : null;
   const calling = getCallingSettings(phone);
   const includeCreds = ctx.req.query.get('include_sip_credentials') === 'true'
     || ctx.req.params.include_sip_credentials === true
     || ctx.req.params.include_sip_credentials === 'true';
-  return { status: 200, body: { ...envelope, calling: sanitizeCallingForResponse(ctx, calling, includeCreds) } };
+  const storageConfig = envelope.storage_configuration ?? { status: 'DEFAULT' };
+  return {
+    status: 200,
+    body: {
+      ...envelope,
+      storage_configuration: storageConfig,
+      calling: sanitizeCallingForResponse(ctx, calling, rawCalling, includeCreds),
+    },
+  };
 }
 
 function parseEnabledDisabled(value: unknown, field: string): 'ENABLED' | 'DISABLED' {
@@ -238,8 +254,22 @@ export async function handleUpdateSettings(
     if (!body.calling || typeof body.calling !== 'object' || Array.isArray(body.calling)) {
       throw callingError(400, 100, '(#100) calling must be an object');
     }
-    const result = applyCallingUpdate(ctx, phone, getCallingSettings(phone), body.calling as Record<string, unknown>);
-    envelope.calling = result.next;
+    const patch = body.calling as Record<string, unknown>;
+    const existingRaw = envelope.calling && typeof envelope.calling === 'object' && !Array.isArray(envelope.calling)
+      ? (envelope.calling as Record<string, unknown>)
+      : {};
+    const result = applyCallingUpdate(ctx, phone, getCallingSettings(phone), patch);
+    const storedCalling: Record<string, unknown> = {
+      ...existingRaw,
+      status: result.next.status,
+      call_icon_visibility: result.next.call_icon_visibility,
+      callback_permission_status: result.next.callback_permission_status,
+      call_permission_mode: result.next.call_permission_mode,
+    };
+    for (const optKey of ['call_icons', 'call_hours', 'sip', 'audio', 'voicemail', 'srtp_key_exchange_protocol', 'restrictions'] as const) {
+      if (patch[optKey] !== undefined) storedCalling[optKey] = result.next[optKey];
+    }
+    envelope.calling = storedCalling;
     updatedCalling = result.next;
     shouldNotify = result.notify;
   } else {

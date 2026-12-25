@@ -59,6 +59,14 @@ Inject errors, latency, dropped webhooks, and restricted accounts at runtime via
 - `rules`: array of `{ id, enabled, pathPrefix?, objectId?, errorCode?, errorSubcode?, httpStatus?, message?, delayMs?, dropWebhook?, remaining? }`
 - `restrictedAccountIds`: array of object IDs returning HTTP 403 (`code: 1404163`)
 
+For WhatsApp, account and phone-number health states default to `ok` (everything allowed, no `errors[]` in `health_status`). You can switch them independently per account or number (values: `ok`, `unverified`, `locked`, `unregistered`, `payment_missing`):
+
+- `GET|POST /_sim/whatsapp/accounts/:wabaId/state` (`health_state`, `business_verification_status`, `account_review_status`, `ownership_type`)
+- `GET|POST /_sim/whatsapp/phones/:phoneId/state` (`health_state`, `status`, `quality_rating`, `code_verification_status`, `name_status`, `messaging_limit_tier`)
+- `GET /_sim/whatsapp/businesses` exposes `waba_id`, `health_state`, `account_health_state`, and computed `health_status` for the phone screen.
+
+When restricted, sending returns `131031` (`locked`), `133010` (`unregistered`), or `141006` (`payment_missing`), and `health_status.entities[].errors` reports the matching entry.
+
 ## Limits of what it proves
 
 meta-sim validates requests against Meta's compiled specification (`spec/`, version recorded in `docs/coverage.md`) and documented behaviour.

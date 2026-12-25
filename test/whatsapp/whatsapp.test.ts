@@ -362,4 +362,88 @@ describe('whatsapp window, statuses, templates and faults', () => {
     });
     assert.equal((locked.body as { error: { code: number } }).error.code, 131031);
   });
+
+  it('matches real API default fields, schema errors, template filters, profile, commerce and per-account health', async () => {
+    const h = createHarness();
+    const phoneDef = await h.graph({ path: `/${SEED_IDS.phoneId}` });
+    assert.equal(phoneDef.status, 200);
+    const pb = phoneDef.body as Record<string, unknown>;
+    assert.equal((pb.throughput as { level: string }).level, 'STANDARD');
+    assert.equal(typeof (pb.webhook_configuration as { application: string }).application, 'string');
+
+    const wabaDef = await h.graph({ path: `/${SEED_IDS.wabaId}` });
+    assert.deepEqual(Object.keys(wabaDef.body as object).sort(), ['id', 'message_template_namespace', 'name', 'timezone_id']);
+
+    const wabaFields = await h.graph({
+      path: `/${SEED_IDS.wabaId}`,
+      query: { fields: 'account_review_status,business_verification_status,ownership_type,health_status' },
+    });
+    const wb = wabaFields.body as Record<string, unknown>;
+    assert.equal(wb.account_review_status, 'APPROVED');
+    assert.equal(wb.business_verification_status, 'verified');
+    assert.equal(wb.ownership_type, 'SELF_OWNED');
+
+    const phonesDef = await h.graph({ path: `/${SEED_IDS.wabaId}/phone_numbers` });
+    const pItem = ((phonesDef.body as { data: Array<Record<string, unknown>> }).data)[0]!;
+    assert.equal((pItem.throughput as { level: string }).level, 'STANDARD');
+    assert.equal(typeof (pItem.webhook_configuration as { application: string }).application, 'string');
+
+    const tpls = await h.graph({ path: `/${SEED_IDS.wabaId}/message_templates` });
+    const tplData = (tpls.body as { data: Array<Record<string, unknown>> }).data;
+    assert.ok(tplData.some((t) => t.name === 'hello_world'));
+    assert.equal(tplData[0]?.quality_score, undefined);
+    assert.equal(typeof tplData[0]?.disable_ios_autofill, 'boolean');
+    assert.equal(typeof tplData[0]?.is_primary_device_delivery_only, 'boolean');
+
+    const badStatus = await h.graph({ path: `/${SEED_IDS.wabaId}/message_templates`, query: { status: 'NOPE' } });
+    assert.equal(badStatus.status, 400);
+    assert.match((badStatus.body as { error: { message: string } }).error.message, /Param status\[0\] must be one of/);
+
+    const badCat = await h.graph({
+      method: 'POST',
+      path: `/${SEED_IDS.wabaId}/message_templates`,
+      params: { name: 'zz', language: 'en', category: 'NOPE', components: [] },
+    });
+    assert.match((badCat.body as { error: { message: string } }).error.message, /Param category must be one of/);
+
+    const profile = await h.graph({ path: `/${SEED_IDS.phoneId}/whatsapp_business_profile` });
+    assert.deepEqual(profile.body, { data: [{ messaging_product: 'whatsapp', vertical: 'RETAIL' }] });
+
+    const commerce = await h.graph({ path: `/${SEED_IDS.phoneId}/whatsapp_commerce_settings` });
+    assert.deepEqual(commerce.body, { data: [] });
+
+    const emptyMsg = await h.graph({ method: 'POST', path: `/${SEED_IDS.phoneId}/messages`, params: {} });
+    assert.match((emptyMsg.body as { error: { message: string } }).error.message, /constraint 'required'.*missing : 'messaging_product'/);
+    assert.equal((emptyMsg.body as { error: { error_data?: unknown } }).error.error_data, undefined);
+
+    const nestedUnknown = await h.graph({
+      method: 'POST',
+      path: `/${SEED_IDS.phoneId}/messages`,
+      params: { messaging_product: 'whatsapp', type: 'text', text: { body: 'x', nope: 1 } },
+    });
+    assert.equal((nestedUnknown.body as { error: { message: string } }).error.message, 'Unexpected key "nope" on param "text".');
+
+    const tplEmpty = await h.graph({
+      method: 'POST',
+      path: `/${SEED_IDS.phoneId}/messages`,
+      params: { messaging_product: 'whatsapp', to: '0', type: 'template', template: {} },
+    });
+    const tplErrMsg = (tplEmpty.body as { error: { message: string } }).error.message;
+    assert.ok(tplErrMsg.includes("missing : 'name'") && tplErrMsg.includes("missing : 'language'"));
+
+    const readMissing = await h.graph({
+      method: 'POST',
+      path: `/${SEED_IDS.phoneId}/messages`,
+      params: { messaging_product: 'whatsapp', status: 'read', message_id: 'wamid.nope' },
+    });
+    assert.equal((readMissing.body as { error: { code: number; error_data: { details: string } } }).error.code, 131009);
+    assert.equal((readMissing.body as { error: { error_data: { details: string } } }).error.error_data.details, 'Input parameter is invalid');
+
+    await h.control('POST', `/accounts/${SEED_IDS.wabaId}/state`, { health_state: 'unverified' });
+    const wabaHealth = await h.graph({ path: `/${SEED_IDS.wabaId}`, query: { fields: 'health_status,business_verification_status' } });
+    assert.equal((wabaHealth.body as { business_verification_status: string }).business_verification_status, 'not_verified');
+    assert.equal((wabaHealth.body as { health_status: { can_send_message: string } }).health_status.can_send_message, 'LIMITED');
+    const bizList = await h.control('GET', '/businesses');
+    assert.equal(((bizList.body as { data: Array<{ account_health_state: string }> }).data)[0]?.account_health_state, 'unverified');
+  });
 });

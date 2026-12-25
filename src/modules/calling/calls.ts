@@ -15,6 +15,7 @@ import {
 import { sdpsMatch, validateAndNormalizeSdp } from './sdp.ts';
 import { getActiveRestrictions, isWithinCallHours } from './settings.ts';
 import { getCall, getCallingSettings, getPhoneObject, listCalls, saveCall } from './store.ts';
+import { validateCallRequestBody } from './schema.ts';
 import {
   CALL_RING_TIMEOUT_MS,
   MAX_BIZ_OPAQUE_LENGTH,
@@ -22,6 +23,7 @@ import {
   MAX_PURPOSE_LENGTH,
   UNSUPPORTED_BIC_COUNTRIES,
   callingError,
+  callingNotEnabledError,
   isNonEmptyString,
   toPublicCall,
   type CallMediaFeature,
@@ -110,7 +112,7 @@ function extractSessionSdp(params: Record<string, unknown>, expectedType: 'offer
 function ensurePhoneCallable(ctx: SimContext, phone: GraphObject, direction: 'in' | 'out'): void {
   const settings = getCallingSettings(phone);
   if (settings.status !== 'ENABLED') {
-    throw callingError(401, 138000, 'Calling not enabled', 'Enable calling in phone number settings.');
+    throw callingNotEnabledError();
   }
   if (settings.sip.status === 'ENABLED') {
     throw callingError(400, 131055, 'Method not allowed. Graph API calls are not allowed for SIP enabled numbers');
@@ -234,7 +236,7 @@ function handlePreAcceptAction(ctx: RequestContext, phone: GraphObject): Outgoin
   call.sdp_answer = sdpAnswer;
   saveCall(ctx, call);
   emitCallChanged(ctx, call);
-  return { status: 200, body: { messaging_product: 'whatsapp', success: true } };
+  return { status: 200, body: { success: true } };
 }
 
 function handleAcceptAction(ctx: RequestContext, phone: GraphObject): OutgoingResponse {
@@ -270,7 +272,7 @@ function handleAcceptAction(ctx: RequestContext, phone: GraphObject): OutgoingRe
   saveCall(ctx, call);
   recordConnectedCall(ctx, phone, call.contact, false);
   emitCallChanged(ctx, call);
-  return { status: 200, body: { messaging_product: 'whatsapp', success: true } };
+  return { status: 200, body: { success: true } };
 }
 
 async function handleRejectAction(ctx: RequestContext, phone: GraphObject): Promise<OutgoingResponse> {
@@ -291,7 +293,7 @@ async function handleRejectAction(ctx: RequestContext, phone: GraphObject): Prom
   saveCall(ctx, call);
   emitCallChanged(ctx, call);
   await sendCallTerminateWebhook(ctx, phone, call, 'COMPLETED');
-  return { status: 200, body: { messaging_product: 'whatsapp', success: true } };
+  return { status: 200, body: { success: true } };
 }
 
 async function handleTerminateAction(ctx: RequestContext, phone: GraphObject): Promise<OutgoingResponse> {
@@ -310,7 +312,7 @@ async function handleTerminateAction(ctx: RequestContext, phone: GraphObject): P
   saveCall(ctx, call);
   emitCallChanged(ctx, call);
   await sendCallTerminateWebhook(ctx, phone, call, 'COMPLETED');
-  return { status: 200, body: { messaging_product: 'whatsapp', success: true } };
+  return { status: 200, body: { success: true } };
 }
 
 export async function handleCallsPost(
@@ -322,11 +324,7 @@ export async function handleCallsPost(
   const phone = getPhoneObject(ctx, phoneId);
   if (!phone) throw unknownObject(phoneId);
 
-  if (ctx.req.params.messaging_product !== 'whatsapp') {
-    throw callingError(400, 100, '(#100) messaging_product must be "whatsapp"');
-  }
-  const action = typeof ctx.req.params.action === 'string' ? ctx.req.params.action : '';
-  if (!action) throw missingParameter('action');
+  const action = validateCallRequestBody(ctx.req.params);
 
   if (action === 'connect') return handleConnectAction(ctx, phone);
   if (action === 'pre_accept') return handlePreAcceptAction(ctx, phone);

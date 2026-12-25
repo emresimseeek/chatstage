@@ -13,15 +13,19 @@ import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waGraphError, waParamError } from './errors.ts';
 import {
+  PHONE_DEFAULT_FIELDS,
+  computeHealthStatus,
+  computePhoneThroughput,
+  computePhoneWebhookConfig,
+} from './health.ts';
+import {
   CUSTOMER_SERVICE_WINDOW_MS,
   deleteQrCode,
   ensureContact,
-  findBusinessForWaba,
   findWabaForPhone,
   getBlockedUsers,
   getChat,
   getFlow,
-  getSettings,
   isBsuid,
   listFlows,
   listQrCodes,
@@ -54,69 +58,16 @@ function updatePhoneFields(ctx: SimContext, phone: GraphObject, patch: Record<st
   return updated;
 }
 
-export function computeHealthStatus(
-  ctx: SimContext,
-  node: GraphObject,
-  kind: 'PHONE_NUMBER' | 'WABA' | 'MESSAGE_TEMPLATE',
-): Record<string, unknown> {
-  const settings = getSettings(ctx);
-  const waba = kind === 'WABA' ? node : (kind === 'PHONE_NUMBER' ? findWabaForPhone(ctx, node.id) : ctx.store.getObject(String(node.fields.waba_id ?? '')));
-  const biz = waba ? findBusinessForWaba(ctx, waba.id) : null;
-  const app = ctx.store.listApps()[0];
-  const entities: Array<Record<string, unknown>> = [];
-  let overall: 'AVAILABLE' | 'LIMITED' | 'BLOCKED' = 'AVAILABLE';
-  const bump = (s: 'AVAILABLE' | 'LIMITED' | 'BLOCKED') => {
-    if (s === 'BLOCKED') overall = 'BLOCKED';
-    else if (s === 'LIMITED' && overall === 'AVAILABLE') overall = 'LIMITED';
-  };
-
-  if (kind === 'PHONE_NUMBER') {
-    const errors: Array<Record<string, unknown>> = [];
-    const additionalInfo: string[] = [];
-    let status: 'AVAILABLE' | 'LIMITED' | 'BLOCKED' = 'AVAILABLE';
-    if (settings.business_health_state === 'locked' || node.fields.status === 'BANNED' || node.fields.status === 'RESTRICTED') {
-      status = 'BLOCKED';
-      errors.push({ error_code: 131031, error_description: 'Business Account locked', possible_solution: 'Resolve the policy violation.' });
-    } else if (settings.business_health_state === 'unregistered' || node.fields.status === 'DISCONNECTED') {
-      status = 'BLOCKED';
-      errors.push({ error_code: 133010, error_description: 'Account not registered', possible_solution: 'Call POST /{phone_id}/register.' });
-    } else if (node.fields.name_status && node.fields.name_status !== 'APPROVED') {
-      status = 'LIMITED';
-      additionalInfo.push('Your display name has not been approved yet. Your message limit will increase after approval.');
-    }
-    bump(status);
-    entities.push({
-      entity_type: 'PHONE_NUMBER',
-      id: node.id,
-      can_send_message: status,
-      can_receive_call_sip: 'AVAILABLE',
-      ...(errors.length > 0 ? { errors } : {}),
-      ...(additionalInfo.length > 0 ? { additional_info: additionalInfo } : {}),
-    });
-  } else if (kind === 'MESSAGE_TEMPLATE') {
-    const blocked = node.fields.status !== 'APPROVED';
-    const status = blocked ? 'BLOCKED' : 'AVAILABLE';
-    bump(status);
-    entities.push({
-      entity_type: 'MESSAGE_TEMPLATE',
-      id: node.id,
-      can_send_message: status,
-      ...(blocked ? { errors: [{ error_code: 141002, error_description: 'Message templates can only be sent out if they are approved.', possible_solution: 'Edit or appeal the message template review decision.' }] } : {}),
-    });
-  }
-
-  const wabaBlocked = settings.business_health_state === 'payment_missing';
-  bump(wabaBlocked ? 'BLOCKED' : 'AVAILABLE');
-  entities.push({
-    entity_type: 'WABA',
-    id: waba?.id ?? '',
-    can_send_message: wabaBlocked ? 'BLOCKED' : 'AVAILABLE',
-    ...(wabaBlocked ? { errors: [{ error_code: 141006, error_description: 'There is an error with the payment method.', possible_solution: 'Add a valid payment method.' }] } : {}),
-  });
-  entities.push({ entity_type: 'BUSINESS', id: biz?.id ?? '', can_send_message: 'AVAILABLE' });
-  entities.push({ entity_type: 'APP', id: app?.id ?? '', can_send_message: 'AVAILABLE', can_receive_call_sip: 'AVAILABLE' });
-  return { can_send_message: overall, entities };
-}
+export {
+  PHONE_DEFAULT_FIELDS,
+  WABA_DEFAULT_FIELDS,
+  computeHealthStatus,
+  computePhoneThroughput,
+  computePhoneWebhookConfig,
+  computeWabaOwnershipType,
+  computeWabaReviewStatus,
+  computeWabaVerificationStatus,
+} from './health.ts';
 
 export function handleListPhoneNumbers(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const wabaId = pathParams.wabaId ?? '';
@@ -144,18 +95,13 @@ export function handleListPhoneNumbers(ctx: RequestContext, pathParams: Record<s
   }
   const selections = parseFields(ctx.req.query.get('fields') ?? undefined);
   const serialized = phones.map((p) => {
-    if (selections.length === 0) {
-      return {
-        id: p.id,
-        verified_name: p.fields.verified_name,
-        display_phone_number: p.fields.display_phone_number,
-        quality_rating: p.fields.quality_rating,
-      };
-    }
+    const requested = selections.length === 0 ? PHONE_DEFAULT_FIELDS : selections.map((s) => s.name);
     const out: Record<string, unknown> = { id: p.id };
-    for (const sel of selections) {
-      if (sel.name === 'health_status') out.health_status = computeHealthStatus(ctx, p, 'PHONE_NUMBER');
-      else if (Object.hasOwn(p.fields, sel.name)) out[sel.name] = p.fields[sel.name];
+    for (const name of requested) {
+      if (name === 'health_status') out.health_status = computeHealthStatus(ctx, p, 'PHONE_NUMBER');
+      else if (name === 'throughput') out.throughput = computePhoneThroughput(p);
+      else if (name === 'webhook_configuration') out.webhook_configuration = computePhoneWebhookConfig(ctx, p);
+      else if (Object.hasOwn(p.fields, name)) out[name] = p.fields[name];
     }
     return out;
   });
@@ -214,9 +160,19 @@ export function handleBusinessProfile(ctx: RequestContext, pathParams: Record<st
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
   const current = (phone.fields.profile && typeof phone.fields.profile === 'object'
     ? (phone.fields.profile as Record<string, unknown>)
-    : { about: '', address: '', description: '', email: '', websites: [], vertical: 'RETAIL' });
+    : { vertical: 'RETAIL' });
   if (ctx.req.method === 'GET') {
-    return { status: 200, body: { data: [{ ...current, messaging_product: 'whatsapp' }] } };
+    const selections = parseFields(ctx.req.query.get('fields') ?? undefined);
+    const keys = selections.length > 0 ? selections.map((s) => s.name) : Object.keys(current);
+    const out: Record<string, unknown> = { messaging_product: 'whatsapp' };
+    for (const k of keys) {
+      if (k === 'messaging_product') continue;
+      const val = current[k];
+      if (val === undefined || val === null || val === '') continue;
+      if (Array.isArray(val) && val.length === 0) continue;
+      out[k] = val;
+    }
+    return { status: 200, body: { data: [out] } };
   }
   if (ctx.req.params.messaging_product !== 'whatsapp') throw waParamError("messaging_product must be 'whatsapp'.");
   if (typeof ctx.req.params.address === 'string' && ctx.req.params.address.length > 256) {
@@ -248,14 +204,15 @@ export function handlePhoneSettings(ctx: RequestContext, pathParams: Record<stri
 
 export function handleCommerceSettings(ctx: RequestContext, pathParams: Record<string, string>): OutgoingResponse {
   const phone = requirePhone(ctx, pathParams.phoneId ?? '');
-  const current = (phone.fields.commerce_settings && typeof phone.fields.commerce_settings === 'object'
+  const stored = phone.fields.commerce_settings && typeof phone.fields.commerce_settings === 'object'
     ? (phone.fields.commerce_settings as Record<string, unknown>)
-    : { id: phone.id, is_cart_enabled: false, is_catalog_visible: false });
+    : null;
   if (ctx.req.method === 'GET') {
-    return { status: 200, body: { data: [current] } };
+    return { status: 200, body: { data: stored ? [stored] : [] } };
   }
+  const base = stored ?? { id: phone.id, is_cart_enabled: false, is_catalog_visible: false };
   const next = {
-    ...current,
+    ...base,
     ...(ctx.req.params.is_cart_enabled !== undefined ? { is_cart_enabled: String(ctx.req.params.is_cart_enabled) === 'true' } : {}),
     ...(ctx.req.params.is_catalog_visible !== undefined ? { is_catalog_visible: String(ctx.req.params.is_catalog_visible) === 'true' } : {}),
   };

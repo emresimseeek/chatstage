@@ -14,6 +14,7 @@
 import { unknownObject } from '../../core/errors.ts';
 import type { GraphObject, OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
 import { waGraphError, waParamError } from './errors.ts';
+import { validateMessageEnvelope, validateMessagePayloadSchema } from './schema.ts';
 import {
   CUSTOMER_SERVICE_WINDOW_MS,
   ensureContact,
@@ -72,7 +73,7 @@ function handleMarkAsRead(ctx: RequestContext, phone: GraphObject): OutgoingResp
   if (!messageId) throw waGraphError(131009, 'message_id is required when status is read.');
   const target = getMessage(ctx, messageId);
   if (!target || target.business !== phone.id || target.direction !== 'in') {
-    throw waGraphError(131009, 'Parameter value is not valid: message_id does not match a received message.');
+    throw waGraphError(131009, 'Input parameter is invalid');
   }
   if (ctx.clock.nowMs() - target.at > THIRTY_DAYS_MS) {
     throw waGraphError(131009, 'Cannot mark messages older than 30 days as read.');
@@ -331,10 +332,19 @@ export async function applyMessageStatus(
   return next;
 }
 
-function resolveHealthErrorCode(phone: GraphObject, settings: ReturnType<typeof getSettings>): number | null {
-  if (settings.business_health_state === 'locked' || phone.fields.status === 'BANNED' || phone.fields.status === 'RESTRICTED') return 131031;
-  if (settings.business_health_state === 'unregistered' || phone.fields.status === 'DISCONNECTED') return 133010;
-  if (settings.business_health_state === 'payment_missing') return 141006;
+function resolveHealthErrorCode(
+  phone: GraphObject,
+  waba: GraphObject | null,
+  settings: ReturnType<typeof getSettings>,
+): number | null {
+  const phoneState = typeof phone.fields.health_state === 'string' ? phone.fields.health_state : undefined;
+  const wabaState = typeof waba?.fields.health_state === 'string' ? waba.fields.health_state : undefined;
+  const effective = (phoneState && phoneState !== 'ok' ? phoneState : undefined)
+    ?? (wabaState && wabaState !== 'ok' ? wabaState : undefined)
+    ?? settings.business_health_state;
+  if (effective === 'locked' || phone.fields.status === 'BANNED' || phone.fields.status === 'RESTRICTED') return 131031;
+  if (effective === 'unregistered' || phone.fields.status === 'DISCONNECTED') return 133010;
+  if (effective === 'payment_missing') return 141006;
   return null;
 }
 
@@ -367,28 +377,41 @@ function buildSendResponse(recipientInput: string, contact: WaContactRecord, wam
   };
 }
 
-export async function handleSendMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
-  const phoneId = pathParams.phoneId ?? '';
-  const phone = ctx.store.getObject(phoneId);
-  if (!phone || phone.type !== TYPE_PHONE) throw unknownObject(phoneId);
-  if (ctx.req.params.messaging_product !== 'whatsapp') throw waParamError("The parameter messaging_product must be 'whatsapp'.");
-  if (ctx.req.params.status === 'read') return handleMarkAsRead(ctx, phone);
-
-  const settings = getSettings(ctx);
-  const healthErr = resolveHealthErrorCode(phone, settings);
-  if (healthErr !== null) throw waGraphError(healthErr);
-
-  const rawTo = typeof ctx.req.params.to === 'string' ? ctx.req.params.to.trim() : '';
-  const rawRecipient = typeof ctx.req.params.recipient === 'string' ? ctx.req.params.recipient.trim() : '';
-  if (!rawTo && !rawRecipient) throw waParamError('The parameter to is required.');
+function resolveRecipient(
+  params: Record<string, unknown>,
+  phone: GraphObject,
+): { recipientInput: string; sentToBsuid: boolean; sentToParent: boolean } {
+  const rawTo = typeof params.to === 'string' ? params.to.trim() : '';
+  const rawRecipient = typeof params.recipient === 'string' ? params.recipient.trim() : '';
   const useTo = rawTo.length > 0;
   const recipientInput = useTo ? rawTo : rawRecipient;
-  const sentToBsuid = !useTo && isBsuid(recipientInput);
-  const sentToParent = !useTo && isParentBsuid(recipientInput);
   if (!useTo && !isBsuid(recipientInput)) throw waParamError('recipient must be a valid BSUID or parent BSUID.');
   if (useTo && normalizeDigits(recipientInput) === normalizeDigits(String(phone.fields.display_phone_number ?? ''))) {
     throw waGraphError(131021);
   }
+  return {
+    recipientInput,
+    sentToBsuid: !useTo && isBsuid(recipientInput),
+    sentToParent: !useTo && isParentBsuid(recipientInput),
+  };
+}
+
+export async function handleSendMessage(ctx: RequestContext, pathParams: Record<string, string>): Promise<OutgoingResponse> {
+  const phoneId = pathParams.phoneId ?? '';
+  const phone = ctx.store.getObject(phoneId);
+  if (!phone || phone.type !== TYPE_PHONE) throw unknownObject(phoneId);
+  const mode = validateMessageEnvelope(ctx.req.params);
+  if (mode === 'read') return handleMarkAsRead(ctx, phone);
+
+  const waba = findWabaForPhone(ctx, phoneId);
+  const msgType = typeof ctx.req.params.type === 'string' ? ctx.req.params.type : 'text';
+  validateMessagePayloadSchema(msgType, ctx.req.params);
+
+  const settings = getSettings(ctx);
+  const healthErr = resolveHealthErrorCode(phone, waba, settings);
+  if (healthErr !== null) throw waGraphError(healthErr);
+
+  const { recipientInput, sentToBsuid, sentToParent } = resolveRecipient(ctx.req.params, phone);
 
   const now = ctx.clock.nowMs();
   if (settings.rate_limit_per_min > 0 && listAllOutboundSince(ctx, phoneId, now - 60_000) >= settings.rate_limit_per_min) {
@@ -402,8 +425,6 @@ export async function handleSendMessage(ctx: RequestContext, pathParams: Record<
   }
   if (isContactBlocked(phone, contact)) throw waGraphError(131026, 'Recipient is blocked by this business number.');
 
-  const msgType = typeof ctx.req.params.type === 'string' ? ctx.req.params.type : 'text';
-  const waba = findWabaForPhone(ctx, phoneId);
   const { recordPatch, category, templateId, isCallPermissionRequest } = validateAndExtractContent(ctx, waba?.id ?? phoneId, msgType, sentToBsuid);
   const bizOpaque = typeof ctx.req.params.biz_opaque_callback_data === 'string' ? ctx.req.params.biz_opaque_callback_data : undefined;
   if (bizOpaque && bizOpaque.length > 512) throw waParamError('biz_opaque_callback_data exceeds 512 characters.');

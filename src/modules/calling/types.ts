@@ -197,6 +197,24 @@ export function toPublicCall(call: StoredCall): PublicCall {
   };
 }
 
+export function callingNotEnabledError(): GraphError {
+  return new GraphError({
+    status: 400,
+    code: 138000,
+    subcode: 2593051,
+    type: 'OAuthException',
+    message:
+      'Calling API not enabled. Enable calling for this phone number in WhatsApp Manager, or via the settings API: POST /{phone_number_id}/settings with calling configuration. Learn more: https://developers.facebook.com/documentation/business-messaging/whatsapp/calling/call-settings',
+    errorData: {
+      messaging_product: 'whatsapp',
+      details: 'WhatsApp Cloud API Calling not enabled for this phone number.',
+    },
+    userTitle: 'Calling Not Enabled',
+    userMessage: 'WhatsApp Cloud API Calling is not enabled for this phone number.',
+    isTransient: false,
+  });
+}
+
 export function callingError(
   status: number,
   code: number,

@@ -99,6 +99,32 @@ function seedBaselineContacts(ctx: SimContext): void {
   }
 }
 
+function seedDefaultHelloWorldTemplate(ctx: SimContext, wabaId: string, now: number): void {
+  saveTemplate(ctx, {
+    id: 'wa_tpl_hello_world',
+    waba_id: wabaId,
+    name: 'hello_world',
+    language: 'en_US',
+    category: 'UTILITY',
+    parameter_format: 'POSITIONAL',
+    status: 'APPROVED',
+    disable_ios_autofill: false,
+    is_primary_device_delivery_only: false,
+    quality_score: { score: 'GREEN', date: Math.floor(now / 1000) },
+    rejected_reason: 'NONE',
+    components: [
+      { type: 'HEADER', format: 'TEXT', text: 'Hello World' },
+      {
+        type: 'BODY',
+        text: 'Welcome and congratulations!! This message demonstrates your ability to send a WhatsApp message notification from the Cloud API, hosted by Meta. Thank you for taking the time to test with us.',
+      },
+      { type: 'FOOTER', text: 'WhatsApp Business Platform sample message' },
+    ],
+    edit_timestamps: [],
+    last_updated_time: now - 72 * HOUR,
+  });
+}
+
 function seedSampleTemplates(ctx: SimContext, wabaId: string, now: number): void {
   const templates: WaTemplateRecord[] = [
     {
@@ -333,12 +359,14 @@ function seedLastThreeChats(
 
 export function seedWhatsapp(ctx: SimContext): void {
   seedBaselineContacts(ctx);
-  if (isMinimalSeed(ctx)) return;
-
   const phone = ctx.store.listObjects(TYPE_PHONE, 1)[0];
   const waba = ctx.store.listObjects(TYPE_WABA, 1)[0];
-  if (!phone) return;
   const now = ctx.clock.nowMs();
+  if (waba) {
+    seedDefaultHelloWorldTemplate(ctx, waba.id, now);
+  }
+  if (isMinimalSeed(ctx)) return;
+  if (!phone) return;
 
   const bizPic = putSeedSvg(ctx, 'seed_biz_wa', phone.id, renderBusinessLogoSvg('whatsapp'));
   ctx.store.putObject({

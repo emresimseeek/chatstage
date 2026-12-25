@@ -7,7 +7,7 @@ import { invalidParameter, missingParameter, missingPermission, unknownObject } 
 import { parseFields } from '../../core/fields.ts';
 import { paginate, parsePagingParams } from '../../core/paging.ts';
 import type { OutgoingResponse, RequestContext, SimContext } from '../../core/types.ts';
-import { waParamError } from './errors.ts';
+import { waExactError, waParamError } from './errors.ts';
 import {
   getSettings,
   getTemplate,
@@ -25,7 +25,32 @@ import {
   dispatchTemplateStatusWebhook,
 } from './webhooks.ts';
 
-const VALID_CATEGORIES = new Set(['MARKETING', 'UTILITY', 'AUTHENTICATION']);
+const VALID_CATEGORY_LIST = ['UTILITY', 'MARKETING', 'AUTHENTICATION'] as const;
+const VALID_CATEGORIES = new Set<string>(VALID_CATEGORY_LIST);
+const VALID_STATUS_LIST = [
+  'APPROVED',
+  'IN_APPEAL',
+  'PENDING',
+  'REJECTED',
+  'PENDING_DELETION',
+  'DELETED',
+  'DISABLED',
+  'PAUSED',
+  'LIMIT_EXCEEDED',
+  'ARCHIVED',
+] as const;
+const VALID_STATUSES = new Set<string>(VALID_STATUS_LIST);
+const DEFAULT_TEMPLATE_FIELDS = [
+  'id',
+  'name',
+  'language',
+  'category',
+  'parameter_format',
+  'components',
+  'status',
+  'disable_ios_autofill',
+  'is_primary_device_delivery_only',
+] as const;
 const VALID_NAME_RE = /^[a-z0-9_]+$/;
 const VALID_LANG_RE = /^[a-z]{2,3}(?:_[A-Z]{2})?$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -114,6 +139,8 @@ export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | 
     parameter_format: tpl.parameter_format,
     components: tpl.components,
     status: tpl.status,
+    disable_ios_autofill: tpl.disable_ios_autofill ?? false,
+    is_primary_device_delivery_only: tpl.is_primary_device_delivery_only ?? false,
     quality_score: tpl.quality_score,
     rejected_reason: tpl.rejected_reason,
     last_updated_time: Math.floor(tpl.last_updated_time / 1000),
@@ -124,11 +151,11 @@ export function serializeTemplate(tpl: WaTemplateRecord, fieldsParam?: string | 
     ...(tpl.previous_category ? { previous_category: tpl.previous_category } : {}),
   };
   const selections = parseFields(fieldsParam ?? undefined);
-  if (selections.length === 0) return full;
+  const requested = selections.length === 0 ? DEFAULT_TEMPLATE_FIELDS : selections.map((s) => s.name);
   const out: Record<string, unknown> = { id: tpl.id };
-  for (const sel of selections) {
-    if (Object.hasOwn(full, sel.name)) {
-      out[sel.name] = full[sel.name];
+  for (const name of requested) {
+    if (Object.hasOwn(full, name)) {
+      out[name] = full[name];
     }
   }
   return out;
@@ -146,6 +173,19 @@ export function handleListTemplates(
   const statusFilters = parseFilterArray(ctx.req.query.get('status'));
   const categoryFilters = parseFilterArray(ctx.req.query.get('category'));
   const search = ctx.req.query.get('name_or_content')?.toLowerCase();
+
+  for (let i = 0; i < statusFilters.length; i += 1) {
+    const st = statusFilters[i]!;
+    if (!VALID_STATUSES.has(st)) {
+      throw waExactError(`(#100) Param status[${i}] must be one of {${VALID_STATUS_LIST.join(', ')}} - got "${st}".`);
+    }
+  }
+  for (let i = 0; i < categoryFilters.length; i += 1) {
+    const cat = categoryFilters[i]!;
+    if (!VALID_CATEGORIES.has(cat)) {
+      throw waExactError(`(#100) Param category[${i}] must be one of {${VALID_CATEGORY_LIST.join(', ')}} - got "${cat}".`);
+    }
+  }
 
   if (nameFilter) items = items.filter((t) => t.name === nameFilter);
   if (langFilter) items = items.filter((t) => t.language === langFilter);
@@ -172,16 +212,19 @@ export async function handleCreateTemplate(
   assertWaba(ctx, wabaId);
   const name = typeof ctx.req.params.name === 'string' ? ctx.req.params.name.trim() : '';
   const language = typeof ctx.req.params.language === 'string' ? ctx.req.params.language.trim() : '';
-  const category = typeof ctx.req.params.category === 'string' ? ctx.req.params.category.trim().toUpperCase() : '';
-  if (!name) throw missingParameter('name');
+  const rawCategory = typeof ctx.req.params.category === 'string' ? ctx.req.params.category.trim() : '';
+  const category = rawCategory.toUpperCase();
+  if (!name) throw waExactError('(#100) The parameter name is required.');
+  if (!language) throw waExactError('(#100) The parameter language is required.');
+  if (!rawCategory) throw waExactError('(#100) The parameter category is required.');
+  if (!VALID_CATEGORIES.has(category)) {
+    throw waExactError(`(#100) Param category must be one of {${VALID_CATEGORY_LIST.join(', ')}} - got "${rawCategory}".`);
+  }
   if (name.length > 512 || !VALID_NAME_RE.test(name)) {
     throw waParamError('Template name can only contain lowercase alphanumeric characters and underscores.');
   }
-  if (!language || !VALID_LANG_RE.test(language)) {
+  if (!VALID_LANG_RE.test(language)) {
     throw waParamError(`Unsupported or invalid language code '${language}'.`);
-  }
-  if (!VALID_CATEGORIES.has(category)) {
-    throw waParamError(`Invalid template category '${category}'. Must be MARKETING, UTILITY, or AUTHENTICATION.`);
   }
   const existing = listTemplates(ctx, wabaId).find((t) => t.name === name && t.language === language);
   if (existing) {
@@ -210,6 +253,8 @@ export async function handleCreateTemplate(
     category,
     parameter_format: paramFormat,
     status,
+    disable_ios_autofill: ctx.req.params.disable_ios_autofill === true,
+    is_primary_device_delivery_only: ctx.req.params.is_primary_device_delivery_only === true,
     quality_score: { score: 'UNKNOWN', date: Math.floor(now / 1000) },
     rejected_reason: 'NONE',
     components,
