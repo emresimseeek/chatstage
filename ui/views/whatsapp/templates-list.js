@@ -160,12 +160,15 @@ export function renderTemplatesList({
         onClick: (ev) => { ev.stopPropagation(); onReview(tpl); },
       }, tpl.language));
 
+      const reviewTarget = list.find((x) => x.status === 'PENDING' || x.status === 'IN_APPEAL') || null;
+      const needsReview = Boolean(reviewTarget);
       const moreBtn = el('button', {
         type: 'button', class: 'btn btn-sm wa-more-btn', 'aria-label': t('wa.tpl.moreActions'),
         title: t('wa.tpl.moreActions'),
         onClick: (ev) => {
           ev.stopPropagation();
           openRowMenu(moreBtn, [
+            ...(needsReview ? [{ label: t('wa.tpl.review'), onClick: () => onReview(reviewTarget) }] : []),
             { label: t('ads.edit'), onClick: () => onEdit(primary) },
             { label: t('wa.tpl.addLang'), onClick: () => onAddLang(primary) },
             {
@@ -214,7 +217,9 @@ export function renderTemplatesList({
         el('td', { class: 'num tabular' }, String(read)),
         el('td', { class: 'num tabular' }, String(clicked)),
         el('td', {}, el('div', { class: 'wa-row-actions', onClick: (ev) => ev.stopPropagation() },
-          el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onSend(primary) }, t('wa.tpl.send')),
+          needsReview
+            ? el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onReview(reviewTarget) }, t('wa.tpl.review'))
+            : el('button', { type: 'button', class: 'btn btn-sm', onClick: () => onSend(primary) }, t('wa.tpl.send')),
           moreBtn,
         )),
       );

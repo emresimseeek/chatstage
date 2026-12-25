@@ -102,7 +102,7 @@ export const trWa = {
   'wa.tpl.addLang': 'Dil ekle',
   'wa.tpl.duplicate': 'Kopyala',
   'wa.tpl.send': 'Gönder',
-  'wa.tpl.review': 'Review',
+  'wa.tpl.review': 'İncele',
   'wa.tpl.deleteOne': 'Dili sil',
   'wa.tpl.deleteAll': 'Tümünü sil',
   'wa.tpl.deleteOneWarn': '"{name}" ({lang}) template kaydı WABA üzerinden silinir ve DELETED webhook tetiklenir.',
