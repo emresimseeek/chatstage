@@ -9,10 +9,12 @@ import type { FaultManager } from './faults.ts';
 import type { IdSource } from './ids.ts';
 import { outboundRequest } from './outbound.ts';
 import type { SimStore } from './store.ts';
-import type { WebhookDelivery } from './types.ts';
+import type { WebhookDelivery, WebhookSkipReason } from './types.ts';
 
 const RETRY_DELAYS_MS = [1000, 5000, 30000, 120000];
 const MAX_PAYLOAD_BYTES = 3 * 1024 * 1024;
+const MAX_RESPONSE_BODY_CHARS = 512;
+const MAX_SKIPPED_LOG = 200;
 
 export interface WebhookHttpResult {
   status: number | null;
@@ -112,6 +114,7 @@ export class WebhookDispatcher {
   readonly #outboundMaxBytes: number;
   readonly #transport: WebhookTransport;
   readonly #caCerts: Buffer[];
+  readonly #skipped: WebhookSkipReason[] = [];
 
   constructor(options: WebhookDispatcherOptions) {
     this.#store = options.store;
@@ -207,7 +210,118 @@ export class WebhookDispatcher {
       await this.#attemptDelivery(delivery);
       results.push(delivery);
     }
+    if (results.length === 0 && input.field !== 'standby') {
+      const reason = this.diagnose({ object: input.object, objectId: input.objectId, field: input.field, appId: input.appId });
+      if (reason) this.#pushSkipped(reason);
+    }
     return results;
+  }
+
+  recordSkipped(input: { object: string; objectId: string; field: string; appId?: string }): WebhookSkipReason | null {
+    if (input.field === 'standby') return null;
+    const reason = this.diagnose(input);
+    if (reason) this.#pushSkipped(reason);
+    return reason;
+  }
+
+  listSkipped(limit = 50): WebhookSkipReason[] {
+    const cap = Math.max(1, Math.min(limit, MAX_SKIPPED_LOG));
+    return this.#skipped.slice(0, cap);
+  }
+
+  clearSkipped(): void {
+    this.#skipped.length = 0;
+  }
+
+  #pushSkipped(reason: WebhookSkipReason): void {
+    this.#skipped.unshift(reason);
+    if (this.#skipped.length > MAX_SKIPPED_LOG) this.#skipped.length = MAX_SKIPPED_LOG;
+    this.#events.emit('webhook.skipped', { ...reason });
+  }
+
+  #objectFixRoute(object: string, objectId: string, appId: string | null): string {
+    if (object === 'page') return `#/business/pages/${encodeURIComponent(objectId)}`;
+    if (object === 'instagram') return `#/business/instagram/${encodeURIComponent(objectId)}`;
+    if (object === 'whatsapp_business_account') return `#/whatsapp/accounts?waba=${encodeURIComponent(objectId)}`;
+    return appId ? `#/business/apps/${encodeURIComponent(appId)}` : '#/business/apps';
+  }
+
+  #diagnoseApp(appId: string, object: string, objectId: string, field: string): Omit<WebhookSkipReason, 'id' | 'at'> | null {
+    const subscribedApps = this.#store.getSubscribedApps(objectId);
+    const objSub = subscribedApps.find((entry) => entry.appId === appId);
+    const appSub = this.#store.getSubscriptions(appId, object)[0];
+    const requiresObjectSub = object === 'page' || object === 'instagram' || object === 'whatsapp_business_account';
+    const appRoute = `#/business/apps/${encodeURIComponent(appId)}`;
+    if (requiresObjectSub && !objSub) {
+      const label = object === 'whatsapp_business_account' ? 'WhatsApp account' : object === 'instagram' ? 'instagram account' : object;
+      return {
+        appId, object, objectId, field, reasonCode: 'not_subscribed',
+        message: `Not sent: ${label} is not subscribed to the application (POST /${objectId}/subscribed_apps)`,
+        fixRoute: this.#objectFixRoute(object, objectId, appId),
+      };
+    }
+    if (objSub?.overrideCallbackUri) return null;
+    if (!appSub || !appSub.callbackUrl) {
+      return {
+        appId, object, objectId, field, reasonCode: 'no_callback',
+        message: `Not sent: no callback address configured for ${object}`,
+        fixRoute: appRoute,
+      };
+    }
+    if (!appSub.active) {
+      return {
+        appId, object, objectId, field, reasonCode: 'inactive',
+        message: `Not sent: webhook subscription for ${object} is inactive`,
+        fixRoute: appRoute,
+      };
+    }
+    if (appSub.fields.length > 0 && !appSub.fields.includes(field)) {
+      return {
+        appId, object, objectId, field, reasonCode: 'field_not_subscribed',
+        message: `Not sent: field \`${field}\` is not subscribed`,
+        fixRoute: appRoute,
+      };
+    }
+    if (object === 'page' || object === 'instagram') {
+      if (!objSub || !objSub.subscribedFields.includes(field)) {
+        return {
+          appId, object, objectId, field, reasonCode: 'field_not_subscribed',
+          message: `Not sent: field \`${field}\` is not subscribed on ${object} (POST /${objectId}/subscribed_apps)`,
+          fixRoute: this.#objectFixRoute(object, objectId, appId),
+        };
+      }
+    } else if (objSub && objSub.subscribedFields.length > 0 && !objSub.subscribedFields.includes(field)) {
+      return {
+        appId, object, objectId, field, reasonCode: 'field_not_subscribed',
+        message: `Not sent: field \`${field}\` is not subscribed on ${object}`,
+        fixRoute: appRoute,
+      };
+    }
+    return null;
+  }
+
+  diagnose(input: { object: string; objectId: string; field: string; appId?: string }): WebhookSkipReason | null {
+    const apps = input.appId
+      ? [this.#store.getApp(input.appId)].filter((a) => a !== null)
+      : this.#store.listApps();
+    const now = this.#clock.nowMs();
+    if (apps.length === 0) {
+      return {
+        id: this.#ids.nextOpaque('whskip'),
+        appId: null, object: input.object, objectId: input.objectId, field: input.field,
+        reasonCode: 'no_app',
+        message: 'Not sent: no application configured',
+        fixRoute: '#/business/apps',
+        at: now,
+      };
+    }
+    let firstIssue: Omit<WebhookSkipReason, 'id' | 'at'> | null = null;
+    for (const app of apps) {
+      const issue = this.#diagnoseApp(app.id, input.object, input.objectId, input.field);
+      if (!issue) return null;
+      if (!firstIssue) firstIssue = issue;
+    }
+    return firstIssue ? { id: this.#ids.nextOpaque('whskip'), at: now, ...firstIssue } : null;
   }
 
   #resolveCallbackUrl(appId: string, object: string, objectId: string, field: string): string | null {
@@ -242,6 +356,7 @@ export class WebhookDispatcher {
   async #attemptDelivery(delivery: WebhookDelivery): Promise<void> {
     delivery.attempt += 1;
     delivery.updatedAt = this.#clock.nowMs();
+    const startedAt = performance.now();
     const res = await this.#transport({
       method: 'POST',
       url: delivery.callbackUrl,
@@ -257,6 +372,8 @@ export class WebhookDispatcher {
       allowHosts: this.#outboundHosts,
       maxBytes: this.#outboundMaxBytes,
     });
+    delivery.responseTimeMs = Math.max(0, Math.round(performance.now() - startedAt));
+    delivery.responseBody = res.body ? res.body.slice(0, MAX_RESPONSE_BODY_CHARS) : '';
     delivery.httpStatus = res.status;
     delivery.error = res.error;
     if (res.status !== null && res.status >= 200 && res.status < 300) {

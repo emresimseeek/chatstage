@@ -133,6 +133,9 @@ export async function dispatchMessengerWebhook(
     }
   }
 
+  if (deliveries.length === 0 && field !== 'standby') {
+    ctx.webhooks.recordSkipped({ object: 'page', objectId: pageId, field });
+  }
   return deliveries;
 }
 

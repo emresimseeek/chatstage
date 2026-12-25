@@ -99,6 +99,10 @@ export async function dispatchIgField(
   payload: Record<string, unknown>,
 ): Promise<void> {
   const targets = findSubscribedTargets(ctx, igUserId, field);
+  if (targets.length === 0) {
+    ctx.webhooks.recordSkipped({ object: 'instagram', objectId: igUserId, field });
+    return;
+  }
   for (const target of targets) {
     await ctx.webhooks.dispatch({
       object: 'instagram',

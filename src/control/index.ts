@@ -282,6 +282,19 @@ async function handleDataControl(
     sendJson(res, 200, { data: sim.store.listWebhookDeliveries(Number.isFinite(limit) ? limit : 200) });
     return true;
   }
+  if (subPath === '/webhooks/skipped' && method === 'GET') {
+    const limit = Number.parseInt(url.searchParams.get('limit') ?? '50', 10);
+    sendJson(res, 200, { data: sim.webhooks.listSkipped(Number.isFinite(limit) ? limit : 50) });
+    return true;
+  }
+  if (subPath === '/webhooks/diagnose' && method === 'GET') {
+    const object = url.searchParams.get('object') ?? '';
+    const objectId = url.searchParams.get('objectId') ?? '';
+    const field = url.searchParams.get('field') ?? 'messages';
+    const appId = url.searchParams.get('appId') ?? undefined;
+    sendJson(res, 200, { issue: sim.webhooks.diagnose({ object, objectId, field, appId }) });
+    return true;
+  }
   if (subPath === '/webhooks/replay' && method === 'POST') {
     const params = await readJsonParams(req, sim.config.maxBodyBytes);
     const id = typeof params.id === 'string' ? params.id : '';

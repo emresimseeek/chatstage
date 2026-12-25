@@ -10,7 +10,7 @@ import type {
 
 type SqlRow = Record<string, SQLInputValue | Uint8Array | undefined>;
 
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 const MESSAGE_TYPES = ['WhatsAppMessage', 'MessengerMessage', 'InstagramSimMessage'] as const;
 
 export interface SessionRecord {
@@ -101,6 +101,11 @@ const MIGRATION_3_SQL = [
   'CREATE INDEX IF NOT EXISTS idx_deliveries_stored ON webhook_deliveries(stored_at ASC);',
 ].join('\n');
 
+const MIGRATION_4_SQL = [
+  'ALTER TABLE webhook_deliveries ADD COLUMN response_body TEXT;',
+  'ALTER TABLE webhook_deliveries ADD COLUMN response_time_ms INTEGER;',
+].join('\n');
+
 export class SimStore {
   readonly #db: DatabaseSync;
   readonly dbPath: string;
@@ -133,8 +138,20 @@ export class SimStore {
     }
     if (version < 3) {
       this.#migrateStoredAt();
+      this.#db.exec('PRAGMA user_version = 3;');
+    }
+    if (version < 4) {
+      this.#migrateDeliveryResponse();
       this.#db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};`);
     }
+  }
+
+  #migrateDeliveryResponse(): void {
+    const hasCol = (col: string): boolean =>
+      (this.#db.prepare('PRAGMA table_info(webhook_deliveries)').all() as SqlRow[]).some((r) => asStr(r, 'name') === col);
+    const stmts = MIGRATION_4_SQL.split('\n');
+    if (!hasCol('response_body')) this.#db.exec(stmts[0]!);
+    if (!hasCol('response_time_ms')) this.#db.exec(stmts[1]!);
   }
 
   #migrateStoredAt(): void {
@@ -407,22 +424,27 @@ export class SimStore {
 
   putWebhookDelivery(d: WebhookDelivery): void {
     this.#db.prepare(
-      'INSERT INTO webhook_deliveries (id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, error, next_retry_at, created_at, updated_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET attempt = excluded.attempt, status = excluded.status, http_status = excluded.http_status, error = excluded.error, next_retry_at = excluded.next_retry_at, updated_at = excluded.updated_at',
-    ).run(d.id, d.appId, d.object, d.objectId, d.field, d.callbackUrl, d.payload, d.signature, d.attempt, d.status, d.httpStatus, d.error, d.nextRetryAt, d.createdAt, d.updatedAt, this.#realNow());
+      'INSERT INTO webhook_deliveries (id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET attempt = excluded.attempt, status = excluded.status, http_status = excluded.http_status, response_body = excluded.response_body, response_time_ms = excluded.response_time_ms, error = excluded.error, next_retry_at = excluded.next_retry_at, updated_at = excluded.updated_at',
+    ).run(
+      d.id, d.appId, d.object, d.objectId, d.field, d.callbackUrl, d.payload, d.signature, d.attempt, d.status,
+      d.httpStatus, d.responseBody ?? null, d.responseTimeMs ?? null, d.error, d.nextRetryAt, d.createdAt, d.updatedAt, this.#realNow(),
+    );
   }
   getWebhookDelivery(id: string): WebhookDelivery | null {
-    const row = this.#db.prepare('SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, error, next_retry_at, created_at, updated_at FROM webhook_deliveries WHERE id = ?').get(id) as SqlRow | undefined;
+    const row = this.#db.prepare('SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at FROM webhook_deliveries WHERE id = ?').get(id) as SqlRow | undefined;
     return row ? this.#rowToDelivery(row) : null;
   }
   listWebhookDeliveries(limit = 200): WebhookDelivery[] {
     const capped = Math.max(1, Math.min(limit, 1000));
-    return (this.#db.prepare('SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, error, next_retry_at, created_at, updated_at FROM webhook_deliveries ORDER BY created_at DESC LIMIT ?').all(capped) as SqlRow[]).map((r) => this.#rowToDelivery(r));
+    return (this.#db.prepare('SELECT id, app_id, object, object_id, field, callback_url, payload, signature, attempt, status, http_status, response_body, response_time_ms, error, next_retry_at, created_at, updated_at FROM webhook_deliveries ORDER BY created_at DESC LIMIT ?').all(capped) as SqlRow[]).map((r) => this.#rowToDelivery(r));
   }
   #rowToDelivery(r: SqlRow): WebhookDelivery {
     return {
       id: asStr(r, 'id'), appId: asStr(r, 'app_id'), object: asStr(r, 'object'), objectId: asStr(r, 'object_id'), field: asStr(r, 'field'),
       callbackUrl: asStr(r, 'callback_url'), payload: asStr(r, 'payload'), signature: asStr(r, 'signature'), attempt: asNum(r, 'attempt'),
-      status: toDeliveryStatus(asStr(r, 'status')), httpStatus: asNullNum(r, 'http_status'), error: asOptStr(r, 'error') ?? null,
+      status: toDeliveryStatus(asStr(r, 'status')), httpStatus: asNullNum(r, 'http_status'),
+      responseBody: asOptStr(r, 'response_body') ?? null, responseTimeMs: asNullNum(r, 'response_time_ms'),
+      error: asOptStr(r, 'error') ?? null,
       nextRetryAt: asNullNum(r, 'next_retry_at'), createdAt: asNum(r, 'created_at'), updatedAt: asNum(r, 'updated_at'),
     };
   }

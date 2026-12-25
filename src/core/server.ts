@@ -337,7 +337,7 @@ export async function createSimServer(opts: SimServerOptions = {}): Promise<SimS
     return resolved;
   };
   simContext.resetWorld = (mode?: 'full' | 'minimal'): 'full' | 'minimal' => {
-    store.reset(); faults.clear(); events.clear(); usage.reset(); ids.reset();
+    store.reset(); faults.clear(); events.clear(); usage.reset(); webhooks.clearSkipped(); ids.reset();
     return runSeed(mode);
   };
   for (const mod of modules) mod.init?.(simContext);

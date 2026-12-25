@@ -95,10 +95,24 @@ export interface WebhookDelivery {
   attempt: number;
   status: 'pending' | 'delivered' | 'failed' | 'dropped';
   httpStatus: number | null;
+  responseBody?: string | null;
+  responseTimeMs?: number | null;
   error: string | null;
   nextRetryAt: number | null;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface WebhookSkipReason {
+  id: string;
+  appId: string | null;
+  object: string;
+  objectId: string;
+  field: string;
+  reasonCode: string;
+  message: string;
+  fixRoute: string;
+  at: number;
 }
 
 export interface MediaRecord {
